@@ -1,0 +1,5 @@
+cmake_minimum_required(VERSION 3.22)
+project(readex C)
+add_library(readex_chm SHARED readex_chm.c chmlib/chm_lib.c chmlib/lzx.c)
+target_include_directories(readex_chm PRIVATE chmlib)
+target_compile_definitions(readex_chm PRIVATE CHM_USE_PREAD)

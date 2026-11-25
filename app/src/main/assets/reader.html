@@ -1,0 +1,22 @@
+<!doctype html>
+<html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self' blob: data:; script-src 'self'; style-src 'self' 'unsafe-inline'; object-src 'none'; base-uri 'none'; form-action 'none';">
+<title>Readex</title><link rel="stylesheet" href="./reader.css"></head>
+<body class="reading">
+<main id="stage" aria-label="Текст книги"><p id="loading" role="status">Открываем книгу…</p></main>
+<footer class="reader-panel">
+<div class="book-heading"><div id="title"></div><div id="author" hidden></div></div>
+<div class="page-line"><button id="previous" aria-label="Предыдущая страница">‹</button><input type="range" id="page-slider" min="1" max="1" value="1" aria-label="Номер страницы" disabled><button id="position" aria-label="Перейти к странице" disabled>…</button><button id="next" aria-label="Следующая страница">›</button></div>
+<nav class="reader-tools" aria-label="Управление чтением"><a href="/back">Библиотека</a><button id="chapters" hidden>Оглавление</button><button id="settings" aria-label="Настройки чтения">Аа</button></nav>
+</footer>
+<dialog id="options"><div class="dialog-title"><strong>Настройки чтения</strong><button type="button" data-close aria-label="Закрыть">×</button></div>
+<label>Режим <select id="flow"><option value="scroll">Прокрутка</option><option value="pages">Страницы</option></select></label>
+<label id="font-setting">Размер текста <input id="font" type="range" min="14" max="34" aria-label="Размер текста"></label>
+<label id="theme-setting">Фон страницы <select id="theme"><option value="paper">Тёплая бумага</option><option value="linen">Светлое полотно</option><option value="white">Чистый белый</option><option value="night">Ночной графит</option></select></label>
+<a class="brightness-reset" href="/reader-brightness/reset">Вернуть системную яркость</a>
+</dialog>
+<dialog id="toc"><div class="dialog-title"><strong>Оглавление</strong><button type="button" data-close aria-label="Закрыть оглавление">×</button></div><div id="entries"></div></dialog>
+<dialog id="jump"><div class="dialog-title"><strong>Перейти к странице</strong><button type="button" data-close aria-label="Закрыть">×</button></div>
+<form id="jump-form"><label for="page-number" id="page-description">Номер страницы</label><input id="page-number" type="text" inputmode="numeric" pattern="[0-9]+" required aria-label="Номер страницы"><button type="submit">Перейти</button><div id="page-error" role="status"></div></form></dialog>
+<dialog id="preview"><div class="dialog-title"><strong id="preview-title">Ссылка</strong><button type="button" data-close aria-label="Закрыть ссылку">×</button></div><div id="preview-content"></div></dialog>
+<script src="./reader.js" type="module"></script></body></html>

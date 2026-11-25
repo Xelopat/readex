@@ -38,7 +38,11 @@ class Book {
         return !ext.isEmpty() && name.length()>suffix?name.substring(0,name.length()-suffix):name;
     }
     String searchText() { return CatalogRules.normalize(displayTitle()+" "+author+" "+series+" "+name+" "+subtitle()+" "+location); }
-    String seriesKey() { return CatalogRules.normalize(series)+"\u0000"+CatalogRules.normalize(author); }
+    String seriesKey() {
+        String[] authors=CatalogRules.normalize(author).split("\\s*,\\s*");
+        Arrays.sort(authors);
+        return CatalogRules.normalize(series)+"\u0000"+String.join(", ",authors);
+    }
     String type() { return extension(name).toUpperCase(Locale.ROOT); }
     static String extension(String name) {
         String lower=name.toLowerCase(Locale.ROOT);

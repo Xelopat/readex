@@ -129,11 +129,16 @@ public class LibraryActivity extends Surface {
             public void onTextChanged(CharSequence s,int a,int before,int count){filter();}
         });
         page.setFocusableInTouchMode(true); page.requestFocus(); filter();
-        worker.execute(()->{List<Book> books=BookIndex.load(this);runOnUiThread(()->{
-            if(isDestroyed())return;
-            catalog=books;filter();
-            if(indexed && hasAccess() && getPreferences(0).getInt("catalog-revision",0)<CATALOG_REVISION)scan();
-        });});
+        worker.execute(()->{
+            List<Book> books=BookIndex.load(this);
+            boolean granted=hasAccess();
+            boolean missing=granted&&books.removeIf(book->!book.isDocument()&&!new java.io.File(book.location).isFile());
+            runOnUiThread(()->{
+                if(isDestroyed())return;
+                catalog=books;filter();
+                if(indexed&&granted&&(missing||getPreferences(0).getInt("catalog-revision",0)<CATALOG_REVISION))scan();
+            });
+        });
         if(state==null && Intent.ACTION_VIEW.equals(getIntent().getAction())) accept(getIntent());
     }
     private TextView label(String text,int size,int color){

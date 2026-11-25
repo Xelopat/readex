@@ -14,9 +14,9 @@ import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 
 class BookIndex {
-    static List<Book> scan(Context ctx, CatalogRules rules) throws IOException {
+    static List<Book> scan(Context ctx, CatalogRules rules,boolean refreshMetadata) throws IOException {
         Map<String,Book> cached = new HashMap<>();
-        for (Book book : load(ctx)) cached.put(book.location, book);
+        if(!refreshMetadata)for(Book book:load(ctx))cached.put(book.location,book);
         ArrayDeque<File> pending=new ArrayDeque<>();
         if(Build.VERSION.SDK_INT>=30) {
             for(StorageVolume v:ctx.getSystemService(StorageManager.class).getStorageVolumes()) {

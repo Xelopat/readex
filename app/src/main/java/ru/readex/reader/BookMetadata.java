@@ -21,6 +21,8 @@ final class BookMetadata {
     private static final Set<String> CONTAINERS = new HashSet<>(Arrays.asList("epub", "fbz", "fb3", "cbz", "zip", "docx", "odt"));
 
     private String title = "";
+    private String series = "";
+    private double volume;
     private final Set<String> authors = new LinkedHashSet<>();
 
     static Book read(Context context, Book book, CatalogRules rules) {
@@ -40,7 +42,7 @@ final class BookMetadata {
             }
         } catch (Exception ignored) { /* A damaged metadata block must not remove a book from the library. */ }
         return new Book(book.name, book.location, metadata.title, String.join(", ", metadata.authors),
-                        local == null ? -1 : local.lastModified(), local == null ? -1 : local.length());
+                        local == null ? -1 : local.lastModified(), local == null ? -1 : local.length(),"",metadata.series,metadata.volume);
     }
 
     static InputStream open(Context context, Book book) throws IOException {
@@ -186,13 +188,53 @@ final class BookMetadata {
             else if (type == XmlPullParser.START_TAG && depth >= 0) {
                 String tag = xml.getName();
                 if (tag.equals(titleTag) && title.isEmpty() && (!fb3 || xml.getDepth()==depth+1)) title = elementText(xml);
+                else if(tag.equals("sequence")&&xml.getDepth()==depth+1&&section.equals("title-info")&&series.isEmpty()){
+                    series=attribute(xml,"name");volume=number(attribute(xml,"number"));
+                }else if(section.equals("ComicInfo")&&tag.equals("Series"))series=elementText(xml);
+                else if(section.equals("ComicInfo")&&tag.equals("Number"))volume=number(elementText(xml));
+                else if(section.equals("metadata")&&tag.equals("meta"))readSeriesMeta(xml);
                 else if (tag.equals(authorTag) && section.equals("title-info")) addAuthor(person(xml));
                 else if (tag.equals(authorTag) && fb3) {
                     String link = xml.getAttributeValue(null, "link");
                     if ("author".equals(link) || "co_author".equals(link)) addAuthor(person(xml));
                 } else if (tag.equals(authorTag)) addAuthor(elementText(xml));
-            } else if (type == XmlPullParser.END_TAG && depth == xml.getDepth()) return;
+            } else if(type==XmlPullParser.END_TAG&&depth==xml.getDepth()){
+                if(section.equals("metadata")&&series.isEmpty())
+                    for(Map.Entry<String,String> candidate:collections.entrySet()){
+                        if(!"series".equals(collectionTypes.get(candidate.getKey())))continue;
+                        series=candidate.getValue();volume=positions.getOrDefault(candidate.getKey(),0d);break;
+                    }
+                return;
+            }
         }
+    }
+
+    private final Map<String,String> collections=new LinkedHashMap<>(),collectionTypes=new HashMap<>();
+    private final Map<String,Double> positions=new HashMap<>();
+    private void readSeriesMeta(XmlPullParser xml) throws Exception {
+        String name=attribute(xml,"name"),property=attribute(xml,"property"),ref=attribute(xml,"refines");
+        switch(name){
+            case "calibre:series": series=attribute(xml,"content");return;
+            case "calibre:series_index": volume=number(attribute(xml,"content"));return;
+            default: break;
+        }
+        switch(property){
+            case "belongs-to-collection":
+                String id=attribute(xml,"id");
+                if(!id.isEmpty())collections.put("#"+id,elementText(xml));
+                break;
+            case "collection-type": collectionTypes.put(ref,elementText(xml));break;
+            case "group-position": positions.put(ref,number(elementText(xml)));break;
+            default: break;
+        }
+    }
+    private static String attribute(XmlPullParser xml,String name){
+        String value=xml.getAttributeValue(null,name);
+        return value==null?"":clean(value);
+    }
+    private static double number(String value){
+        try{double result=Double.parseDouble(value.replace(',','.'));return Double.isFinite(result)&&result>0?result:0;}
+        catch(NumberFormatException e){return 0;}
     }
 
     private static String person(XmlPullParser xml) throws Exception {

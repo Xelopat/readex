@@ -1,0 +1,622 @@
+import {makeBook} from './vendor/fol/view.js'
+import {makeDocument} from './documents.js'
+import {imageBook} from './images.js'
+import {fileType,archiveEntries,chmBook,fb3Book} from './containers.js'
+import {PageNumbers,configurePaginator,measurePages,pageInsets} from './pagination.js'
+
+const $=id=>document.getElementById(id)
+const [encodedName,id,encodedTitle,encodedAuthor]=location.hash.slice(1).split('&')
+const filename=decodeURIComponent(encodedName||'')
+const titleFromLibrary=decodeURIComponent(encodedTitle||'')
+const authorFromLibrary=decodeURIComponent(encodedAuthor||'')
+const type=fileType(filename)
+const imageTypes=new Set('pdf djvu djv cbz cbr'.split(' '))
+const docTypes=new Set('txt md htm html xhtml doc docx odt rtf'.split(' '))
+const stored=(key,def)=>{try{return JSON.parse(localStorage.getItem(key))??def}catch{return def}}
+const save=(key,value)=>localStorage.setItem(key,JSON.stringify(value))
+const settings={flow:'pages',theme:'paper',font:19,...stored('settings',{})}
+let key='position:'+id
+let book, createBook, fixed, controller, requestedFlow, position=stored(key,{index:0,offset:0})
+let lastSave=0
+let numbers, measurement, located, measuringFailed=false
+let stageSize='', resizeTimer
+
+function report(next,local=0,count){
+    position=next
+    located={index:next.index,local}
+    if(count)numbers?.update(next.index,count)
+    paintPages()
+    if(Date.now()-lastSave>250){save(key,position);lastSave=Date.now()}
+}
+function paintPages(){
+    if(!numbers)return
+    const page=located?numbers.number(located.index,located.local):null, total=numbers.total
+    const badge=$('position')
+    badge.textContent=page?(total?page+' / '+total:'Стр. '+page):measuringFailed?'Страницы недоступны':'Считаем страницы…'
+    badge.ariaLabel=page?(total?'Страница '+page+' из '+total+'. Перейти к странице':'Страница '+page):badge.textContent
+    $('position').disabled=$('page-slider').disabled=!total
+    $('page-slider').max=total||1
+    if(!$('page-slider').matches(':active')){
+        $('page-slider').value=page||1
+        paintTrack(page||1)
+    }
+}
+function paintTrack(page){
+    const total=numbers?.total||1
+    const completion=100*(page-1)/Math.max(1,total-1)
+    $('page-slider').style.setProperty('--completion',completion+'%')
+}
+function syncDialogState(){
+    location.href='/reader-overlay?open='+Number(!!document.querySelector('dialog[open]'))
+}
+function showDialog(dialog){
+    dialog.showModal()
+    syncDialogState()
+}
+function jumpToPage(page){
+    const target=numbers?.locate(Number(page))
+    if(!target||!controller)return false
+    controller.goToPage(target)
+    return true
+}
+function openJump(){
+    const total=numbers?.total
+    if(!total)return
+    $('page-error').textContent=''
+    $('page-description').textContent='Номер от 1 до '+total
+    $('page-number').value=located?numbers.number(located.index,located.local)||'':''
+    showDialog($('jump'))
+    $('page-number').focus()
+    $('page-number').select()
+}
+globalThis.persistReadingPosition=()=>save(key,position)
+addEventListener('pagehide',globalThis.persistReadingPosition)
+document.addEventListener('visibilitychange',()=>{if(document.hidden)save(key,position)})
+
+const palette={
+    paper:['#f9e7c9','#27231d','paper'],
+    linen:['#f0ecde','#27231d','linen'],
+    white:['#fff','#242a2e'],
+    night:['#1b2023','#e9e2d6','night'],
+}
+function css(scroll){
+    const [paper,ink,texture]=palette[settings.theme]||palette.paper
+    const background=paper+(texture?' url("'+location.origin+'/textures/'+texture+'.png") repeat':'')
+    return 'html,body{-webkit-text-size-adjust:none!important;text-size-adjust:none!important} html{background:transparent!important} body{background:'+background+'!important;color:'+ink+'!important}'+
+        'body{font-family:system-ui,sans-serif!important;font-size:'+settings.font+'px!important;line-height:1.58!important;overflow-wrap:anywhere;'+
+        (scroll?'box-sizing:border-box!important;position:static!important;min-width:0!important;width:auto!important;max-width:100%!important;min-height:0!important;height:auto!important;margin:0!important;padding:'+pageInsets.block+'px '+pageInsets.inline+'px!important;':'')+'}'+
+        'p,li,blockquote,pre{orphans:2;widows:2;break-inside:auto!important} p{hyphens:auto}'+
+        'img,svg,video,table{max-inline-size:100%!important} img{height:auto}'+
+        'pre{white-space:pre-wrap!important;overflow-wrap:anywhere} td,th{overflow-wrap:anywhere;word-break:normal}'
+}
+function toggleControls(){ document.body.classList.toggle('reading') }
+function requestTurn(direction){
+    if(!controller)return
+    if(settings.flow==='scroll'&&!bookFixed){controller.step(direction);return}
+    const stage=$('stage').getBoundingClientRect(), footer=document.querySelector('footer').getBoundingClientRect()
+    const portion=Math.max(0,Math.min(stage.bottom,footer.top)-stage.top)/innerHeight
+    const edge=book?.dir==='rtl'?-direction:direction
+    location.href='/reader-turn?step='+direction+'&edge='+edge+'&height='+portion.toFixed(4)
+}
+globalThis.completePageTurn=async(direction,token)=>{
+    const before=position.index+':'+located?.local
+    try{await controller?.step(direction)}
+    finally{
+        if(token){
+            await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)))
+            const changed=before!==position.index+':'+located?.local
+            location.href='/reader-turn-ready?token='+token+'&changed='+Number(changed)
+        }
+    }
+}
+function applyTheme(){
+    document.documentElement.dataset.theme=settings.theme
+    location.href='/reader-bars?theme='+encodeURIComponent(settings.theme)
+}
+function heading(title,author){
+    $('title').textContent=title
+    $('author').textContent=author
+    $('author').hidden=!author
+}
+function metadataText(value){
+    if(typeof value==='string')return value
+    if(Array.isArray(value))return value.map(metadataText).filter(Boolean).join(', ')
+    if(value && typeof value==='object')return metadataText(value.name??value.ru??value.en??Object.values(value)[0])
+    return ''
+}
+function addSwipes(target,turn){
+    let start,last=0
+    target.addEventListener('touchstart',e=>{
+        const touch=e.touches[0]
+        start=e.touches.length===1?touch:null
+    },{passive:true})
+    target.addEventListener('touchcancel',()=>{start=null})
+    target.addEventListener('touchend',e=>{
+        const touch=e.changedTouches[0]
+        if(!start||touch.identifier!==start.identifier)return
+        const dx=touch.clientX-start.clientX,dy=touch.clientY-start.clientY
+        start=null
+        if(Math.abs(dx)<32||Math.abs(dx)<Math.abs(dy)*1.25)return
+        if(e.cancelable)e.preventDefault()
+        last=Date.now()
+        turn(dx<0?1:-1)
+    },{passive:false})
+    return ()=>Date.now()-last<350
+}
+function frameActions(doc,click,swiped){
+    doc.addEventListener('click',e=>{
+        if(swiped?.())return
+        if(e.target.closest?.('a[href]'))return
+        if(doc.getSelection()?.toString())return
+        const frame=doc.defaultView?.frameElement
+        const viewport=$('stage').getBoundingClientRect()
+        const x=(e.clientX+(frame?.getBoundingClientRect().left??viewport.left)-viewport.left)/viewport.width
+        const edge=click ? .32 : .22
+        if(x<edge||x>1-edge)click?.(x<edge?-1:1)
+        else toggleControls()
+    })
+}
+function emptyStage(){ $('stage').replaceChildren() }
+
+async function paginated(at){
+    const view=document.createElement('foliate-view')
+    if(bookFixed)view.dataset.fixed=''
+    $('stage').append(view)
+    if(bookFixed)book.rendition.spread='none'
+    await view.open(book)
+    view.addEventListener('link',e=>{e.preventDefault();openPreview(e.detail.href,e.detail.a.textContent)})
+    view.addEventListener('external-link',e=>{e.preventDefault();openPreview(e.detail.href_,e.detail.a.textContent)})
+    view.addEventListener('load',({detail:{doc}})=>{
+        const turn=d=>requestTurn(book.dir==='rtl'?-d:d)
+        frameActions(doc,turn,bookFixed?addSwipes(doc,turn):null)
+    })
+    view.renderer.addEventListener('turn-request',e=>{e.preventDefault();requestTurn(e.detail.direction)})
+    view.addEventListener('relocate',({detail})=>{
+        if(!view.isConnected)return
+        const current=detail.index
+        if(!Number.isInteger(current)||current<0)return
+        const local=detail.page??0
+        report({index:current,offset:detail.pages>1?local/(detail.pages-1):0,cfi:detail.cfi},local,detail.pages)
+    })
+    if(!bookFixed)configurePaginator(view.renderer,css(false),view.clientWidth)
+    const resolved=at.cfi&&view.resolveNavigation(at.cfi)
+    const start=positionTarget(at)
+    await view.renderer.goTo(resolved||{index:start.index,anchor:start.offset})
+    return {
+        step:d=>d<0?view.prev():view.next(),
+        goto:href=>view.goTo(href),
+        goToPage:({index,local,count})=>view.renderer.goTo({index,anchor:count>1?local/(count-1):0}),
+        style:()=>view.renderer.setStyles?.(css(false)),
+        close:()=>view.close(),
+    }
+}
+function positionTarget(at){
+    const index=Math.max(0,Math.min(book.sections.length-1,at.index??0))
+    if(bookFixed||book.sections[index].linear!=='no')return {index,offset:at.offset??0}
+    return {index:Math.max(0,book.sections.findIndex(s=>s.linear!=='no')),offset:0}
+}
+
+async function continuous(at){
+    const canvas=document.createElement('div');canvas.className='scroll';$('stage').append(canvas)
+    const nav=document.createElement('foliate-view');nav.book=book
+    const chapters=[], active=new Map(), readingOrder=[]
+    let closed=false,anchoring=true,captureQueued=false,jumpId=0
+    const observer=new IntersectionObserver(events=>{
+        for(const event of events){
+            const index=Number(event.target.dataset.index)
+            if(event.isIntersecting)load(index).catch(displayChapterError)
+            else unload(index)
+        }
+    },{root:canvas,rootMargin:'1400px 0px'})
+    for(const [index,section] of book.sections.entries()){
+        const el=document.createElement('section');el.className='chapter';el.dataset.index=index
+        el.style.minHeight=section.linear==='no'?'0px':Math.max(240,Math.min(15000,(section.size||4000)/12))+'px'
+        if(section.linear==='no')el.hidden=true
+        else readingOrder.push(index)
+        chapters.push(el);canvas.append(el);observer.observe(el)
+    }
+    function displayChapterError(error){
+        console.error(error)
+    }
+    function applyHeight(index,height){
+        const host=chapters[index]
+        if(!host||!height)return
+        host.style.minHeight=height+'px'
+        if(index===readingOrder.at(-1)){
+            const screen=canvas.clientHeight
+            if(screen)canvas.style.paddingBottom=(Math.ceil(height/screen)*screen-height)+'px'
+        }
+    }
+    function load(index){
+        if(active.has(index))return active.get(index).promise
+        const entry={};active.set(index,entry)
+        entry.promise=(async()=>{
+            const section=book.sections[index],host=chapters[index]
+            const src=await section.load()
+            if(closed||active.get(index)!==entry){if(!active.has(index))section.unload?.();return}
+            const frame=document.createElement('iframe')
+            frame.title='Раздел '+(index+1)
+            frame.setAttribute('sandbox','allow-same-origin');frame.scrolling='no'
+            entry.frame=frame
+            await new Promise(resolve=>{
+                entry.resolve=resolve
+                frame.addEventListener('load',()=>{
+                    const doc=frame.contentDocument
+                    if(!doc?.body){resolve();return}
+                    const style=doc.createElement('style');style.textContent=css(true);doc.head?.append(style);entry.style=style
+                    frameActions(doc)
+                    for(const tag of doc.querySelectorAll('meta[http-equiv]'))if(tag.httpEquiv.toLowerCase()==='refresh')tag.remove()
+                    doc.addEventListener('click',e=>{
+                        const link=e.target.closest?.('a[href]')
+                        if(!link)return
+                        e.preventDefault()
+                        const raw=link.getAttribute('href')
+                        const href=section.resolveHref?.(raw)??raw
+                        openPreview(href,link.textContent)
+                    })
+                    const resize=()=>{
+                        if(closed||active.get(index)!==entry)return
+                        const h=Math.max(60,doc.body.getBoundingClientRect().height)
+                        frame.style.height=h+'px'
+                        applyHeight(index,h)
+                        if(canvas.clientHeight)numbers.update(index,Math.max(1,Math.ceil(h/canvas.clientHeight)))
+                        capture()
+                    }
+                    entry.resize=new ResizeObserver(resize);entry.resize.observe(doc.body);resize();resolve()
+                },{once:true})
+                frame.src=src;host.append(frame)
+            })
+        })().catch(error=>{
+            if(active.get(index)===entry&&!closed){chapters[index].textContent='Не удалось прочитать раздел '+(index+1)}
+            throw error
+        })
+        return entry.promise
+    }
+    function unload(index){
+        const entry=active.get(index)
+        if(!entry)return
+        active.delete(index);entry.resize?.disconnect();entry.frame?.remove();entry.resolve?.()
+        if(entry.frame)book.sections[index].unload?.()
+    }
+    async function jump(target){
+        const index=Math.max(0,Math.min(chapters.length-1,target.index??0)),host=chapters[index]
+        const sequence=++jumpId
+        anchoring=true
+        host.hidden=false
+        canvas.scrollTop=host.offsetTop
+        await load(index)
+        if(closed||sequence!==jumpId)return
+        const doc=active.get(index)?.frame?.contentDocument
+        const anchor=doc&&typeof target.anchor==='function'?target.anchor(doc):null
+        let y=target.local==null?anchor?.getBoundingClientRect?.().top:target.local*canvas.clientHeight
+        if(!Number.isFinite(y))y=(target.offset??0)*host.offsetHeight
+        canvas.scrollTop=host.offsetTop+Math.max(0,y)
+        anchoring=false
+        capture()
+    }
+    function capture(){
+        if(closed||anchoring)return
+        if(!readingOrder.length)return
+        let lo=0,hi=readingOrder.length-1
+        while(lo<hi){
+            const mid=Math.ceil((lo+hi)/2)
+            if(chapters[readingOrder[mid]].offsetTop<=canvas.scrollTop+1)lo=mid
+            else hi=mid-1
+        }
+        const current=readingOrder[lo],host=chapters[current], y=Math.max(0,canvas.scrollTop-host.offsetTop)
+        const offset=Math.min(1,y/Math.max(1,host.offsetHeight))
+        const doc=active.get(current)?.frame?.contentDocument
+        let cfi
+        if(doc?.body && y<host.offsetHeight){
+            for(const x of [24,42,65,110]){
+                const range=doc.caretRangeFromPoint?.(x,y+4)
+                if(range?.startContainer.nodeType===3){try{cfi=nav.getCFI(current,range)}catch{};break}
+            }
+        }
+        report({index:current,offset,cfi},Math.floor(y/Math.max(1,canvas.clientHeight)))
+    }
+    async function goto(href){
+        const resolved=await nav.resolveNavigation(href)
+        return resolved&&Number.isInteger(resolved.index)&&resolved.index>=0?jump(resolved):Promise.resolve()
+    }
+    canvas.addEventListener('scroll',()=>{
+        if(!captureQueued){captureQueued=true;requestAnimationFrame(()=>{captureQueued=false;capture()})}
+    },{passive:true})
+    let resolved
+    if(at.cfi){try{resolved=nav.resolveCFI(at.cfi)}catch{}}
+    await jump({...positionTarget(at),...resolved})
+    return {
+        step:d=>{
+            const page=located?numbers.number(located.index,located.local):null
+            const target=page?numbers.locate(page+d):null
+            if(target)return jump(target)
+            canvas.scrollBy({top:d*canvas.clientHeight,behavior:'smooth'})
+        },
+        goto,
+        goToPage:jump,
+        applyHeight,
+        style:()=>{for(const item of active.values())if(item.style)item.style.textContent=css(true)},
+        close:()=>{closed=true;observer.disconnect();for(const index of active.keys())unload(index)},
+    }
+}
+
+function images(at,flow){
+    const continuous=flow==='scroll', surface=document.createElement('div')
+    surface.className='image-reader '+(continuous?'':'pages');$('stage').append(surface)
+    let index=Math.max(0,Math.min(fixed.count-1,at.index??0)), current, closed=false
+    const active=new Map(), slots=[]
+    function remove(slot){
+        const img=active.get(slot);if(!img)return
+        if(img.src.startsWith('blob:'))URL.revokeObjectURL(img.src)
+        active.delete(slot);img.remove()
+    }
+    async function load(slot){
+        if(active.has(slot))return
+        const page=Number(slot.dataset.index),img=new Image()
+        img.alt='Страница '+(page+1);active.set(slot,img)
+        try{
+            const url=await fixed.load(page)
+            if(closed||active.get(slot)!==img){if(url.startsWith('blob:'))URL.revokeObjectURL(url);return}
+            img.onload=()=>{if(continuous)slot.style.minHeight=img.getBoundingClientRect().height+'px'}
+            img.src=url
+            img.onerror=()=>{img.alt='Страница '+(page+1)+' недоступна'}
+            slot.replaceChildren(img)
+            if(!continuous)await img.decode().catch(()=>{})
+        }catch(e){if(!closed&&active.get(slot)===img)slot.textContent='Не удалось открыть страницу '+(page+1)}
+    }
+    const observer=new IntersectionObserver(events=>{
+        for(const e of events){if(e.isIntersecting)load(e.target);else remove(e.target)}
+    },{root:surface,rootMargin:'900px 0px'})
+    function makeSlot(page){
+        const el=document.createElement('div');el.dataset.index=page
+        if(continuous)el.style.minHeight=Math.max(100,surface.clientWidth*fixed.ratio)+'px'
+        surface.append(el);return el
+    }
+    function show(page){
+        index=Math.max(0,Math.min(fixed.count-1,page))
+        let loading
+        if(continuous)surface.scrollTop=slots[index].offsetTop
+        else {
+            if(current){remove(current);current.remove()}
+            current=makeSlot(index);loading=load(current)
+        }
+        report({index})
+        return loading
+    }
+    if(continuous){
+        for(let i=0;i<fixed.count;i++){const slot=makeSlot(i);slots.push(slot);observer.observe(slot)}
+        surface.addEventListener('scroll',()=>{
+            const position=surface.scrollTop+surface.clientHeight*.2
+            let lo=0,hi=slots.length-1
+            while(lo<hi){const mid=Math.ceil((lo+hi)/2);if(slots[mid].offsetTop<=position)lo=mid;else hi=mid-1}
+            index=lo;report({index})
+        },{passive:true})
+        surface.addEventListener('click',e=>{
+            const x=e.clientX/surface.clientWidth
+            if(x>.22&&x<.78)toggleControls()
+        })
+    }else{
+        const swiped=addSwipes(surface,requestTurn)
+        surface.addEventListener('click',e=>{
+            if(swiped())return
+            const x=e.clientX/surface.clientWidth
+            if(x<.32||x>.68)requestTurn(x<.32?-1:1)
+            else toggleControls()
+        })
+    }
+    show(index)
+    return {step:d=>show(index+d),goToPage:({index})=>show(index),close:()=>{closed=true;observer.disconnect();for(const slot of active.keys())remove(slot)}}
+}
+
+function showToc(items,depth=0){
+    for(const item of items){
+        const button=document.createElement('button');button.type='button';button.textContent=item.label||'Раздел'
+        button.style.paddingInlineStart=10+depth*12+'px'
+        button.onclick=()=>{controller?.goto(item.href);$('toc').close()}
+        $('entries').append(button)
+        if(item.subitems)showToc(item.subitems,depth+1)
+    }
+}
+let previewBook, previewSection, previewId=0
+function releasePreview(){
+    $('preview-content').replaceChildren()
+    previewSection?.unload?.()
+    previewSection=null
+}
+async function openPreview(href,label){
+    const sequence=++previewId, dialog=$('preview'), content=$('preview-content')
+    releasePreview()
+    $('preview-title').textContent=label?.trim().slice(0,100)||'Ссылка'
+    if(!dialog.open)showDialog(dialog)
+    const status=document.createElement('p')
+    content.append(status)
+    if(typeof href!=='string'){
+        status.textContent='Ссылка недоступна.'
+        return
+    }
+    if(/^https?:\/\//i.test(href)||href.startsWith('//')){
+        try{
+            const url=new URL(href,location.origin)
+            status.textContent=url.href
+            const link=document.createElement('a')
+            link.href='/open-external?url='+encodeURIComponent(url.href)
+            link.textContent='Открыть в браузере'
+            content.append(link)
+        }catch{status.textContent='Адрес ссылки недоступен.'}
+        return
+    }
+    if(book?.isExternal?.(href)||/^\w+:/i.test(href)){
+        status.textContent='Этот тип ссылки недоступен.'
+        return
+    }
+    status.textContent='Открываем ссылку…'
+    try{
+        const source=await (previewBook??=createBook())
+        if(sequence!==previewId||!dialog.open)return
+        const ref=await source.resolveHref(href)
+        const section=source.sections[ref?.index]
+        if(!section)throw Error('Раздел не найден')
+        const url=await section.load()
+        if(sequence!==previewId||!dialog.open){section.unload?.();return}
+        previewSection=section
+        const frame=document.createElement('iframe')
+        frame.title='Содержимое ссылки'
+        frame.setAttribute('sandbox','allow-same-origin')
+        frame.addEventListener('load',()=>{
+            const doc=frame.contentDocument
+            if(!doc?.body)return
+            const style=doc.createElement('style')
+            style.textContent=css(true)+'body{padding:7px 9px!important;}'
+            doc.head?.append(style)
+            doc.addEventListener('click',e=>{
+                const link=e.target.closest?.('a[href]')
+                if(!link)return
+                e.preventDefault()
+                const raw=link.getAttribute('href')
+                openPreview(section.resolveHref?.(raw)??raw,link.textContent)
+            })
+            const marker=typeof ref.anchor==='function'?ref.anchor(doc):null
+            requestAnimationFrame(()=>doc.defaultView?.scrollTo(0,Math.max(0,(marker?.getBoundingClientRect?.().top??0)-8)))
+        },{once:true})
+        frame.src=url
+        content.replaceChildren(frame)
+    }catch{
+        if(sequence===previewId&&dialog.open)status.textContent='Не удалось открыть ссылку.'
+    }
+}
+globalThis.closeReadingDialog=()=>{
+    const dialog=Array.from(document.querySelectorAll('dialog[open]')).at(-1)
+    if(!dialog)return false
+    dialog.close()
+    return true
+}
+function errorMessage(error){
+    console.error(error)
+    emptyStage();const p=document.createElement('p');p.id='loading'
+    p.textContent='Не удалось открыть книгу. '+(error.message||'Файл повреждён или формат не поддерживается.')
+    $('stage').append(p);$('position').textContent=''
+}
+async function render(flow){
+    if(requestedFlow)return
+    requestedFlow=flow
+    try{
+        measurement?.abort()
+        controller?.close();controller=null;emptyStage()
+        measuringFailed=false
+        located=null
+        const stage=$('stage')
+        const width=stage.clientWidth,height=stage.clientHeight
+        stageSize=width+'x'+height
+        numbers=new PageNumbers(fixed?Array.from({length:fixed.count},()=>({})):book.sections,!!fixed||bookFixed)
+        paintPages()
+        controller=fixed?images(position,flow):flow==='scroll'&&!bookFixed?await continuous(position):await paginated(position)
+        if(numbers.total==null&&width>0&&height>0){
+            const signal=(measurement=new AbortController()).signal
+            const changed=(index,height)=>{
+                controller?.applyHeight?.(index,height)
+                paintPages()
+            }
+            measurePages({numbers,mode:flow,createBook,style:css(flow==='scroll'),width,height,changed,signal})
+                .catch(error=>{
+                    if(signal.aborted)return
+                    console.warn(error)
+                    measuringFailed=true;paintPages()
+                })
+        }
+    }catch(e){errorMessage(e)}
+    finally{requestedFlow=null}
+}
+let bookFixed=false
+const electronicTypes=new Set('epub fb2 fbz fb3 mobi prc azw azw3'.split(' '))
+async function selectEntry(file){
+    const entries=(await archiveEntries(file,type)).filter(e=>{
+        const ext=fileType(e.name)
+        return electronicTypes.has(ext)||docTypes.has(ext)||(imageTypes.has(ext)&&(ext!=='pdf'||type==='zip'))
+    })
+    if(!entries.length)throw Error('В архиве нет поддерживаемых книг.')
+    if(entries.length===1)return entries[0]
+    emptyStage()
+    const list=document.createElement('div');list.className='archive'
+    $('stage').append(list)
+    return new Promise(resolve=>{
+        for(const entry of entries){
+            const button=document.createElement('button')
+            button.type='button';button.textContent=entry.name;button.onclick=()=>resolve(entry);list.append(button)
+        }
+    })
+}
+async function start(){
+    heading(titleFromLibrary||filename,authorFromLibrary)
+    $('settings').disabled=true
+    $('settings').onclick=()=>showDialog($('options'))
+    $('chapters').onclick=()=>showDialog($('toc'))
+    $('previous').onclick=()=>requestTurn(-1)
+    $('next').onclick=()=>requestTurn(1)
+    $('position').onclick=openJump
+    $('page-slider').oninput=e=>paintTrack(Number(e.target.value))
+    $('page-slider').onchange=e=>jumpToPage(e.target.value)
+    $('jump-form').onsubmit=e=>{
+        e.preventDefault()
+        if(jumpToPage($('page-number').value))$('jump').close()
+        else $('page-error').textContent='Введите номер от 1 до '+(numbers?.total||1)
+    }
+    for(const button of document.querySelectorAll('[data-close]'))button.onclick=()=>button.closest('dialog').close()
+    for(const dialog of document.querySelectorAll('dialog'))dialog.addEventListener('close',syncDialogState)
+    for(const dialog of document.querySelectorAll('dialog'))dialog.addEventListener('click',e=>{
+        if(e.target!==dialog)return
+        const r=dialog.getBoundingClientRect()
+        if(e.clientX<r.left||e.clientX>r.right||e.clientY<r.top||e.clientY>r.bottom)dialog.close()
+    })
+    $('preview').addEventListener('close',()=>{previewId++;releasePreview()})
+    for(const field of ['flow','font','theme']){
+        $(field).value=settings[field]
+        $(field).onchange=()=>{
+            settings[field]=$(field).value;save('settings',settings)
+            if(field==='theme')applyTheme()
+            if(field==='flow'||field==='font')render(settings.flow)
+            else controller?.style?.()
+        }
+    }
+    applyTheme()
+    let file,entry,openingType=type
+    if(type!=='pdf'&&type!=='chm'){
+        const r=await fetch('/book');if(!r.ok)throw Error('Файл недоступен.')
+        file=new File([await r.blob()],filename.toLowerCase())
+    }
+    if(type==='zip'||type==='rar'){
+        const selected=await selectEntry(file)
+        entry=selected.name;openingType=fileType(entry)
+        heading(entry.split('/').pop(),'')
+        key+=':'+entry;position=stored(key,{index:0,offset:0})
+        if(openingType!=='pdf'){
+            const extracted=await selected.load()
+            file=new File([extracted],entry.toLowerCase())
+        }
+    }
+    if(imageTypes.has(openingType)){
+        fixed=await imageBook(file,openingType,entry)
+        if(!fixed.count)throw Error('В файле нет страниц.')
+        $('font-setting').hidden=true
+    }else{
+        createBook=()=>openingType==='chm'?chmBook(filename):openingType==='fb3'?fb3Book(file):
+            docTypes.has(openingType)?makeDocument(file,openingType):makeBook(file)
+        book=await createBook()
+        if(!book.sections?.length)throw Error('В файле нет разделов.')
+        const parsedTitle=metadataText(book.metadata?.title)
+        if(electronicTypes.has(openingType)&&parsedTitle&&parsedTitle!==file?.name){
+            heading(parsedTitle,metadataText(book.metadata?.author)||(entry?'':authorFromLibrary))
+        }
+        bookFixed=book.rendition?.layout==='pre-paginated'
+        if(bookFixed){$('flow').parentElement.hidden=true;$('font-setting').hidden=true}
+        if(book.toc?.length){showToc(book.toc);$('chapters').hidden=false}
+    }
+    await render(settings.flow)
+    $('settings').disabled=false
+    new ResizeObserver(()=>{
+        const stage=$('stage'), size=stage.clientWidth+'x'+stage.clientHeight
+        if(size===stageSize||!stage.clientHeight)return
+        clearTimeout(resizeTimer)
+        resizeTimer=setTimeout(()=>render(settings.flow),200)
+    }).observe($('stage'))
+}
+start().catch(errorMessage)

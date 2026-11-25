@@ -1,0 +1,239 @@
+package ru.readex.reader;
+
+import android.content.ActivityNotFoundException;
+import android.content.Intent;
+import android.graphics.*;
+import android.graphics.drawable.ColorDrawable;
+import android.graphics.pdf.PdfRenderer;
+import android.net.Uri;
+import android.os.*;
+import android.view.View;
+import android.view.MotionEvent;
+import android.view.WindowInsetsController;
+import android.view.WindowManager;
+import android.webkit.*;
+import android.widget.FrameLayout;
+import android.widget.Toast;
+import org.json.JSONObject;
+import java.io.*;
+import java.nio.charset.StandardCharsets;
+import java.util.*;
+
+public class ReaderActivity extends Surface {
+    private static final String HOST="appassets.androidplatform.net", ROOT="https://"+HOST;
+    private Book book;
+    private WebView web;
+    private PdfRenderer pdf;
+    private File pdfCopy, chmCopy;
+    private String pdfEntry;
+    private long chm;
+    private boolean closed;
+    private boolean dialogOpen;
+    private ReadingBrightness brightness;
+    private ReadingPageTurn pageTurn;
+    private static final int PANEL_COLOR=0xff20272e;
+    @Override public void onCreate(Bundle state) {
+        super.onCreate(state);
+        book=new Book(getIntent().getStringExtra("name"),getIntent().getStringExtra("location"));
+        getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_NOTHING);
+        FrameLayout root=new FrameLayout(this); mount(root,false);
+        web=new WebView(this);web.setBackgroundColor(PAPER);root.addView(web);
+        brightness=new ReadingBrightness(this,root,web);
+        pageTurn=new ReadingPageTurn(this,root,web);
+        setReadingBars(root,"paper");
+        if(Build.VERSION.SDK_INT>=33)getOnBackInvokedDispatcher().registerOnBackInvokedCallback(
+            android.window.OnBackInvokedDispatcher.PRIORITY_DEFAULT,this::backFromReader);
+        WebSettings cfg=web.getSettings();cfg.setJavaScriptEnabled(true);cfg.setDomStorageEnabled(true);
+        cfg.setTextZoom(100);
+        cfg.setAllowContentAccess(false);cfg.setAllowFileAccess(false);cfg.setSupportMultipleWindows(false);
+        web.setWebViewClient(new WebViewClient() {
+            @Override public boolean shouldOverrideUrlLoading(WebView w,WebResourceRequest r) {
+                Uri uri=r.getUrl();
+                if(r.isForMainFrame() && "https".equals(uri.getScheme()) && HOST.equals(uri.getHost())){
+                    if("/back".equals(uri.getPath()))finish();
+                    if("/reader-bars".equals(uri.getPath()))setReadingBars(root,uri.getQueryParameter("theme"));
+                    if("/reader-overlay".equals(uri.getPath()))dialogOpen="1".equals(uri.getQueryParameter("open"));
+                    if("/reader-brightness/reset".equals(uri.getPath())&&r.hasGesture())brightness.reset();
+                    if("/reader-turn".equals(uri.getPath()))beginPageTurn(uri);
+                    if("/reader-turn-ready".equals(uri.getPath()))finishPageTurn(uri);
+                    if("/open-external".equals(uri.getPath())&&r.hasGesture())openExternal(uri.getQueryParameter("url"));
+                }
+                if(!r.isForMainFrame() && uri.toString().startsWith("blob:"+ROOT+"/")) return false;
+                return true;
+            }
+            @Override public WebResourceResponse shouldInterceptRequest(WebView w,WebResourceRequest r) {
+                Uri u=r.getUrl();
+                if(!"https".equals(u.getScheme()) || !HOST.equals(u.getHost()) || !"GET".equals(r.getMethod()))return fail(403);
+                String path=u.getPath();
+                try {
+                    if("/favicon.ico".equals(path))return fail(404);
+                    if("/book".equals(path))return response("application/octet-stream",stream());
+                    if("/pdf/meta".equals(path))return pdfMeta(u.getQueryParameter("entry"));
+                    if(path!=null && path.startsWith("/pdf/page/"))return pdfPage(Integer.parseInt(path.substring(10)),u.getQueryParameter("entry"));
+                    if("/chm/index".equals(path))return chmIndex();
+                    if("/chm/file".equals(path))return chmFile(u.getQueryParameter("entry"));
+                    if(path==null||path.contains("..")||path.contains("\\"))return fail(404);
+                    String mime=path.endsWith(".js")?"application/javascript":path.endsWith(".css")?"text/css":
+                        path.endsWith(".html")?"text/html":path.endsWith(".png")?"image/png":"text/plain";
+                    return response(mime,getAssets().open(path.substring(1)));
+                } catch(Exception e){android.util.Log.w("Readex","Cannot read book resource",e);return fail(404);}
+            }
+        });
+        String id=UUID.nameUUIDFromBytes(book.location.getBytes(StandardCharsets.UTF_8)).toString();
+        web.loadUrl(ROOT+"/reader.html#"+Uri.encode(book.name)+"&"+id+"&"+
+            Uri.encode(getIntent().getStringExtra("title")==null?book.name:getIntent().getStringExtra("title"))+"&"+
+            Uri.encode(getIntent().getStringExtra("author")==null?"":getIntent().getStringExtra("author")));
+    }
+    private void beginPageTurn(Uri uri){
+        try{
+            int direction=Integer.parseInt(uri.getQueryParameter("step"));
+            int edge=Integer.parseInt(uri.getQueryParameter("edge"));
+            String value=uri.getQueryParameter("height");
+            if(value==null)return;
+            float portion=Float.parseFloat(value);
+            if(Math.abs(direction)==1&&Math.abs(edge)==1&&Float.isFinite(portion))
+                pageTurn.start(direction,edge,portion);
+        }catch(NumberFormatException ignored){}
+    }
+    private void finishPageTurn(Uri uri){
+        try{pageTurn.ready(Integer.parseInt(uri.getQueryParameter("token")),"1".equals(uri.getQueryParameter("changed")));}
+        catch(NumberFormatException ignored){}
+    }
+    private void setReadingBars(View root,String theme){
+        boolean night="night".equals(theme);
+        int color=night?0xff1b2023:"linen".equals(theme)?0xfff0ecde:"white".equals(theme)?0xffffffff:0xfff9e7c9;
+        root.setBackground(new ColorDrawable(color) {
+            private final Paint bar=new Paint();
+            @Override public void draw(Canvas canvas) {
+                super.draw(canvas);
+                Rect bounds=getBounds();
+                bar.setColor(PANEL_COLOR);
+                canvas.drawRect(bounds.left,bounds.bottom-root.getPaddingBottom(),bounds.right,bounds.bottom,bar);
+            }
+        });
+        getWindow().setStatusBarColor(color);
+        getWindow().setNavigationBarColor(PANEL_COLOR);
+        if(Build.VERSION.SDK_INT>=30){
+            WindowInsetsController insets=root.getWindowInsetsController();
+            int mask=WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS|WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS;
+            if(insets!=null)insets.setSystemBarsAppearance(night?0:WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS,mask);
+        } else {
+            getWindow().getDecorView().setSystemUiVisibility(night?0:View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR);
+        }
+    }
+    private void openExternal(String address){
+        if(address==null)return;
+        Uri uri=Uri.parse(address);
+        if(uri.getHost()==null||!("https".equalsIgnoreCase(uri.getScheme())||"http".equalsIgnoreCase(uri.getScheme())))return;
+        Intent intent=new Intent(Intent.ACTION_VIEW,uri).addCategory(Intent.CATEGORY_BROWSABLE);
+        try{startActivity(intent);}catch(ActivityNotFoundException e){Toast.makeText(this,"Браузер не найден",Toast.LENGTH_SHORT).show();}
+    }
+    private void backFromReader(){
+        web.evaluateJavascript("globalThis.closeReadingDialog?.() === true",result->{
+            if(!"true".equals(result)&&!isFinishing())finish();
+        });
+    }
+    @Override public void onBackPressed(){backFromReader();}
+    @Override public boolean dispatchTouchEvent(MotionEvent event) {
+        if(brightness!=null&&brightness.handle(event,dialogOpen,cancel->super.dispatchTouchEvent(cancel)))return true;
+        return super.dispatchTouchEvent(event);
+    }
+    private InputStream stream() throws IOException {
+        if(!book.isDocument())return new FileInputStream(book.location);
+        InputStream input=getContentResolver().openInputStream(Uri.parse(book.location));
+        if(input==null)throw new IOException("Файл недоступен");return input;
+    }
+    private File cache(InputStream source,String suffix) throws IOException {
+        File file=File.createTempFile("readex-",suffix,getCacheDir());
+        try (InputStream in=source;OutputStream out=new FileOutputStream(file)) {
+            byte[] buf=new byte[65536]; int n; long size=0;
+            while((n=in.read(buf))!=-1){
+                if((size+=n)>512L*1024*1024)throw new IOException("Файл слишком большой");
+                out.write(buf,0,n);
+            }
+        } catch(IOException e){file.delete();throw e;}
+        return file;
+    }
+    private void preparePdf(String entry) throws IOException {
+        if(closed || !book.type().equals(entry==null?"PDF":"ZIP"))throw new IOException();
+        if(pdf!=null && Objects.equals(pdfEntry,entry))return;
+        if(pdf!=null){pdf.close();pdf=null;}
+        if(pdfCopy!=null){pdfCopy.delete();pdfCopy=null;}
+        File file=new File(book.location);
+        if(entry!=null){
+            try(java.util.zip.ZipInputStream zip=new java.util.zip.ZipInputStream(stream())){
+                java.util.zip.ZipEntry member;
+                while((member=zip.getNextEntry())!=null)
+                    if(!member.isDirectory() && member.getName().equals(entry)){
+                        pdfCopy=cache(zip,".pdf");break;
+                    }
+                if(pdfCopy==null)throw new IOException("PDF в архиве не найден");
+            }
+            file=pdfCopy;
+        }else if(book.isDocument())file=pdfCopy=cache(stream(),".pdf");
+        ParcelFileDescriptor fd=ParcelFileDescriptor.open(file,ParcelFileDescriptor.MODE_READ_ONLY);
+        try {pdf=new PdfRenderer(fd);}catch(IOException|RuntimeException e){fd.close();throw e;}
+        pdfEntry=entry;
+    }
+    private synchronized WebResourceResponse pdfMeta(String entry) throws Exception {
+        preparePdf(entry);
+        JSONObject meta=new JSONObject().put("count",pdf.getPageCount());
+        try(PdfRenderer.Page page=pdf.openPage(0)){meta.put("ratio",(double)page.getHeight()/page.getWidth());}
+        return response("application/json",new ByteArrayInputStream(meta.toString().getBytes(StandardCharsets.UTF_8)));
+    }
+    private synchronized WebResourceResponse pdfPage(int index,String entry) throws IOException {
+        preparePdf(entry);
+        try(PdfRenderer.Page page=pdf.openPage(index)){
+            double scale=Math.min(1500.0/page.getWidth(),2000.0/page.getHeight());
+            Bitmap bmp=Bitmap.createBitmap(Math.max(1,(int)Math.round(page.getWidth()*scale)),Math.max(1,(int)Math.round(page.getHeight()*scale)),Bitmap.Config.ARGB_8888);
+            try {
+                bmp.eraseColor(Color.WHITE);
+                page.render(bmp,null,null,PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY);
+                ByteArrayOutputStream bytes=new ByteArrayOutputStream();
+                bmp.compress(Bitmap.CompressFormat.PNG,100,bytes);
+                return response("image/png",new ByteArrayInputStream(bytes.toByteArray()));
+            } finally {bmp.recycle();}
+        }
+    }
+    private void prepareChm() throws IOException {
+        if(closed||!book.type().equals("CHM"))throw new IOException();
+        if(chm!=0)return;
+        if(chmCopy!=null)chmCopy.delete();
+        File file=chmCopy=cache(stream(),".chm");
+        chm=ChmArchive.open(file.getAbsolutePath());
+        if(chm==0)throw new IOException("CHM повреждён");
+    }
+    private synchronized WebResourceResponse chmIndex() throws IOException {
+        prepareChm();
+        List<String> files=ChmArchive.entries(chm);
+        if(files==null)throw new IOException("Список разделов CHM недоступен");
+        return response("application/json",new ByteArrayInputStream(new org.json.JSONArray(files).toString().getBytes(StandardCharsets.UTF_8)));
+    }
+    private synchronized WebResourceResponse chmFile(String entry) throws IOException {
+        prepareChm();
+        byte[] bytes=entry==null?null:ChmArchive.read(chm,entry);
+        return bytes==null?fail(404):response("application/octet-stream",new ByteArrayInputStream(bytes));
+    }
+    private WebResourceResponse response(String mime,InputStream data){
+        WebResourceResponse r=new WebResourceResponse(mime,mime.startsWith("text/")||mime.contains("javascript")?"UTF-8":null,data);
+        r.setResponseHeaders(Collections.singletonMap("Cache-Control","no-store"));return r;
+    }
+    private WebResourceResponse fail(int code){return new WebResourceResponse("text/plain","utf-8",code,"Unavailable",Collections.emptyMap(),new ByteArrayInputStream(new byte[0]));}
+    @Override protected void onPause(){
+        web.evaluateJavascript("globalThis.persistReadingPosition?.()", null);
+        super.onPause();
+    }
+    @Override protected void onDestroy(){
+        pageTurn.clear();
+        brightness.close();
+        web.destroy();
+        synchronized(this){
+            closed=true;
+            if(pdf!=null)pdf.close();
+            if(pdfCopy!=null)pdfCopy.delete();
+            if(chm!=0)ChmArchive.close(chm);
+            if(chmCopy!=null)chmCopy.delete();
+        }
+        super.onDestroy();
+    }
+}

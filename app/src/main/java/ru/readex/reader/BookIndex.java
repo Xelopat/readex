@@ -10,6 +10,8 @@ import org.json.JSONArray;
 import java.io.*;
 import java.util.*;
 import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
 
 class BookIndex {
     static List<Book> scan(Context ctx, CatalogRules rules) throws IOException {
@@ -54,9 +56,36 @@ class BookIndex {
             }
         }
         if(!readable) throw new IOException("Нет доступа к памяти");
+        fingerprintCopies(books);
         java.text.Collator titles = java.text.Collator.getInstance();
         books.sort(Comparator.comparing(Book::displayTitle,titles).thenComparing(book->book.name));
         return books;
+    }
+    private static void fingerprintCopies(List<Book> books) throws InterruptedIOException {
+        Map<Long,Integer> sizes=new HashMap<>();
+        for(Book book:books)sizes.merge(book.size,1,Integer::sum);
+        byte[] buffer=new byte[64*1024];
+        for(int i=0;i<books.size();i++){
+            Book book=books.get(i);
+            String fingerprint=book.size>0&&sizes.get(book.size)>1?fingerprint(book,buffer):"";
+            books.set(i,book.withFingerprint(fingerprint));
+        }
+    }
+    private static String fingerprint(Book book,byte[] buffer) throws InterruptedIOException {
+        File file=new File(book.location);
+        try(InputStream in=new FileInputStream(file)){
+            MessageDigest digest=MessageDigest.getInstance("SHA-256");
+            int count;
+            long size=0;
+            while((count=in.read(buffer))!=-1){
+                if(Thread.currentThread().isInterrupted())throw new InterruptedIOException();
+                digest.update(buffer,0,count);
+                size+=count;
+            }
+            if(size!=book.size||file.length()!=book.size||file.lastModified()!=book.modified)return "";
+            return Base64.getEncoder().encodeToString(digest.digest());
+        }catch(InterruptedIOException e){throw e;}
+        catch(IOException|NoSuchAlgorithmException|SecurityException e){return "";}
     }
     private static boolean isBook(File file, CatalogRules rules) {
         String type=Book.extension(file.getName());

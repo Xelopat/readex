@@ -17,12 +17,16 @@ class Book {
     static final Set<String> FORMATS = new HashSet<>(Arrays.asList(
         "epub fb2 fbz fb3 mobi prc azw azw3 pdf djvu djv cbz cbr txt md html htm xhtml doc docx odt rtf chm zip rar".split(" ")));
     final String name, location, title, author;
-    final String identity;
+    final String identity, fingerprint;
     final long modified, size;
     Book(String name, String location) { this(name, location, "", "", -1, -1); }
     Book(String name, String location, String title, String author, long modified, long size) {
+        this(name,location,title,author,modified,size,"");
+    }
+    private Book(String name, String location, String title, String author, long modified, long size, String fingerprint) {
         this.name=name; this.location=location; this.title=title; this.author=author;
         this.modified=modified; this.size=size;
+        this.fingerprint=fingerprint;
         this.identity=physicalIdentity(location);
     }
     String displayTitle() {
@@ -48,9 +52,13 @@ class Book {
     }
     boolean isDocument() { return location.startsWith("content://"); }
     Book withIndexMetadata(Book indexed) {
-        if(indexed==null)return this;
+        if(indexed==null)return withFingerprint("");
         return new Book(name,location,indexed.title.isEmpty()?title:indexed.title,
-            indexed.author.isEmpty()?author:indexed.author,indexed.modified,indexed.size);
+            indexed.author.isEmpty()?author:indexed.author,indexed.modified,indexed.size,indexed.fingerprint);
+    }
+    Book withFingerprint(String value) {
+        if(fingerprint.equals(value))return this;
+        return new Book(name,location,title,author,modified,size,value);
     }
     private static String physicalIdentity(String location) {
         String root=Environment.getExternalStorageDirectory().getAbsolutePath();
@@ -79,8 +87,8 @@ class Book {
         catch(java.nio.file.InvalidPathException e){return location;}
     }
     String subtitle() { return isDocument() ? "Из файлового менеджера" : new File(location).getParent(); }
-    JSONArray json() { return new JSONArray().put(name).put(location).put(title).put(author).put(modified).put(size); }
+    JSONArray json() { return new JSONArray().put(name).put(location).put(title).put(author).put(modified).put(size).put(fingerprint); }
     static Book read(JSONArray a) throws JSONException {
-        return new Book(a.getString(0),a.getString(1),a.optString(2),a.optString(3),a.optLong(4,-1),a.optLong(5,-1));
+        return new Book(a.getString(0),a.getString(1),a.optString(2),a.optString(3),a.optLong(4,-1),a.optLong(5,-1),a.optString(6,""));
     }
 }

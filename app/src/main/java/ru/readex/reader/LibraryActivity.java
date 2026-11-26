@@ -605,6 +605,7 @@ public class LibraryActivity extends Surface {
     }
     private static final class SeriesSuggestion{
         final String name,key,author;
+        final Set<String> members=new HashSet<>();
         SeriesSuggestion(String name,String key,String author){this.name=name;this.key=key;this.author=author;}
         @Override public String toString(){return name;}
         String label(boolean ambiguous){return ambiguous?name+" · "+(author.isEmpty()?"Без автора":author):name;}
@@ -622,18 +623,15 @@ public class LibraryActivity extends Surface {
         Map<String,SeriesSuggestion> distinct=new LinkedHashMap<>();
         for(Book source:sourceBooks.values()){
             Book book=bookEdits.apply(source);
-            if(!book.series.isEmpty())distinct.putIfAbsent(book.seriesKey(),new SeriesSuggestion(book.series,book.seriesKey(),book.author));
+            if(book.series.isEmpty()||!rules.allows(book))continue;
+            SeriesSuggestion series=distinct.computeIfAbsent(book.seriesKey(),id->new SeriesSuggestion(book.series,id,book.author));
+            series.members.add(book.fingerprint.isEmpty()?"file:"+book.identity:"hash:"+book.fingerprint);
         }
         List<SeriesSuggestion> suggested=new ArrayList<>(distinct.values());
         suggested.sort(Comparator.comparing((SeriesSuggestion series)->series.name,Collator.getInstance()).thenComparing(series->series.author));
         Map<String,Integer> names=new HashMap<>();
         for(SeriesSuggestion series:suggested)names.merge(CatalogRules.normalize(series.name),1,Integer::sum);
-        AutoCompleteTextView field=new AutoCompleteTextView(this);
-        configureBookField(field,"Серия",value);
-        if(!key.isEmpty())field.setTag(new SeriesSuggestion(value,key,""));
-        field.setHint("Название серии");
-        field.setThreshold(1);
-        ArrayAdapter<SeriesSuggestion> suggestions=new ArrayAdapter<SeriesSuggestion>(this,android.R.layout.simple_dropdown_item_1line,suggested){
+        ArrayAdapter<SeriesSuggestion> suggestions=new ArrayAdapter<SeriesSuggestion>(this,android.R.layout.simple_dropdown_item_1line,new ArrayList<>()){
             @Override public View getView(int position,View view,ViewGroup parent){
                 TextView item=(TextView)super.getView(position,view,parent);
                 SeriesSuggestion series=getItem(position);
@@ -641,23 +639,46 @@ public class LibraryActivity extends Surface {
                 return item;
             }
         };
-        field.setAdapter(suggestions);
-        field.setOnItemClickListener((parent,view,index,id)->field.setTag(suggestions.getItem(index)));
-        LinearLayout row=new LinearLayout(this);row.setGravity(Gravity.CENTER_VERTICAL);
-        row.addView(field,new LinearLayout.LayoutParams(0,-1,1));
-        if(!suggested.isEmpty()){
-            Button choices=toolbarButton("▾","Показать существующие серии",()->{
-                field.dismissDropDown();
-                String[] labels=suggested.stream().map(series->series.label(names.get(CatalogRules.normalize(series.name))>1)).toArray(String[]::new);
-                new AlertDialog.Builder(this).setTitle("Существующие серии").setItems(labels,(dialog,i)->{
-                    SeriesSuggestion series=suggested.get(i);
-                    field.setText(series.name,false);field.setTag(series);
-                }).setNegativeButton("Отмена",null).show();
-            });
-            row.addView(choices,new LinearLayout.LayoutParams(dp(42),dp(38)));
+        class SeriesInput extends AutoCompleteTextView{
+            private boolean edited;
+            private final Runnable tapped=()->{
+                if(isAttachedToWindow()&&hasFocus())showSuggestions(edited?getText().toString():"");
+            };
+            SeriesInput(){super(LibraryActivity.this);}
+            @Override public boolean enoughToFilter(){return true;}
+            @Override protected void performFiltering(CharSequence text,int keyCode){
+                edited=true;
+                showSuggestions(text.toString());
+            }
+            void showOnTap(){
+                removeCallbacks(tapped);
+                postDelayed(tapped,280);
+            }
+            private void showSuggestions(String text){
+                String query=CatalogRules.normalize(text);
+                int minimum=query.isEmpty()?3:query.codePointCount(0,query.length())<3?2:1;
+                List<SeriesSuggestion> matches=new ArrayList<>();
+                for(SeriesSuggestion series:suggested)
+                    if(series.members.size()>=minimum&&CatalogRules.normalize(series.name).contains(query))matches.add(series);
+                suggestions.setNotifyOnChange(false);
+                suggestions.clear();suggestions.addAll(matches);suggestions.notifyDataSetChanged();
+                if(matches.isEmpty())dismissDropDown();
+                else if(hasFocus()&&isAttachedToWindow())showDropDown();
+            }
         }
+        SeriesInput field=new SeriesInput();
+        configureBookField(field,"Серия",value);
+        if(!key.isEmpty())field.setTag(new SeriesSuggestion(value,key,""));
+        field.setHint("Название серии");
+        field.setAdapter(suggestions);
+        field.setOnClickListener(view->field.showOnTap());
+        field.setOnTouchListener((view,event)->{
+            if(event.getActionMasked()==MotionEvent.ACTION_DOWN)field.showOnTap();
+            return false;
+        });
+        field.setOnItemClickListener((parent,view,index,id)->field.setTag(suggestions.getItem(index)));
         addFieldLabel(form,"Серия");
-        form.addView(row,new LinearLayout.LayoutParams(-1,dp(42)));
+        form.addView(field,new LinearLayout.LayoutParams(-1,dp(42)));
         return field;
     }
     private void confirmDelete(){

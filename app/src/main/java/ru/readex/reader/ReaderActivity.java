@@ -2,6 +2,7 @@ package ru.readex.reader;
 
 import android.content.ActivityNotFoundException;
 import android.content.Intent;
+import android.content.pm.ActivityInfo;
 import android.graphics.*;
 import android.graphics.drawable.ColorDrawable;
 import android.graphics.pdf.PdfRenderer;
@@ -20,7 +21,8 @@ import java.nio.charset.StandardCharsets;
 import java.util.*;
 
 public class ReaderActivity extends Surface {
-    private static final String HOST="appassets.androidplatform.net", ROOT="https://"+HOST;
+    private static final String HOST="appassets.androidplatform.net";
+    static final String ROOT="https://"+HOST;
     private Book book;
     private WebView web;
     private PdfRenderer pdf;
@@ -42,6 +44,7 @@ public class ReaderActivity extends Surface {
         brightness=new ReadingBrightness(this,root,web);
         pageTurn=new ReadingPageTurn(this,root,web);
         setReadingBars(root,"paper");
+        String orientation=getPreferences(MODE_PRIVATE).getString("orientation","system");
         if(Build.VERSION.SDK_INT>=33)getOnBackInvokedDispatcher().registerOnBackInvokedCallback(
             android.window.OnBackInvokedDispatcher.PRIORITY_DEFAULT,this::backFromReader);
         WebSettings cfg=web.getSettings();cfg.setJavaScriptEnabled(true);cfg.setDomStorageEnabled(true);
@@ -52,9 +55,16 @@ public class ReaderActivity extends Surface {
                 Uri uri=r.getUrl();
                 if(r.isForMainFrame() && "https".equals(uri.getScheme()) && HOST.equals(uri.getHost())){
                     if("/back".equals(uri.getPath()))exitToLibrary();
-                    if("/reader-bars".equals(uri.getPath()))setReadingBars(root,uri.getQueryParameter("theme"));
+                    if("/reader-bars".equals(uri.getPath())){
+                        setReadingBars(root,uri.getQueryParameter("theme"));
+                        if("1".equals(uri.getQueryParameter("save"))&&r.hasGesture())saveReadingOptions();
+                    }
                     if("/reader-overlay".equals(uri.getPath()))dialogOpen="1".equals(uri.getQueryParameter("open"));
-                    if("/reader-settings".equals(uri.getPath())&&r.hasGesture())openReadingSettings();
+                    if("/reader-settings".equals(uri.getPath())&&r.hasGesture()){
+                        dialogOpen=false;
+                        openReadingSettings();
+                    }
+                    if("/reader-orientation".equals(uri.getPath())&&r.hasGesture())chooseOrientation(uri.getQueryParameter("mode"));
                     if("/reader-turn".equals(uri.getPath()))beginPageTurn(uri);
                     if("/reader-turn-ready".equals(uri.getPath()))finishPageTurn(uri);
                     if("/open-external".equals(uri.getPath())&&r.hasGesture())openExternal(uri.getQueryParameter("url"));
@@ -88,7 +98,26 @@ public class ReaderActivity extends Surface {
             Uri.encode(getIntent().getStringExtra("title")==null?book.name:getIntent().getStringExtra("title"))+"&"+
             Uri.encode(getIntent().getStringExtra("author")==null?"":getIntent().getStringExtra("author"))+"&"+
             (state!=null||getIntent().getBooleanExtra("resume",false)?"1":"0")+"&"+
-            Uri.encode(ReadingSettingsActivity.savedOptions(this)));
+            Uri.encode(ReadingSettingsActivity.savedOptions(this))+"&"+Uri.encode(orientation));
+        applyOrientation(orientation);
+    }
+    private void chooseOrientation(String mode){
+        dialogOpen=false;
+        if(!"portrait".equals(mode)&&!"landscape".equals(mode)&&!"system".equals(mode))return;
+        getPreferences(MODE_PRIVATE).edit().putString("orientation",mode).apply();
+        applyOrientation(mode);
+    }
+    private void applyOrientation(String mode){
+        int requested="portrait".equals(mode)?ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT:
+            "landscape".equals(mode)?ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE:ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED;
+        if(getRequestedOrientation()!=requested)setRequestedOrientation(requested);
+    }
+    private void saveReadingOptions(){
+        web.evaluateJavascript("globalThis.readingOptions?.().options",result->{
+            if(result==null)return;
+            try{ReadingSettingsActivity.storeOptions(this,new JSONObject(result));}
+            catch(org.json.JSONException ignored){}
+        });
     }
     private void openReadingSettings(){
         if(openingSettings)return;

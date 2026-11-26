@@ -7,18 +7,33 @@ import android.graphics.Typeface;
 import android.view.Gravity;
 import android.view.View;
 import android.widget.*;
+import android.webkit.WebView;
+import android.webkit.WebViewClient;
+import android.webkit.WebResourceRequest;
+import android.webkit.WebResourceResponse;
 import org.json.JSONException;
 import org.json.JSONObject;
+import java.io.ByteArrayInputStream;
+import java.io.IOException;
+import java.util.Arrays;
+import java.util.HashSet;
 import java.util.Locale;
+import java.util.Set;
 
 public final class ReadingSettingsActivity extends Surface {
     private static final String OPTIONS="options";
     private JSONObject settings;
     private LinearLayout list;
     private Switch guard;
+    private WebView preview;
+    private static final Set<String> PREVIEW_ASSETS=new HashSet<>(Arrays.asList("reading-preview.html","reading-preview.js",
+        "reader-appearance.js","textures/paper.png","textures/linen.png","textures/night.png"));
 
     static String savedOptions(Context context){
         return context.getSharedPreferences("reading-options",Context.MODE_PRIVATE).getString(OPTIONS,"");
+    }
+    static void storeOptions(Context context,JSONObject options){
+        context.getSharedPreferences("reading-options",Context.MODE_PRIVATE).edit().putString(OPTIONS,options.toString()).apply();
     }
 
     @Override protected void onCreate(Bundle state){
@@ -40,6 +55,7 @@ public final class ReadingSettingsActivity extends Surface {
         TextView title=text("Настройки чтения",21,INK);
         title.setTypeface(null,Typeface.BOLD);
         toolbar.addView(title);
+        addPreview(root);
 
         ScrollView scroll=new ScrollView(this);
         scroll.setFillViewport(true);
@@ -82,6 +98,43 @@ public final class ReadingSettingsActivity extends Surface {
         });
         list.addView(system,new LinearLayout.LayoutParams(-1,dp(48)));
         mount(root);
+    }
+    private void addPreview(LinearLayout root){
+        TextView label=text("Предпросмотр",13,GREEN);
+        label.setTypeface(null,Typeface.BOLD);
+        label.setPadding(dp(18),dp(3),dp(18),dp(5));
+        root.addView(label);
+        preview=new WebView(this);
+        preview.setContentDescription("Предпросмотр текста");
+        preview.getSettings().setJavaScriptEnabled(true);
+        preview.getSettings().setAllowFileAccess(false);
+        preview.getSettings().setAllowContentAccess(false);
+        preview.getSettings().setTextZoom(100);
+        preview.setBackgroundColor(PAPER);
+        preview.setWebViewClient(new WebViewClient(){
+            @Override public boolean shouldOverrideUrlLoading(WebView web,WebResourceRequest request){return true;}
+            @Override public void onPageFinished(WebView web,String url){updatePreview();}
+            @Override public WebResourceResponse shouldInterceptRequest(WebView web,WebResourceRequest request){
+                String url=request.getUrl().toString(),prefix=ReaderActivity.ROOT+"/";
+                if("GET".equals(request.getMethod())&&url.startsWith(prefix)){
+                    String asset=url.substring(prefix.length());
+                    if(PREVIEW_ASSETS.contains(asset)){
+                        String mime=asset.endsWith(".png")?"image/png":asset.endsWith(".js")?"application/javascript":"text/html";
+                        try{return new WebResourceResponse(mime,mime.equals("image/png")?null:"UTF-8",getAssets().open(asset));}
+                        catch(IOException ignored){}
+                    }
+                }
+                return new WebResourceResponse("text/plain","UTF-8",new ByteArrayInputStream(new byte[0]));
+            }
+        });
+        LinearLayout.LayoutParams panel=new LinearLayout.LayoutParams(-1,dp(137));
+        panel.setMargins(dp(18),0,dp(18),dp(6));
+        root.addView(preview,panel);
+        preview.loadUrl(ReaderActivity.ROOT+"/reading-preview.html");
+    }
+    private void updatePreview(){
+        if(preview!=null)preview.evaluateJavascript(
+            "globalThis.applyReadingPreview?.(JSON.parse("+JSONObject.quote(settings.toString())+"))",null);
     }
 
     private TextView text(String value,int size,int color){
@@ -152,13 +205,18 @@ public final class ReadingSettingsActivity extends Surface {
     private void update(String key,Object value){
         try{settings.put(key,value);}
         catch(JSONException e){throw new IllegalArgumentException(e);}
+        updatePreview();
     }
     @Override protected void onSaveInstanceState(Bundle state){
         super.onSaveInstanceState(state);
         if(settings!=null)state.putString(OPTIONS,settings.toString());
     }
     @Override protected void onPause(){
-        if(settings!=null)getSharedPreferences("reading-options",MODE_PRIVATE).edit().putString(OPTIONS,settings.toString()).apply();
+        if(settings!=null)storeOptions(this,settings);
         super.onPause();
+    }
+    @Override protected void onDestroy(){
+        if(preview!=null){preview.destroy();preview=null;}
+        super.onDestroy();
     }
 }

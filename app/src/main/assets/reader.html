@@ -4,12 +4,38 @@
 <title>Readex</title><link rel="stylesheet" href="./reader.css"></head>
 <body class="reading">
 <main id="stage" aria-label="Текст книги"><p id="loading" role="status">Открываем книгу…</p></main>
+<nav class="reader-panel top-menu" aria-label="Меню чтения">
+<a href="/back" aria-label="Назад в библиотеку">‹</a>
+<div class="top-actions">
+<button id="night" aria-pressed="false"><span class="sr-only">Ночной режим</span><span aria-hidden="true">☾</span></button>
+<button id="find" aria-label="Поиск и навигация"><span class="search-icon" aria-hidden="true"></span></button>
+<button id="more" aria-label="Дополнительные действия">⋮</button>
+</div>
+</nav>
 <footer class="reader-panel">
 <div class="compact-progress"><progress id="compact-track" max="1" value="0" aria-label="Прогресс чтения"></progress><span id="compact-page"></span></div>
 <div class="book-heading"><div id="title"></div><div id="author" hidden></div><div id="reading-time" hidden></div></div>
 <div class="page-line"><button id="previous" aria-label="Предыдущая страница">‹</button><input type="range" id="page-slider" min="1" max="1" value="1" aria-label="Номер страницы" disabled><button id="position" aria-label="Перейти к странице" disabled>…</button><button id="next" aria-label="Следующая страница">›</button></div>
-<nav class="reader-tools" aria-label="Управление чтением"><a href="/back">Библиотека</a><button id="chapters" hidden>Оглавление</button><button id="settings" aria-label="Настройки чтения">Аа</button></nav>
 </footer>
+<dialog id="navigation"><div class="dialog-title"><strong>Поиск и навигация</strong><button type="button" data-close aria-label="Закрыть">×</button></div>
+<div class="menu-items"><button id="chapters">Оглавление</button><button id="jump-menu">Перейти к странице</button><button id="search-menu">Поиск по словам</button></div>
+</dialog>
+<dialog id="options-menu"><div class="dialog-title"><strong>Действия</strong><button type="button" data-close aria-label="Закрыть">×</button></div>
+<div class="menu-items"><button id="settings">Настройки чтения</button><button id="help-menu">Справка</button><button id="orientation-menu">Ориентация экрана</button></div>
+</dialog>
+<dialog id="orientation"><div class="dialog-title"><strong>Ориентация экрана</strong><button type="button" data-close aria-label="Закрыть">×</button></div>
+<div class="menu-items"><button data-orientation="system">Системная</button><button data-orientation="portrait">Книжная</button><button data-orientation="landscape">Альбомная</button></div>
+</dialog>
+<dialog id="help"><div class="dialog-title"><strong>Справка</strong><button type="button" data-close aria-label="Закрыть">×</button></div>
+<p>Касание центра открывает и закрывает меню чтения.</p>
+<p>В режиме страниц касания слева и справа листают книгу. Вертикальный свайп у левого края меняет яркость.</p>
+<p>Через лупу можно открыть оглавление, перейти к странице или найти слово в тексте.</p>
+</dialog>
+<dialog id="word-search"><div class="dialog-title"><strong>Поиск по словам</strong><button type="button" data-close aria-label="Закрыть">×</button></div>
+<form id="word-form"><input id="word-query" type="search" enterkeyhint="search" maxlength="128" required aria-label="Слово или фраза" placeholder="Слово или фраза"><button type="submit">Найти</button></form>
+<p id="word-status" role="status"></p>
+<div id="word-results" class="menu-items"></div>
+</dialog>
 <dialog id="toc"><div class="dialog-title"><strong>Оглавление</strong><button type="button" data-close aria-label="Закрыть оглавление">×</button></div><div id="entries"></div></dialog>
 <dialog id="jump"><div class="dialog-title"><strong>Перейти к странице</strong><button type="button" data-close aria-label="Закрыть">×</button></div>
 <form id="jump-form"><label for="page-number" id="page-description">Номер страницы</label><input id="page-number" type="text" inputmode="numeric" pattern="[0-9]+" required aria-label="Номер страницы"><button type="submit">Перейти</button><div id="page-error" role="status"></div></form></dialog>

@@ -2,7 +2,9 @@ import {makeBook} from './vendor/fol/view.js'
 import {makeDocument} from './documents.js'
 import {imageBook} from './images.js'
 import {fileType,archiveEntries,chmBook,fb3Book} from './containers.js'
-import {PageNumbers,configurePaginator,measurePages,pageInsets} from './pagination.js'
+import {PageNumbers,configurePaginator,measurePages} from './pagination.js'
+import {ReadingPace,readingTimeLabel} from './reading-pace.js'
+import {scrollGuard} from './scroll-guard.js'
 
 const $=id=>document.getElementById(id)
 const [encodedName,id,encodedTitle,encodedAuthor]=location.hash.slice(1).split('&')
@@ -14,19 +16,51 @@ const imageTypes=new Set('pdf djvu djv cbz cbr'.split(' '))
 const docTypes=new Set('txt md htm html xhtml doc docx odt rtf'.split(' '))
 const stored=(key,def)=>{try{return JSON.parse(localStorage.getItem(key))??def}catch{return def}}
 const save=(key,value)=>localStorage.setItem(key,JSON.stringify(value))
-const settings={flow:'pages',theme:'paper',font:19,...stored('settings',{})}
+const defaults={flow:'pages',theme:'paper',face:'sans',font:19,leading:1.45,inline:9,block:9,guard:true}
+const settings={...defaults,...stored('settings',{})}
+const fonts={sans:'system-ui,sans-serif',serif:'"Noto Serif",serif',mono:'monospace'}
+const layoutSettings=['font','leading','inline','block']
+const ranges={font:[14,40],leading:[1.2,2],inline:[0,36],block:[0,32]}
+for(const field of layoutSettings){
+    const [min,max]=ranges[field]
+    const value=Number(settings[field]??defaults[field])
+    settings[field]=Number.isFinite(value)?Math.min(max,Math.max(min,value)):defaults[field]
+}
+const pageInsets=()=>({inline:settings.inline,block:settings.block})
 let key='position:'+id
-let book, createBook, fixed, controller, requestedFlow, position=stored(key,{index:0,offset:0})
+let book, createBook, fixed, controller, requestedFlow, queuedFlow, position=stored(key,{index:0,offset:0})
 let lastSave=0
 let numbers, measurement, located, measuringFailed=false
 let stageSize='', resizeTimer
+let pace,paceLayout,lastInput=-Infinity,foreground=true
 
 function report(next,local=0,count){
     position=next
-    located={index:next.index,local}
+    located={index:next.index,local:Math.floor(local),fraction:local-Math.floor(local)}
     if(count)numbers?.update(next.index,count)
     paintPages()
     if(Date.now()-lastSave>250){save(key,position);lastSave=Date.now()}
+}
+function elapsedProgress(){
+    const page=located&&numbers?.number(located.index,located.local)
+    return page==null?null:page-1+located.fraction
+}
+function noteReadingInput(){lastInput=performance.now()}
+function trackReading(){
+    const at=elapsedProgress()
+    if(!pace||at==null||numbers.total==null||!foreground||document.hidden||!document.body.classList.contains('reading')||document.querySelector('dialog[open]'))return
+    const now=performance.now()
+    if(pace.observe(at,now,now-lastInput<1600))save('pace:'+key,{layout:paceLayout,samples:pace.samples})
+}
+function resetReadingInterval(){
+    pace?.reset()
+    lastInput=-Infinity
+    trackReading()
+}
+function paintReadingTime(){
+    const info=$('reading-time')
+    info.hidden=!pace||document.body.classList.contains('reading')
+    if(!info.hidden)info.textContent=readingTimeLabel(pace.remaining(elapsedProgress(),numbers?.total))
 }
 function paintPages(){
     if(!numbers)return
@@ -36,10 +70,15 @@ function paintPages(){
     badge.ariaLabel=page?(total?'Страница '+page+' из '+total+'. Перейти к странице':'Страница '+page):badge.textContent
     $('position').disabled=$('page-slider').disabled=!total
     $('page-slider').max=total||1
+    $('compact-page').textContent=page?(total?page+' / '+total:'Стр. '+page):''
+    $('compact-track').max=Math.max(1,(total||1)-1)
+    $('compact-track').value=total===1&&page?1:total&&page?page-1:0
     if(!$('page-slider').matches(':active')){
         $('page-slider').value=page||1
         paintTrack(page||1)
     }
+    trackReading()
+    paintReadingTime()
 }
 function paintTrack(page){
     const total=numbers?.total||1
@@ -47,6 +86,7 @@ function paintTrack(page){
     $('page-slider').style.setProperty('--completion',completion+'%')
 }
 function syncDialogState(){
+    resetReadingInterval()
     location.href='/reader-overlay?open='+Number(!!document.querySelector('dialog[open]'))
 }
 function showDialog(dialog){
@@ -56,6 +96,7 @@ function showDialog(dialog){
 function jumpToPage(page){
     const target=numbers?.locate(Number(page))
     if(!target||!controller)return false
+    resetReadingInterval()
     controller.goToPage(target)
     return true
 }
@@ -70,8 +111,12 @@ function openJump(){
     $('page-number').select()
 }
 globalThis.persistReadingPosition=()=>save(key,position)
+globalThis.setReaderForeground=visible=>{foreground=visible;resetReadingInterval()}
 addEventListener('pagehide',globalThis.persistReadingPosition)
-document.addEventListener('visibilitychange',()=>{if(document.hidden)save(key,position)})
+document.addEventListener('visibilitychange',()=>{
+    resetReadingInterval()
+    if(document.hidden)save(key,position)
+})
 
 const palette={
     paper:['#f9e7c9','#27231d','paper'],
@@ -83,15 +128,20 @@ function css(scroll){
     const [paper,ink,texture]=palette[settings.theme]||palette.paper
     const background=paper+(texture?' url("'+location.origin+'/textures/'+texture+'.png") repeat':'')
     return 'html,body{-webkit-text-size-adjust:none!important;text-size-adjust:none!important} html{background:transparent!important} body{background:'+background+'!important;color:'+ink+'!important}'+
-        'body{font-family:system-ui,sans-serif!important;font-size:'+settings.font+'px!important;line-height:1.58!important;overflow-wrap:anywhere;'+
-        (scroll?'box-sizing:border-box!important;position:static!important;min-width:0!important;width:auto!important;max-width:100%!important;min-height:0!important;height:auto!important;margin:0!important;padding:'+pageInsets.block+'px '+pageInsets.inline+'px!important;':'')+'}'+
+        'body{font-family:'+(fonts[settings.face]||fonts.sans)+'!important;font-size:'+settings.font+'px!important;line-height:'+settings.leading+'!important;overflow-wrap:anywhere;'+
+        (scroll?'box-sizing:border-box!important;position:static!important;min-width:0!important;width:auto!important;max-width:100%!important;min-height:0!important;height:auto!important;margin:0!important;padding:'+settings.block+'px '+settings.inline+'px!important;':'')+'}'+
         'p,li,blockquote,pre{orphans:2;widows:2;break-inside:auto!important} p{hyphens:auto}'+
         'img,svg,video,table{max-inline-size:100%!important} img{height:auto}'+
         'pre{white-space:pre-wrap!important;overflow-wrap:anywhere} td,th{overflow-wrap:anywhere;word-break:normal}'
 }
-function toggleControls(){ document.body.classList.toggle('reading') }
+function toggleControls(){
+    document.body.classList.toggle('reading')
+    resetReadingInterval()
+    paintReadingTime()
+}
 function requestTurn(direction){
     if(!controller)return
+    noteReadingInput()
     if(settings.flow==='scroll'&&!bookFixed){controller.step(direction);return}
     const stage=$('stage').getBoundingClientRect(), footer=document.querySelector('footer').getBoundingClientRect()
     const portion=Math.max(0,Math.min(stage.bottom,footer.top)-stage.top)/innerHeight
@@ -178,7 +228,7 @@ async function paginated(at){
         const local=detail.page??0
         report({index:current,offset:detail.pages>1?local/(detail.pages-1):0,cfi:detail.cfi},local,detail.pages)
     })
-    if(!bookFixed)configurePaginator(view.renderer,css(false),view.clientWidth)
+    if(!bookFixed)configurePaginator(view.renderer,css(false),view.clientWidth,pageInsets())
     const resolved=at.cfi&&view.resolveNavigation(at.cfi)
     const start=positionTarget(at)
     await view.renderer.goTo(resolved||{index:start.index,anchor:start.offset})
@@ -198,6 +248,7 @@ function positionTarget(at){
 
 async function continuous(at){
     const canvas=document.createElement('div');canvas.className='scroll';$('stage').append(canvas)
+    const connectGuard=scrollGuard(canvas,()=>settings.guard,noteReadingInput)
     const nav=document.createElement('foliate-view');nav.book=book
     const chapters=[], active=new Map(), readingOrder=[]
     let closed=false,anchoring=true,captureQueued=false,jumpId=0
@@ -244,6 +295,7 @@ async function continuous(at){
                     const doc=frame.contentDocument
                     if(!doc?.body){resolve();return}
                     const style=doc.createElement('style');style.textContent=css(true);doc.head?.append(style);entry.style=style
+                    connectGuard(doc)
                     frameActions(doc)
                     for(const tag of doc.querySelectorAll('meta[http-equiv]'))if(tag.httpEquiv.toLowerCase()==='refresh')tag.remove()
                     doc.addEventListener('click',e=>{
@@ -308,12 +360,12 @@ async function continuous(at){
         const doc=active.get(current)?.frame?.contentDocument
         let cfi
         if(doc?.body && y<host.offsetHeight){
-            for(const x of [24,42,65,110]){
+            for(const x of [settings.inline+4,settings.inline+20,settings.inline+45,settings.inline+90]){
                 const range=doc.caretRangeFromPoint?.(x,y+4)
                 if(range?.startContainer.nodeType===3){try{cfi=nav.getCFI(current,range)}catch{};break}
             }
         }
-        report({index:current,offset,cfi},Math.floor(y/Math.max(1,canvas.clientHeight)))
+        report({index:current,offset,cfi},y/Math.max(1,canvas.clientHeight))
     }
     async function goto(href){
         const resolved=await nav.resolveNavigation(href)
@@ -384,12 +436,15 @@ function images(at,flow){
         return loading
     }
     if(continuous){
+        scrollGuard(surface,()=>settings.guard,noteReadingInput)
         for(let i=0;i<fixed.count;i++){const slot=makeSlot(i);slots.push(slot);observer.observe(slot)}
         surface.addEventListener('scroll',()=>{
             const position=surface.scrollTop+surface.clientHeight*.2
             let lo=0,hi=slots.length-1
             while(lo<hi){const mid=Math.ceil((lo+hi)/2);if(slots[mid].offsetTop<=position)lo=mid;else hi=mid-1}
-            index=lo;report({index})
+            index=lo
+            const fraction=Math.max(0,Math.min(.99,(surface.scrollTop-slots[index].offsetTop)/Math.max(1,slots[index].offsetHeight)))
+            report({index},fraction)
         },{passive:true})
         surface.addEventListener('click',e=>{
             const x=e.clientX/surface.clientWidth
@@ -412,7 +467,7 @@ function showToc(items,depth=0){
     for(const item of items){
         const button=document.createElement('button');button.type='button';button.textContent=item.label||'Раздел'
         button.style.paddingInlineStart=10+depth*12+'px'
-        button.onclick=()=>{controller?.goto(item.href);$('toc').close()}
+        button.onclick=()=>{resetReadingInterval();controller?.goto(item.href);$('toc').close()}
         $('entries').append(button)
         if(item.subitems)showToc(item.subitems,depth+1)
     }
@@ -497,7 +552,7 @@ function errorMessage(error){
     $('stage').append(p);$('position').textContent=''
 }
 async function render(flow){
-    if(requestedFlow)return
+    if(requestedFlow){queuedFlow=flow;return}
     requestedFlow=flow
     try{
         measurement?.abort()
@@ -507,6 +562,10 @@ async function render(flow){
         const stage=$('stage')
         const width=stage.clientWidth,height=stage.clientHeight
         stageSize=width+'x'+height
+        paceLayout=[flow,stageSize,...layoutSettings.map(field=>settings[field]),settings.face].join(':')
+        const previous=stored('pace:'+key,{})
+        pace=new ReadingPace(previous.layout===paceLayout?previous.samples:[])
+        lastInput=-Infinity
         numbers=new PageNumbers(fixed?Array.from({length:fixed.count},()=>({})):book.sections,!!fixed||bookFixed)
         paintPages()
         controller=fixed?images(position,flow):flow==='scroll'&&!bookFixed?await continuous(position):await paginated(position)
@@ -516,7 +575,7 @@ async function render(flow){
                 controller?.applyHeight?.(index,height)
                 paintPages()
             }
-            measurePages({numbers,mode:flow,createBook,style:css(flow==='scroll'),width,height,changed,signal})
+            measurePages({numbers,mode:flow,createBook,style:css(flow==='scroll'),width,height,insets:pageInsets(),changed,signal})
                 .catch(error=>{
                     if(signal.aborted)return
                     console.warn(error)
@@ -524,7 +583,10 @@ async function render(flow){
                 })
         }
     }catch(e){errorMessage(e)}
-    finally{requestedFlow=null}
+    finally{
+        requestedFlow=null
+        if(queuedFlow){const next=queuedFlow;queuedFlow=null;void render(next)}
+    }
 }
 let bookFixed=false
 const electronicTypes=new Set('epub fb2 fbz fb3 mobi prc azw azw3'.split(' '))
@@ -568,13 +630,25 @@ async function start(){
         if(e.clientX<r.left||e.clientX>r.right||e.clientY<r.top||e.clientY>r.bottom)dialog.close()
     })
     $('preview').addEventListener('close',()=>{previewId++;releasePreview()})
-    for(const field of ['flow','font','theme']){
-        $(field).value=settings[field]
-        $(field).onchange=()=>{
-            settings[field]=$(field).value;save('settings',settings)
+    const guard=$('scroll-guard')
+    guard.checked=settings.guard
+    guard.onchange=()=>{settings.guard=guard.checked;save('settings',settings)}
+    const updateGuardSetting=()=>{$('scroll-guard-setting').hidden=bookFixed||settings.flow!=='scroll'}
+    for(const field of ['flow','theme','face',...layoutSettings]){
+        const control=$(field), output=document.querySelector('output[for="'+field+'"]')
+        control.value=settings[field]
+        if(output){
+            const show=()=>{output.value=control.value+(field==='leading'?'':' px')}
+            control.oninput=show
+            show()
+        }
+        control.onchange=()=>{
+            settings[field]=output?Number(control.value):control.value
+            save('settings',settings)
             if(field==='theme')applyTheme()
-            if(field==='flow'||field==='font')render(settings.flow)
-            else controller?.style?.()
+            if(field==='flow')updateGuardSetting()
+            if(field==='theme')controller?.style?.()
+            else render(settings.flow)
         }
     }
     applyTheme()
@@ -596,7 +670,7 @@ async function start(){
     if(imageTypes.has(openingType)){
         fixed=await imageBook(file,openingType,entry)
         if(!fixed.count)throw Error('В файле нет страниц.')
-        $('font-setting').hidden=true
+        $('typography').hidden=true
     }else{
         createBook=()=>openingType==='chm'?chmBook(filename):openingType==='fb3'?fb3Book(file):
             docTypes.has(openingType)?makeDocument(file,openingType):makeBook(file)
@@ -607,9 +681,10 @@ async function start(){
             heading(parsedTitle,metadataText(book.metadata?.author)||(entry?'':authorFromLibrary))
         }
         bookFixed=book.rendition?.layout==='pre-paginated'
-        if(bookFixed){$('flow').parentElement.hidden=true;$('font-setting').hidden=true}
+        if(bookFixed){$('flow').parentElement.hidden=true;$('typography').hidden=true}
         if(book.toc?.length){showToc(book.toc);$('chapters').hidden=false}
     }
+    updateGuardSetting()
     await render(settings.flow)
     $('settings').disabled=false
     new ResizeObserver(()=>{

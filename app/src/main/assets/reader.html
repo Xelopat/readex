@@ -5,14 +5,22 @@
 <body class="reading">
 <main id="stage" aria-label="Текст книги"><p id="loading" role="status">Открываем книгу…</p></main>
 <footer class="reader-panel">
-<div class="book-heading"><div id="title"></div><div id="author" hidden></div></div>
+<div class="compact-progress"><progress id="compact-track" max="1" value="0" aria-label="Прогресс чтения"></progress><span id="compact-page"></span></div>
+<div class="book-heading"><div id="title"></div><div id="author" hidden></div><div id="reading-time" hidden></div></div>
 <div class="page-line"><button id="previous" aria-label="Предыдущая страница">‹</button><input type="range" id="page-slider" min="1" max="1" value="1" aria-label="Номер страницы" disabled><button id="position" aria-label="Перейти к странице" disabled>…</button><button id="next" aria-label="Следующая страница">›</button></div>
 <nav class="reader-tools" aria-label="Управление чтением"><a href="/back">Библиотека</a><button id="chapters" hidden>Оглавление</button><button id="settings" aria-label="Настройки чтения">Аа</button></nav>
 </footer>
 <dialog id="options"><div class="dialog-title"><strong>Настройки чтения</strong><button type="button" data-close aria-label="Закрыть">×</button></div>
 <label>Режим <select id="flow"><option value="scroll">Прокрутка</option><option value="pages">Страницы</option></select></label>
-<label id="font-setting">Размер текста <input id="font" type="range" min="14" max="34" aria-label="Размер текста"></label>
+<div id="typography">
+<label>Шрифт <select id="face"><option value="sans">Без засечек</option><option value="serif">С засечками</option><option value="mono">Моноширинный</option></select></label>
+<label>Размер текста <span class="range-field"><input id="font" type="range" min="14" max="40" aria-label="Размер текста"><output for="font"></output></span></label>
+<label>Межстрочный интервал <span class="range-field"><input id="leading" type="range" min="1.2" max="2" step="0.05" aria-label="Межстрочный интервал"><output for="leading"></output></span></label>
+<label>Поля по бокам <span class="range-field"><input id="inline" type="range" min="0" max="36" aria-label="Поля по бокам"><output for="inline"></output></span></label>
+<label>Поля сверху и снизу <span class="range-field"><input id="block" type="range" min="0" max="32" aria-label="Поля сверху и снизу"><output for="block"></output></span></label>
+</div>
 <label id="theme-setting">Фон страницы <select id="theme"><option value="paper">Тёплая бумага</option><option value="linen">Светлое полотно</option><option value="white">Чистый белый</option><option value="night">Ночной графит</option></select></label>
+<label id="scroll-guard-setting" hidden>Защита от резкого свайпа <input id="scroll-guard" type="checkbox"></label>
 <a class="brightness-reset" href="/reader-brightness/reset">Вернуть системную яркость</a>
 </dialog>
 <dialog id="toc"><div class="dialog-title"><strong>Оглавление</strong><button type="button" data-close aria-label="Закрыть оглавление">×</button></div><div id="entries"></div></dialog>

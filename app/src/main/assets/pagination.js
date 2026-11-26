@@ -30,11 +30,11 @@ export class PageNumbers {
     }
 }
 
-export const pageInsets = { inline:20, block:16, maxWidth:780 }
+const maxTextWidth = 780
 
-export function configurePaginator(renderer, style, width) {
-    renderer.setAttribute('margin', pageInsets.block+'px')
-    renderer.setAttribute('gap', (100*pageInsets.inline/Math.max(160,width))+'%')
+export function configurePaginator(renderer, style, width, insets) {
+    renderer.setAttribute('margin', insets.block+'px')
+    renderer.setAttribute('gap', (100*insets.inline/Math.max(160,width))+'%')
     renderer.setAttribute('max-column-count', '1')
     renderer.setStyles(style)
 }
@@ -47,12 +47,12 @@ const timeout = (promise, ms) => {
     })]).finally(() => clearTimeout(timer))
 }
 
-export async function measurePages({ numbers, mode, createBook, style, width, height, changed, signal }) {
+export async function measurePages({ numbers, mode, createBook, style, width, height, insets, changed, signal }) {
     const host = document.createElement('div')
     host.className = 'measurement'
     host.inert = true
     host.setAttribute('aria-hidden', 'true')
-    const pageWidth=Math.min(pageInsets.maxWidth,width)
+    const pageWidth=Math.min(maxTextWidth,width)
     Object.assign(host.style, { width: pageWidth + 'px', height: height + 'px' })
     document.body.append(host)
     let book, renderer, measuring = false
@@ -63,7 +63,7 @@ export async function measurePages({ numbers, mode, createBook, style, width, he
             await import('./vendor/fol/paginator.js')
             renderer = document.createElement('foliate-paginator')
             renderer.open(book)
-            configurePaginator(renderer,style,pageWidth)
+            configurePaginator(renderer,style,pageWidth,insets)
             host.append(renderer)
         }
         for (const index of numbers.counts.keys()) {
@@ -99,7 +99,7 @@ export async function measurePages({ numbers, mode, createBook, style, width, he
 async function measureScrollChapter(host, section, style, width) {
     const frame = document.createElement('iframe')
     frame.setAttribute('sandbox', 'allow-same-origin')
-    Object.assign(frame.style, { width: Math.min(pageInsets.maxWidth,width) + 'px', height: '1px', border: '0' })
+    Object.assign(frame.style, { width: Math.min(maxTextWidth,width) + 'px', height: '1px', border: '0' })
     const src = await section.load()
     try {
         const loaded = new Promise(resolve => frame.addEventListener('load', resolve, { once: true }))

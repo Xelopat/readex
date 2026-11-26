@@ -14,6 +14,7 @@ import android.widget.TextView;
 import java.util.function.Consumer;
 
 final class ReadingBrightness {
+    private static final int EDGE_DP=12;
     private final ReaderActivity activity;
     private final View page;
     private final TextView feedback;
@@ -50,7 +51,7 @@ final class ReadingBrightness {
                 dragging=false;
                 page.getLocationInWindow(origin);
                 float x=event.getX()-origin[0], y=event.getY()-origin[1];
-                candidate=!dialogOpen && x>=0 && x<page.getWidth()*.20f &&
+                candidate=!dialogOpen && x>=0 && x<activity.dp(EDGE_DP) &&
                     y>activity.dp(28)&&y<page.getHeight()-activity.dp(122);
                 startX=event.getX();startY=event.getY();
                 return false;

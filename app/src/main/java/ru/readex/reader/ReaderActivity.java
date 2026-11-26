@@ -220,8 +220,12 @@ public class ReaderActivity extends Surface {
     }
     private WebResourceResponse fail(int code){return new WebResourceResponse("text/plain","utf-8",code,"Unavailable",Collections.emptyMap(),new ByteArrayInputStream(new byte[0]));}
     @Override protected void onPause(){
-        web.evaluateJavascript("globalThis.persistReadingPosition?.()", null);
+        web.evaluateJavascript("globalThis.setReaderForeground?.(false);globalThis.persistReadingPosition?.()", null);
         super.onPause();
+    }
+    @Override protected void onResume(){
+        super.onResume();
+        if(web!=null)web.evaluateJavascript("globalThis.setReaderForeground?.(true)",null);
     }
     @Override protected void onDestroy(){
         pageTurn.clear();

@@ -44,14 +44,14 @@ final class ReadingBrightness {
         restore();
     }
 
-    boolean handle(MotionEvent event,boolean dialogOpen,Consumer<MotionEvent> cancelPageTouch) {
+    boolean handle(MotionEvent event,boolean dialogOpen,int topInset,Consumer<MotionEvent> cancelPageTouch) {
         switch(event.getActionMasked()) {
             case MotionEvent.ACTION_DOWN:
                 dragging=false;
                 page.getLocationInWindow(origin);
                 float x=event.getX()-origin[0], y=event.getY()-origin[1];
                 candidate=!dialogOpen && x>=0 && x<activity.dp(EDGE_DP) &&
-                    y>activity.dp(28)&&y<page.getHeight()-activity.dp(122);
+                    y>topInset+activity.dp(28)&&y<page.getHeight()-activity.dp(122);
                 startX=event.getX();startY=event.getY();
                 return false;
             case MotionEvent.ACTION_POINTER_DOWN:

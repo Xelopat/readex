@@ -9,7 +9,7 @@ import {defaults,appearanceCatalog,normalizeOptions,layoutSettings,readerCss,bac
 import {searchBook} from './reader-search.js'
 
 const $=id=>document.getElementById(id)
-const [encodedName,id,encodedTitle,encodedAuthor,resuming,encodedOptions,initialOrientation]=location.hash.slice(1).split('&')
+const [encodedName,id,encodedTitle,encodedAuthor,resuming,encodedOptions,initialOrientation,initialInset]=location.hash.slice(1).split('&')
 const filename=decodeURIComponent(encodedName||'')
 const titleFromLibrary=decodeURIComponent(encodedTitle||'')
 const authorFromLibrary=decodeURIComponent(encodedAuthor||'')
@@ -177,7 +177,11 @@ function setTextLanguage(doc){
     const sample=[...doc.querySelectorAll('p')].slice(0,6).map(p=>p.textContent.slice(0,300)).join(' ')
     if(/[А-Яа-яЁё]{4}/.test(sample))root.setAttribute('lang','ru')
 }
-const css=scroll=>readerCss(settings,scroll)
+const css=scroll=>readerCss(settings,scroll,true)
+globalThis.setReadingInset=pixels=>{
+    document.documentElement.style.setProperty('--status-inset',Math.max(0,Number(pixels)||0)/devicePixelRatio+'px')
+}
+globalThis.setReadingInset(initialInset)
 function toggleControls(){
     setControlsVisible(document.body.classList.contains('reading'))
 }
@@ -212,7 +216,6 @@ function applyTheme(remember=false){
     const {paper,ink,image,size,repeat,dark}=backgroundStyle(settings.theme)
     const root=document.documentElement
     root.dataset.dark=String(dark)
-    root.dataset.customBackground=String(settings.theme.startsWith('custom-'))
     for(const [key,value] of Object.entries({paper,ink,texture:image,'texture-size':size,'texture-repeat':repeat}))
         root.style.setProperty('--'+key,value)
     $('night').setAttribute('aria-pressed',String(dark))
@@ -377,7 +380,7 @@ async function continuous(at){
                     const doc=frame.contentDocument
                     if(!doc?.body){resolve();return}
                     setTextLanguage(doc)
-                    const style=doc.createElement('style');style.textContent=readerCss(settings,true,true);doc.head?.append(style);entry.style=style
+                    const style=doc.createElement('style');style.textContent=css(true);doc.head?.append(style);entry.style=style
                     connectGuard(doc)
                     frameActions(doc)
                     for(const tag of doc.querySelectorAll('meta[http-equiv]'))if(tag.httpEquiv.toLowerCase()==='refresh')tag.remove()
@@ -470,7 +473,7 @@ async function continuous(at){
         goto,
         goToPage:jump,
         applyHeight,
-        style:()=>{for(const item of active.values())if(item.style)item.style.textContent=readerCss(settings,true,true)},
+        style:()=>{for(const item of active.values())if(item.style)item.style.textContent=css(true)},
         close:()=>{closed=true;observer.disconnect();for(const index of active.keys())unload(index)},
     }
 }
@@ -635,7 +638,7 @@ async function openPreview(href,label){
             const doc=frame.contentDocument
             if(!doc?.body)return
             const style=doc.createElement('style')
-            style.textContent=css(true)+'body{padding:7px 9px!important;}'
+            style.textContent=readerCss(settings,true)+'body{padding:7px 9px!important;}'
             doc.head?.append(style)
             doc.addEventListener('click',e=>{
                 const link=e.target.closest?.('a[href]')

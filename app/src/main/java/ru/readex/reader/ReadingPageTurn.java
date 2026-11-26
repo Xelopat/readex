@@ -19,7 +19,7 @@ final class ReadingPageTurn extends View {
     private final Runnable expire=this::clear;
     private Bitmap previous, incoming;
     private ValueAnimator animation;
-    private int sequence,active,edge;
+    private int sequence,active,edge,topInset;
     private float progress;
 
     ReadingPageTurn(ReaderActivity activity,FrameLayout root,WebView web){
@@ -30,9 +30,14 @@ final class ReadingPageTurn extends View {
         root.addView(this,new FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT,0));
     }
 
+    void setTopInset(int topInset){
+        clear();
+        this.topInset=topInset;
+    }
+
     void start(int direction,int edge,float portion){
-        if(active!=0||web.getWidth()<=0||web.getHeight()<=0)return;
-        int height=Math.round(web.getHeight()*Math.max(.15f,Math.min(.99f,portion)));
+        if(active!=0||web.getWidth()<=0||web.getHeight()<=topInset)return;
+        int height=Math.min(web.getHeight()-topInset,Math.round(web.getHeight()*Math.max(.15f,Math.min(.99f,portion))));
         int token=++sequence;
         previous=snapshot(height);
         if(previous==null){
@@ -42,7 +47,8 @@ final class ReadingPageTurn extends View {
         this.edge=edge;
         active=token;
         progress=0;
-        android.view.ViewGroup.LayoutParams layout=getLayoutParams();
+        FrameLayout.LayoutParams layout=(FrameLayout.LayoutParams)getLayoutParams();
+        layout.topMargin=topInset;
         layout.height=height;
         setLayoutParams(layout);
         setVisibility(VISIBLE);
@@ -73,7 +79,9 @@ final class ReadingPageTurn extends View {
     private Bitmap snapshot(int height){
         try{
             Bitmap bitmap=Bitmap.createBitmap(web.getWidth(),height,Bitmap.Config.ARGB_8888);
-            web.draw(new Canvas(bitmap));
+            Canvas canvas=new Canvas(bitmap);
+            canvas.translate(0,-topInset);
+            web.draw(canvas);
             return bitmap;
         }catch(RuntimeException|OutOfMemoryError e){return null;}
     }

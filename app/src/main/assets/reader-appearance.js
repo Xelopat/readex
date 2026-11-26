@@ -77,7 +77,7 @@ const prose='p:not(:is(.poem p,.stanza p,.verse p,.epigraph p,.cite p,.title p,.
 export function readerCss(settings,scroll,stageBackground=false){
     const {paper,ink,image,repeat,size}=backgroundStyle(settings.theme)
     const {family,rule}=fontStyle(settings.face)
-    const backdrop=stageBackground&&customBackground.test(settings.theme)?'background:transparent!important;':
+    const backdrop=stageBackground?'background:transparent!important;':
         'background-color:'+paper+'!important;background-image:'+image+'!important;background-size:'+size+
         '!important;background-position:center!important;background-repeat:'+repeat+'!important;'
     return rule+'html,body{-webkit-text-size-adjust:none!important;text-size-adjust:none!important} html{background:transparent!important} body{'+backdrop+'color:'+ink+'!important}'+

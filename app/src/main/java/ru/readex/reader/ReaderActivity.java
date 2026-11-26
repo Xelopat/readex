@@ -23,6 +23,8 @@ import java.nio.charset.StandardCharsets;
 import java.util.*;
 
 public class ReaderActivity extends Surface {
+    static final String NEXT_VOLUME_ID="next-volume-id",NEXT_VOLUME_TITLE="next-volume-title";
+    static final int NEXT_VOLUME_RESULT=RESULT_FIRST_USER;
     private static final String HOST="appassets.androidplatform.net";
     static final String ROOT="https://"+HOST;
     private Book book;
@@ -35,15 +37,17 @@ public class ReaderActivity extends Surface {
     private boolean dialogOpen;
     private boolean openingSettings;
     private ReadingBrightness brightness;
+    private ReadingStatus readingStatus;
     private ReadingPageTurn pageTurn;
     private static final int PANEL_COLOR=0xff20272e;
     private int pageTone=PAPER,coverColor=PANEL_COLOR,statusInset;
-    private boolean menuExpanded,readerLaunched;
+    private boolean menuExpanded,readerLaunched,leaving;
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
         Intent intent=getIntent();
         book=new Book(intent.getStringExtra("name"),intent.getStringExtra("location"),"","",
             intent.getLongExtra("modified",-1),intent.getLongExtra("size",-1));
+        readingStatus=new ReadingStatus(this);
         getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_NOTHING);
         FrameLayout root=new FrameLayout(this); mount(root,false);
         web=new WebView(this);web.setBackgroundColor(PAPER);root.addView(web);
@@ -61,6 +65,17 @@ public class ReaderActivity extends Surface {
                 Uri uri=r.getUrl();
                 if(r.isForMainFrame() && "https".equals(uri.getScheme()) && HOST.equals(uri.getHost())){
                     if("/back".equals(uri.getPath()))exitToLibrary();
+                    if("/reader-read".equals(uri.getPath())&&r.hasGesture()){
+                        dialogOpen=false;
+                        readingStatus.setRead(Collections.singleton(book.identity),"1".equals(uri.getQueryParameter("read")));
+                    }
+                    if("/reader-next-volume".equals(uri.getPath())&&r.hasGesture()){
+                        String next=getIntent().getStringExtra(NEXT_VOLUME_ID);
+                        if(next!=null){
+                            if("1".equals(uri.getQueryParameter("finished")))readingStatus.setRead(Collections.singleton(book.identity),true);
+                            leaveReader(next);
+                        }
+                    }
                     if("/reader-bars".equals(uri.getPath())){
                         String paper=uri.getQueryParameter("paper");
                         if(paper!=null&&paper.matches("#[0-9a-f]{6}"))pageTone=Color.parseColor(paper);
@@ -152,7 +167,9 @@ public class ReaderActivity extends Surface {
             Uri.encode(getIntent().getStringExtra("author")==null?"":getIntent().getStringExtra("author"))+"&"+
             (recreated||getIntent().getBooleanExtra("resume",false)?"1":"0")+"&"+
             Uri.encode(ReadingSettingsActivity.savedOptions(this))+"&"+Uri.encode(orientation)+"&"+statusInset+"&"+
-            (getIntent().getBooleanExtra("metadataEdited",false)?"1":"0"));
+            (getIntent().getBooleanExtra("metadataEdited",false)?"1":"0")+"&"+
+            Uri.encode(getIntent().getStringExtra(NEXT_VOLUME_TITLE)==null?"":getIntent().getStringExtra(NEXT_VOLUME_TITLE))+"&"+
+            (readingStatus.isRead(book.identity)?"1":"0"));
     }
     private void chooseOrientation(String mode){
         dialogOpen=false;
@@ -261,13 +278,29 @@ public class ReaderActivity extends Surface {
         try{startActivity(intent);}catch(ActivityNotFoundException e){Toast.makeText(this,"Браузер не найден",Toast.LENGTH_SHORT).show();}
     }
     private void backFromReader(){
-        web.evaluateJavascript("(()=>{if(globalThis.closeReadingDialog?.())return true;globalThis.persistReadingPosition?.();return false})()",result->{
+        if(leaving)return;
+        web.evaluateJavascript("globalThis.closeReadingDialog?.()",result->{
             if(!"true".equals(result)&&!isFinishing())exitToLibrary();
         });
     }
     private void exitToLibrary(){
-        new ReadingSession(this).leave(book.location);
-        finish();
+        leaveReader(null);
+    }
+    private void leaveReader(String next){
+        if(leaving)return;
+        leaving=true;
+        captureProgress(false,()->{
+            new ReadingSession(this).leave(book.location);
+            if(next!=null)setResult(NEXT_VOLUME_RESULT,new Intent().putExtra(NEXT_VOLUME_ID,next));
+            finish();
+        });
+    }
+    private void captureProgress(boolean paused,Runnable done){
+        String pause=paused?"globalThis.setReaderForeground?.(false);":"";
+        web.evaluateJavascript("(()=>{"+pause+"globalThis.persistReadingPosition?.();return globalThis.readingProgress?.()??null})()",result->{
+            if(result!=null&&result.matches("[0-9]{1,2}"))readingStatus.saveProgress(book.identity,Integer.parseInt(result));
+            if(done!=null)done.run();
+        });
     }
     @Override public void onBackPressed(){backFromReader();}
     @Override public boolean dispatchTouchEvent(MotionEvent event) {
@@ -356,7 +389,7 @@ public class ReaderActivity extends Surface {
     }
     private WebResourceResponse fail(int code){return new WebResourceResponse("text/plain","utf-8",code,"Unavailable",Collections.emptyMap(),new ByteArrayInputStream(new byte[0]));}
     @Override protected void onPause(){
-        web.evaluateJavascript("globalThis.setReaderForeground?.(false);globalThis.persistReadingPosition?.()", null);
+        if(!leaving)captureProgress(true,null);
         super.onPause();
     }
     @Override protected void onResume(){

@@ -9,10 +9,12 @@ import {defaults,appearanceCatalog,normalizeOptions,layoutSettings,readerCss,bac
 import {searchBook} from './reader-search.js'
 
 const $=id=>document.getElementById(id)
-const [encodedName,id,encodedTitle,encodedAuthor,resuming,encodedOptions,initialOrientation,initialInset,metadataEdited]=location.hash.slice(1).split('&')
+const [encodedName,id,encodedTitle,encodedAuthor,resuming,encodedOptions,initialOrientation,initialInset,metadataEdited,nextVolumeName,wasRead]=location.hash.slice(1).split('&')
 const filename=decodeURIComponent(encodedName||'')
 const titleFromLibrary=decodeURIComponent(encodedTitle||'')
 const authorFromLibrary=decodeURIComponent(encodedAuthor||'')
+const nextVolume=decodeURIComponent(nextVolumeName||'')
+let readMarked=wasRead==='1'
 const type=fileType(filename)
 const imageTypes=new Set('pdf djvu djv cbz cbr'.split(' '))
 const docTypes=new Set('txt md htm html xhtml doc docx odt rtf'.split(' '))
@@ -45,6 +47,12 @@ function elapsedProgress(){
     const page=located&&numbers?.number(located.index,located.local)
     return page==null?null:page-1+located.fraction
 }
+function pageNumber(){return located?numbers?.number(located.index,located.local):null}
+function atEnd(){return numbers?.total>0&&pageNumber()===numbers.total}
+globalThis.readingProgress=()=>{
+    const page=pageNumber(),total=numbers?.total
+    return page&&total?Math.min(99,Math.floor(100*(page-1)/Math.max(1,total-1))):null
+}
 function noteReadingInput(){lastInput=performance.now()}
 function trackReading(){
     const at=elapsedProgress()
@@ -70,6 +78,7 @@ function paintPages(){
     badge.ariaLabel=page?(total?'Страница '+page+' из '+total+'. Перейти к странице':'Страница '+page):badge.textContent
     $('position').disabled=$('page-slider').disabled=!total
     $('jump-menu').disabled=!total
+    $('next').ariaLabel=atEnd()&&nextVolume?'Следующий том':'Следующая страница'
     $('page-slider').max=total||1
     $('compact-page').textContent=page?(total?page+' / '+total:'Стр. '+page):''
     $('compact-track').max=Math.max(1,(total||1)-1)
@@ -128,6 +137,68 @@ function nativeMenuAction(path){
     document.querySelector('dialog[open]')?.close()
     persistReadingPosition()
     location.href=path
+}
+function updateReadMark(){
+    $('read-mark').textContent=readMarked?'Снять отметку «Прочитано»':'Отметить прочитанной'
+}
+function markRead(read){
+    readMarked=read
+    updateReadMark()
+    nativeMenuAction('/reader-read?read='+Number(read))
+}
+function openSeriesEnd(){
+    const finished=atEnd()
+    $('series-end-title').textContent=finished?'Конец книги':'Следующий том'
+    $('series-end-book').hidden=!nextVolume
+    $('series-end-book').textContent=nextVolume
+    const action=$('series-end-action')
+    action.textContent=nextVolume?'Открыть следующий том':'Отметить прочитанной'
+    action.onclick=()=>nextVolume?nativeMenuAction('/reader-next-volume?finished='+Number(finished)):markRead(true)
+    showDialog($('series-end'))
+}
+function showBookmarks(){
+    $('bookmark-note').value=''
+    paintBookmarks()
+    showDialog($('bookmarks'))
+}
+const bookmarkKey=()=>'bookmarks:'+key
+function paintBookmarks(){
+    const bookmarks=stored(bookmarkKey(),[])
+    $('bookmarks-empty').hidden=bookmarks.length>0
+    const entries=$('bookmark-entries')
+    entries.replaceChildren()
+    bookmarks.forEach((bookmark,i)=>{
+        const row=document.createElement('div'), jump=document.createElement('button'), remove=document.createElement('button')
+        row.className='bookmark-entry'
+        const place=bookmark.page?'Страница '+bookmark.page:'Раздел '+(bookmark.position.index+1)
+        jump.textContent=bookmark.note||place
+        if(bookmark.note){
+            const detail=document.createElement('small')
+            detail.textContent=place
+            jump.append(detail)
+        }
+        jump.onclick=()=>{
+            $('bookmarks').close()
+            setControlsVisible(false)
+            void controller?.goToPosition(bookmark.position)
+        }
+        remove.textContent='×';remove.ariaLabel='Удалить закладку: '+(bookmark.note||place)
+        remove.onclick=()=>{
+            bookmarks.splice(i,1)
+            save(bookmarkKey(),bookmarks)
+            paintBookmarks()
+        }
+        row.append(jump,remove);entries.append(row)
+    })
+}
+function addBookmark(){
+    if(!controller||!located)return
+    const note=$('bookmark-note')
+    const bookmarks=stored(bookmarkKey(),[])
+    bookmarks.unshift({position:{...position},page:pageNumber(),note:note.value.trim()})
+    save(bookmarkKey(),bookmarks)
+    note.value='';note.blur()
+    paintBookmarks()
 }
 function jumpToPage(page){
     const target=numbers?.locate(Number(page))
@@ -194,6 +265,7 @@ function setControlsVisible(visible){
 }
 function requestTurn(direction){
     if(!controller)return
+    if(direction>0&&atEnd()&&(nextVolume||!readMarked)){openSeriesEnd();return}
     noteReadingInput()
     if(settings.flow==='scroll'&&!bookFixed){controller.step(direction);return}
     const stage=$('stage').getBoundingClientRect(), footer=document.querySelector('footer').getBoundingClientRect()
@@ -314,12 +386,17 @@ async function paginated(at){
         report({index:current,offset:detail.pages>1?local/(detail.pages-1):0,cfi:detail.cfi},local,detail.pages)
     })
     if(!bookFixed)configurePaginator(view.renderer,css(false),view.clientWidth,pageInsets())
-    const resolved=at.cfi&&view.resolveNavigation(at.cfi)
-    const start=positionTarget(at)
-    await view.renderer.goTo(resolved||{index:start.index,anchor:start.offset})
+    function goToPosition(target){
+        let resolved
+        if(target.cfi){try{resolved=view.resolveNavigation(target.cfi)}catch{}}
+        const start=positionTarget(target)
+        return view.renderer.goTo(resolved||{index:start.index,anchor:start.offset})
+    }
+    await goToPosition(at)
     return {
         step:d=>d<0?view.prev():view.next(),
         goto:href=>view.goTo(href),
+        goToPosition,
         goToPage:({index,local,count})=>view.renderer.goTo({index,anchor:count>1?local/(count-1):0}),
         style:()=>view.renderer.setStyles?.(css(false)),
         close:()=>view.close(),
@@ -460,9 +537,12 @@ async function continuous(at){
     canvas.addEventListener('scroll',()=>{
         if(!captureQueued){captureQueued=true;requestAnimationFrame(()=>{captureQueued=false;capture()})}
     },{passive:true})
-    let resolved
-    if(at.cfi){try{resolved=nav.resolveCFI(at.cfi)}catch{}}
-    await jump({...positionTarget(at),...resolved})
+    function goToPosition(target){
+        let resolved
+        if(target.cfi){try{resolved=nav.resolveCFI(target.cfi)}catch{}}
+        return jump({...positionTarget(target),...resolved})
+    }
+    await goToPosition(at)
     return {
         step:d=>{
             const page=located?numbers.number(located.index,located.local):null
@@ -471,6 +551,7 @@ async function continuous(at){
             canvas.scrollBy({top:d*canvas.clientHeight,behavior:'smooth'})
         },
         goto,
+        goToPosition,
         goToPage:jump,
         applyHeight,
         style:()=>{for(const item of active.values())if(item.style)item.style.textContent=css(true)},
@@ -546,7 +627,8 @@ function images(at,flow){
         })
     }
     show(index)
-    return {step:d=>show(index+d),goToPage:({index})=>show(index),close:()=>{closed=true;observer.disconnect();for(const slot of active.keys())remove(slot)}}
+    const goToPosition=({index})=>show(index)
+    return {step:d=>show(index+d),goToPage:goToPosition,goToPosition,close:()=>{closed=true;observer.disconnect();for(const slot of active.keys())remove(slot)}}
 }
 
 function showToc(items,depth=0){
@@ -742,6 +824,11 @@ async function start(){
         dismissPanel()
     },true)
     $('night').onclick=toggleNight
+    $('bookmarks-menu').onclick=showBookmarks
+    $('bookmark-form').onsubmit=e=>{e.preventDefault();addBookmark()}
+    $('read-mark').onclick=()=>markRead(!readMarked)
+    updateReadMark()
+    $('next-volume').onclick=openSeriesEnd
     $('settings').onclick=()=>nativeMenuAction('/reader-settings')
     $('help-menu').onclick=()=>showDialog($('help'))
     const orientationChoices=document.querySelectorAll('[data-orientation]')
@@ -815,6 +902,8 @@ async function start(){
     }
     await render(settings.flow)
     $('settings').disabled=false
+    $('bookmarks-menu').disabled=$('read-mark').disabled=!controller
+    $('next-volume').hidden=!controller||!nextVolume
     new ResizeObserver(()=>{
         const stage=$('stage'), size=stage.clientWidth+'x'+stage.clientHeight
         if(size===stageSize||!stage.clientHeight)return

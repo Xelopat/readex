@@ -29,8 +29,13 @@
 <div id="word-results" class="menu-items"></div>
 </section>
 <section id="options-menu" class="reader-dropdown" aria-label="Действия" hidden>
-<div class="menu-items"><button id="settings">Настройки чтения</button><button id="help-menu">Справка</button><button id="orientation-menu">Ориентация экрана</button></div>
+<div class="menu-items"><button id="bookmarks-menu" disabled>Закладки</button><button id="read-mark" disabled>Отметить прочитанной</button><button id="next-volume" hidden>Следующий том</button><button id="settings">Настройки чтения</button><button id="help-menu">Справка</button><button id="orientation-menu">Ориентация экрана</button></div>
 </section>
+<dialog id="bookmarks"><div class="dialog-title"><strong>Закладки</strong><button type="button" data-close aria-label="Закрыть закладки">×</button></div>
+<form id="bookmark-form"><input id="bookmark-note" maxlength="160" placeholder="Заметка (необязательно)" aria-label="Заметка к закладке"><button type="submit">Добавить</button></form>
+<p id="bookmarks-empty">Пока нет закладок</p><div id="bookmark-entries"></div></dialog>
+<dialog id="series-end"><div class="dialog-title"><strong id="series-end-title"></strong><button type="button" data-close aria-label="Закрыть">×</button></div>
+<p id="series-end-book" hidden></p><button id="series-end-action"></button></dialog>
 <dialog id="orientation"><div class="dialog-title"><strong>Ориентация экрана</strong><button type="button" data-close aria-label="Закрыть">×</button></div>
 <div class="menu-items"><button data-orientation="system">Системная</button><button data-orientation="portrait">Книжная</button><button data-orientation="landscape">Альбомная</button></div>
 </dialog>

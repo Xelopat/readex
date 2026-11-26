@@ -50,7 +50,7 @@ public class ReaderActivity extends Surface {
             @Override public boolean shouldOverrideUrlLoading(WebView w,WebResourceRequest r) {
                 Uri uri=r.getUrl();
                 if(r.isForMainFrame() && "https".equals(uri.getScheme()) && HOST.equals(uri.getHost())){
-                    if("/back".equals(uri.getPath()))finish();
+                    if("/back".equals(uri.getPath()))exitToLibrary();
                     if("/reader-bars".equals(uri.getPath()))setReadingBars(root,uri.getQueryParameter("theme"));
                     if("/reader-overlay".equals(uri.getPath()))dialogOpen="1".equals(uri.getQueryParameter("open"));
                     if("/reader-brightness/reset".equals(uri.getPath())&&r.hasGesture())brightness.reset();
@@ -82,7 +82,8 @@ public class ReaderActivity extends Surface {
         String id=UUID.nameUUIDFromBytes(book.location.getBytes(StandardCharsets.UTF_8)).toString();
         web.loadUrl(ROOT+"/reader.html#"+Uri.encode(book.name)+"&"+id+"&"+
             Uri.encode(getIntent().getStringExtra("title")==null?book.name:getIntent().getStringExtra("title"))+"&"+
-            Uri.encode(getIntent().getStringExtra("author")==null?"":getIntent().getStringExtra("author")));
+            Uri.encode(getIntent().getStringExtra("author")==null?"":getIntent().getStringExtra("author"))+"&"+
+            (state!=null||getIntent().getBooleanExtra("resume",false)?"1":"0"));
     }
     private void beginPageTurn(Uri uri){
         try{
@@ -129,9 +130,13 @@ public class ReaderActivity extends Surface {
         try{startActivity(intent);}catch(ActivityNotFoundException e){Toast.makeText(this,"Браузер не найден",Toast.LENGTH_SHORT).show();}
     }
     private void backFromReader(){
-        web.evaluateJavascript("globalThis.closeReadingDialog?.() === true",result->{
-            if(!"true".equals(result)&&!isFinishing())finish();
+        web.evaluateJavascript("(()=>{if(globalThis.closeReadingDialog?.())return true;globalThis.persistReadingPosition?.();return false})()",result->{
+            if(!"true".equals(result)&&!isFinishing())exitToLibrary();
         });
+    }
+    private void exitToLibrary(){
+        new ReadingSession(this).leave(book.location);
+        finish();
     }
     @Override public void onBackPressed(){backFromReader();}
     @Override public boolean dispatchTouchEvent(MotionEvent event) {

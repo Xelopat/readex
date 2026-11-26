@@ -38,6 +38,8 @@ public class LibraryActivity extends Surface {
     private BookAdapter adapter;
     private CoverLoader covers;
     private LibraryShelves shelves;
+    private ReadingSession readingSession;
+    private int openRequest;
     private final Set<String> selection=new LinkedHashSet<>();
     private String group,seriesKey;
     private String libraryQuery="";
@@ -52,6 +54,7 @@ public class LibraryActivity extends Surface {
             android.window.OnBackInvokedDispatcher.PRIORITY_DEFAULT,this::leaveLibrary);
         covers=new CoverLoader(this);
         shelves=new LibraryShelves(this);
+        readingSession=new ReadingSession(this);
         rules=CatalogRules.load(this);
         sortOrder=Math.max(0,Math.min(SORT_OPTIONS.length-1,getPreferences(0).getInt("sort",0)));
         showCopies=getPreferences(0).getBoolean("show-copies",false);
@@ -139,7 +142,11 @@ public class LibraryActivity extends Surface {
                 if(indexed&&granted&&(missing||getPreferences(0).getInt("catalog-revision",0)<CATALOG_REVISION))scan();
             });
         });
-        if(state==null && Intent.ACTION_VIEW.equals(getIntent().getAction())) accept(getIntent());
+        if(state==null){
+            String action=getIntent().getAction();
+            if(Intent.ACTION_VIEW.equals(action))accept(getIntent());
+            else if(Intent.ACTION_MAIN.equals(action)&&isTaskRoot())restoreReadingSession(readableUris);
+        }
     }
     private TextView label(String text,int size,int color){
         TextView t=new TextView(this);t.setText(text);t.setTextSize(size);t.setTextColor(color);return t;
@@ -451,6 +458,7 @@ public class LibraryActivity extends Surface {
         if(hasAccess())scan();
     }
     private void pickFile() {
+        ++openRequest;
         startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE)
             .setType("*/*").addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION|Intent.FLAG_GRANT_WRITE_URI_PERMISSION),PICK);
     }
@@ -502,21 +510,50 @@ public class LibraryActivity extends Surface {
         int permissions=Intent.FLAG_GRANT_READ_URI_PERMISSION|(data.getFlags()&Intent.FLAG_GRANT_WRITE_URI_PERMISSION);
         try {getContentResolver().takePersistableUriPermission(uri,permissions);persisted=true;}catch(SecurityException ignored){}
         boolean remember=persisted;
+        int request=++openRequest;
         CatalogRules activeRules=rules;
         worker.execute(()->{
             Book enriched=BookMetadata.read(this,book,activeRules);
-            runOnUiThread(()->{if(!isDestroyed())open(enriched,remember);});
+            runOnUiThread(()->{if(!isDestroyed()&&!isFinishing()&&request==openRequest)open(enriched,remember);});
+        });
+    }
+    private void restoreReadingSession(Set<String> readableUris){
+        Book recent=opened.isEmpty()?null:opened.values().iterator().next();
+        Book previous=readingSession.resumeFrom(recent);
+        if(previous==null)return;
+        int request=++openRequest;
+        worker.execute(()->{
+            boolean readable=false;
+            if(previous.isDocument()){
+                if(readableUris.contains(previous.location)){
+                    try(java.io.InputStream stream=BookMetadata.open(this,previous)){readable=true;}
+                    catch(java.io.IOException|SecurityException ignored){}
+                }
+            }else{
+                java.io.File file=new java.io.File(previous.location);
+                readable=file.isFile()&&file.canRead();
+            }
+            boolean available=readable;
+            runOnUiThread(()->{
+                if(isDestroyed()||isFinishing()||request!=openRequest)return;
+                if(available)open(previous,true,true);
+                else readingSession.leave(previous.location);
+            });
         });
     }
     private void open(Book b) {open(b,true);}
-    private void open(Book b,boolean remember) {
+    private void open(Book b,boolean remember) {open(b,remember,false);}
+    private void open(Book b,boolean remember,boolean resume) {
+        ++openRequest;
+        readingSession.enter(remember?b:null);
         if(remember){
             LinkedHashMap<String,Book> prior=new LinkedHashMap<>(opened);prior.remove(b.identity);
             opened.clear();opened.put(b.identity,b);opened.putAll(prior);
             saveOpened();filter();
         }
         startActivity(new Intent(this,ReaderActivity.class).putExtra("name",b.name)
-            .putExtra("location",b.location).putExtra("title",b.displayTitle()).putExtra("author",b.author));
+            .putExtra("location",b.location).putExtra("title",b.displayTitle()).putExtra("author",b.author)
+            .putExtra("resume",resume));
     }
     private void saveOpened(){
         JSONArray a=new JSONArray();for(Book item:opened.values())a.put(item.json());

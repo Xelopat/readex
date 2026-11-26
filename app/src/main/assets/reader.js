@@ -7,7 +7,7 @@ import {ReadingPace,readingTimeLabel} from './reading-pace.js'
 import {scrollGuard} from './scroll-guard.js'
 
 const $=id=>document.getElementById(id)
-const [encodedName,id,encodedTitle,encodedAuthor]=location.hash.slice(1).split('&')
+const [encodedName,id,encodedTitle,encodedAuthor,resuming]=location.hash.slice(1).split('&')
 const filename=decodeURIComponent(encodedName||'')
 const titleFromLibrary=decodeURIComponent(encodedTitle||'')
 const authorFromLibrary=decodeURIComponent(encodedAuthor||'')
@@ -16,11 +16,11 @@ const imageTypes=new Set('pdf djvu djv cbz cbr'.split(' '))
 const docTypes=new Set('txt md htm html xhtml doc docx odt rtf'.split(' '))
 const stored=(key,def)=>{try{return JSON.parse(localStorage.getItem(key))??def}catch{return def}}
 const save=(key,value)=>localStorage.setItem(key,JSON.stringify(value))
-const defaults={flow:'pages',theme:'paper',face:'sans',font:19,leading:1.45,inline:9,block:9,guard:true}
+const defaults={flow:'pages',theme:'paper',face:'sans',font:18,leading:1.4,indent:1.25,align:'justify',inline:12,block:9,guard:true}
 const settings={...defaults,...stored('settings',{})}
 const fonts={sans:'system-ui,sans-serif',serif:'"Noto Serif",serif',mono:'monospace'}
-const layoutSettings=['font','leading','inline','block']
-const ranges={font:[14,40],leading:[1.2,2],inline:[0,36],block:[0,32]}
+const layoutSettings=['font','leading','inline','block','indent']
+const ranges={font:[14,40],leading:[1.2,2],inline:[0,36],block:[0,32],indent:[0,2]}
 for(const field of layoutSettings){
     const [min,max]=ranges[field]
     const value=Number(settings[field]??defaults[field])
@@ -29,7 +29,7 @@ for(const field of layoutSettings){
 const pageInsets=()=>({inline:settings.inline,block:settings.block})
 let key='position:'+id
 let book, createBook, fixed, controller, requestedFlow, queuedFlow, position=stored(key,{index:0,offset:0})
-let lastSave=0
+let lastSave=0, saveTimer
 let numbers, measurement, located, measuringFailed=false
 let stageSize='', resizeTimer
 let pace,paceLayout,lastInput=-Infinity,foreground=true
@@ -39,7 +39,9 @@ function report(next,local=0,count){
     located={index:next.index,local:Math.floor(local),fraction:local-Math.floor(local)}
     if(count)numbers?.update(next.index,count)
     paintPages()
-    if(Date.now()-lastSave>250){save(key,position);lastSave=Date.now()}
+    const wait=250-(Date.now()-lastSave)
+    if(wait<=0)persistReadingPosition()
+    else if(!saveTimer)saveTimer=setTimeout(persistReadingPosition,wait)
 }
 function elapsedProgress(){
     const page=located&&numbers?.number(located.index,located.local)
@@ -110,12 +112,18 @@ function openJump(){
     $('page-number').focus()
     $('page-number').select()
 }
-globalThis.persistReadingPosition=()=>save(key,position)
+function persistReadingPosition(){
+    clearTimeout(saveTimer)
+    saveTimer=null
+    save(key,position)
+    lastSave=Date.now()
+}
+globalThis.persistReadingPosition=persistReadingPosition
 globalThis.setReaderForeground=visible=>{foreground=visible;resetReadingInterval()}
 addEventListener('pagehide',globalThis.persistReadingPosition)
 document.addEventListener('visibilitychange',()=>{
     resetReadingInterval()
-    if(document.hidden)save(key,position)
+    if(document.hidden)persistReadingPosition()
 })
 
 const palette={
@@ -124,13 +132,34 @@ const palette={
     white:['#fff','#242a2e'],
     night:['#1b2023','#e9e2d6','night'],
 }
+const prose='p:not(:is(.poem p,.stanza p,.verse p,.epigraph p,.cite p,.title p,.subtitle,.text-author,.date,blockquote p,li p,td p,th p,figcaption p))'
+function setTextLanguage(doc){
+    const root=doc.documentElement
+    const declared=root.getAttribute('lang')||root.getAttribute('xml:lang')
+    const languages=[declared,...[book?.metadata?.language].flat()]
+    for(const language of languages){
+        if(typeof language!=='string'||!language.trim()||language==='und')continue
+        let value=language.trim().replaceAll('_','-').toLowerCase()
+        if(value==='rus')value='ru'
+        if(value==='eng')value='en'
+        try{
+            root.setAttribute('lang',Intl.getCanonicalLocales(value)[0])
+            return
+        }catch{}
+    }
+    const sample=[...doc.querySelectorAll('p')].slice(0,6).map(p=>p.textContent.slice(0,300)).join(' ')
+    if(/[А-Яа-яЁё]{4}/.test(sample))root.setAttribute('lang','ru')
+}
 function css(scroll){
     const [paper,ink,texture]=palette[settings.theme]||palette.paper
     const background=paper+(texture?' url("'+location.origin+'/textures/'+texture+'.png") repeat':'')
     return 'html,body{-webkit-text-size-adjust:none!important;text-size-adjust:none!important} html{background:transparent!important} body{background:'+background+'!important;color:'+ink+'!important}'+
         'body{font-family:'+(fonts[settings.face]||fonts.sans)+'!important;font-size:'+settings.font+'px!important;line-height:'+settings.leading+'!important;overflow-wrap:anywhere;'+
         (scroll?'box-sizing:border-box!important;position:static!important;min-width:0!important;width:auto!important;max-width:100%!important;min-height:0!important;height:auto!important;margin:0!important;padding:'+settings.block+'px '+settings.inline+'px!important;':'')+'}'+
-        'p,li,blockquote,pre{orphans:2;widows:2;break-inside:auto!important} p{hyphens:auto}'+
+        'p,li,blockquote,pre{orphans:2;widows:2;break-inside:auto!important}'+
+        prose+'{text-indent:'+settings.indent+'em!important;margin-block:0 .28em!important;'+
+        'text-align:'+(settings.align==='start'?'start':'justify')+'!important;text-align-last:start!important;'+
+        'word-spacing:normal!important;white-space:normal!important;hyphens:auto!important;-webkit-hyphens:auto!important;hyphenate-limit-chars:6 3 3;}'+
         'img,svg,video,table{max-inline-size:100%!important} img{height:auto}'+
         'pre{white-space:pre-wrap!important;overflow-wrap:anywhere} td,th{overflow-wrap:anywhere;word-break:normal}'
 }
@@ -217,6 +246,7 @@ async function paginated(at){
     view.addEventListener('link',e=>{e.preventDefault();openPreview(e.detail.href,e.detail.a.textContent)})
     view.addEventListener('external-link',e=>{e.preventDefault();openPreview(e.detail.href_,e.detail.a.textContent)})
     view.addEventListener('load',({detail:{doc}})=>{
+        if(!bookFixed)setTextLanguage(doc)
         const turn=d=>requestTurn(book.dir==='rtl'?-d:d)
         frameActions(doc,turn,bookFixed?addSwipes(doc,turn):null)
     })
@@ -294,6 +324,7 @@ async function continuous(at){
                 frame.addEventListener('load',()=>{
                     const doc=frame.contentDocument
                     if(!doc?.body){resolve();return}
+                    setTextLanguage(doc)
                     const style=doc.createElement('style');style.textContent=css(true);doc.head?.append(style);entry.style=style
                     connectGuard(doc)
                     frameActions(doc)
@@ -562,7 +593,7 @@ async function render(flow){
         const stage=$('stage')
         const width=stage.clientWidth,height=stage.clientHeight
         stageSize=width+'x'+height
-        paceLayout=[flow,stageSize,...layoutSettings.map(field=>settings[field]),settings.face].join(':')
+        paceLayout=[flow,stageSize,...layoutSettings.map(field=>settings[field]),settings.face,settings.align].join(':')
         const previous=stored('pace:'+key,{})
         pace=new ReadingPace(previous.layout===paceLayout?previous.samples:[])
         lastInput=-Infinity
@@ -575,7 +606,7 @@ async function render(flow){
                 controller?.applyHeight?.(index,height)
                 paintPages()
             }
-            measurePages({numbers,mode:flow,createBook,style:css(flow==='scroll'),width,height,insets:pageInsets(),changed,signal})
+            measurePages({numbers,mode:flow,createBook,style:css(flow==='scroll'),width,height,insets:pageInsets(),prepare:setTextLanguage,changed,signal})
                 .catch(error=>{
                     if(signal.aborted)return
                     console.warn(error)
@@ -597,6 +628,11 @@ async function selectEntry(file){
     })
     if(!entries.length)throw Error('В архиве нет поддерживаемых книг.')
     if(entries.length===1)return entries[0]
+    if(resuming==='1'){
+        const previous=stored('archive-entry:'+id,'')
+        const entry=entries.find(item=>item.name===previous)
+        if(entry)return entry
+    }
     emptyStage()
     const list=document.createElement('div');list.className='archive'
     $('stage').append(list)
@@ -608,6 +644,7 @@ async function selectEntry(file){
     })
 }
 async function start(){
+    document.querySelector('a[href="/back"]').addEventListener('click',persistReadingPosition)
     heading(titleFromLibrary||filename,authorFromLibrary)
     $('settings').disabled=true
     $('settings').onclick=()=>showDialog($('options'))
@@ -634,11 +671,11 @@ async function start(){
     guard.checked=settings.guard
     guard.onchange=()=>{settings.guard=guard.checked;save('settings',settings)}
     const updateGuardSetting=()=>{$('scroll-guard-setting').hidden=bookFixed||settings.flow!=='scroll'}
-    for(const field of ['flow','theme','face',...layoutSettings]){
+    for(const field of ['flow','theme','face','align',...layoutSettings]){
         const control=$(field), output=document.querySelector('output[for="'+field+'"]')
         control.value=settings[field]
         if(output){
-            const show=()=>{output.value=control.value+(field==='leading'?'':' px')}
+            const show=()=>{output.value=control.value+(field==='leading'?'':field==='indent'?' em':' px')}
             control.oninput=show
             show()
         }
@@ -660,6 +697,7 @@ async function start(){
     if(type==='zip'||type==='rar'){
         const selected=await selectEntry(file)
         entry=selected.name;openingType=fileType(entry)
+        save('archive-entry:'+id,entry)
         heading(entry.split('/').pop(),'')
         key+=':'+entry;position=stored(key,{index:0,offset:0})
         if(openingType!=='pdf'){

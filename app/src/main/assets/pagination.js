@@ -47,7 +47,7 @@ const timeout = (promise, ms) => {
     })]).finally(() => clearTimeout(timer))
 }
 
-export async function measurePages({ numbers, mode, createBook, style, width, height, insets, changed, signal }) {
+export async function measurePages({ numbers, mode, createBook, style, width, height, insets, prepare, changed, signal }) {
     const host = document.createElement('div')
     host.className = 'measurement'
     host.inert = true
@@ -64,6 +64,7 @@ export async function measurePages({ numbers, mode, createBook, style, width, he
             renderer = document.createElement('foliate-paginator')
             renderer.open(book)
             configurePaginator(renderer,style,pageWidth,insets)
+            renderer.addEventListener('load',({detail})=>prepare(detail.doc))
             host.append(renderer)
         }
         for (const index of numbers.counts.keys()) {
@@ -81,7 +82,7 @@ export async function measurePages({ numbers, mode, createBook, style, width, he
                 await nextFrame()
                 count = renderer.textPages
             } else {
-                sectionHeight = await measureScrollChapter(host, book.sections[index], style, width)
+                sectionHeight = await measureScrollChapter(host, book.sections[index], style, width, prepare)
                 count = Math.max(1, Math.ceil(sectionHeight / height))
             }
             if (signal.aborted) break
@@ -96,7 +97,7 @@ export async function measurePages({ numbers, mode, createBook, style, width, he
     }
 }
 
-async function measureScrollChapter(host, section, style, width) {
+async function measureScrollChapter(host, section, style, width, prepare) {
     const frame = document.createElement('iframe')
     frame.setAttribute('sandbox', 'allow-same-origin')
     Object.assign(frame.style, { width: Math.min(maxTextWidth,width) + 'px', height: '1px', border: '0' })
@@ -108,6 +109,7 @@ async function measureScrollChapter(host, section, style, width) {
         await timeout(loaded, 8000)
         const doc = frame.contentDocument
         if (!doc?.body) throw Error('Раздел недоступен')
+        prepare(doc)
         const css = doc.createElement('style')
         css.textContent = style
         doc.head?.append(css)

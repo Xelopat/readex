@@ -3,6 +3,7 @@ package ru.readex.reader;
 import android.content.Context;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
+import android.graphics.Color;
 import android.net.Uri;
 import android.util.Base64;
 import org.xmlpull.v1.XmlPullParser;
@@ -23,6 +24,24 @@ final class BookCovers {
     static boolean supports(Book book){
         String format=Book.extension(book.name);
         return format.equals("fb2")||PACKAGES.contains(format)||MOBI.contains(format);
+    }
+
+    static int edgeColor(Bitmap cover){
+        int width=cover.getWidth(),height=cover.getHeight(),weight=0,red=0,green=0,blue=0;
+        for(int y=2;y<18;y++){
+            for(int side=0;side<2;side++){
+                for(int x=1;x<=3;x++){
+                    int column=(side==0?x:20-x)*(width-1)/20;
+                    int pixel=cover.getPixel(column,y*(height-1)/20);
+                    int alpha=Color.alpha(pixel);
+                    weight+=alpha;
+                    red+=Color.red(pixel)*alpha;
+                    green+=Color.green(pixel)*alpha;
+                    blue+=Color.blue(pixel)*alpha;
+                }
+            }
+        }
+        return weight==0?0:Color.rgb(red/weight,green/weight,blue/weight);
     }
 
     static Bitmap load(Context context,Book book,CatalogRules rules){

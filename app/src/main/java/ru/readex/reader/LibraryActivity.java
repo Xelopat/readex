@@ -553,6 +553,7 @@ public class LibraryActivity extends Surface {
         }
         startActivity(new Intent(this,ReaderActivity.class).putExtra("name",b.name)
             .putExtra("location",b.location).putExtra("title",b.displayTitle()).putExtra("author",b.author)
+            .putExtra("modified",b.modified).putExtra("size",b.size)
             .putExtra("resume",resume));
     }
     private void saveOpened(){

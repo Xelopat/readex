@@ -5,7 +5,7 @@ import {fileType,archiveEntries,chmBook,fb3Book} from './containers.js'
 import {PageNumbers,configurePaginator,measurePages} from './pagination.js'
 import {ReadingPace,readingTimeLabel} from './reading-pace.js'
 import {scrollGuard} from './scroll-guard.js'
-import {normalizeOptions,layoutSettings,readerCss} from './reader-appearance.js'
+import {defaults,appearanceCatalog,normalizeOptions,layoutSettings,readerCss,backgroundStyle,darkTheme} from './reader-appearance.js'
 import {searchBook} from './reader-search.js'
 
 const $=id=>document.getElementById(id)
@@ -30,6 +30,7 @@ let numbers, measurement, located, measuringFailed=false
 let stageSize='', resizeTimer
 let pace,paceLayout,lastInput=-Infinity,foreground=true
 let overlayOpen=false, screenOrientation=initialOrientation||'system', activeSearch
+let activePanel
 
 function report(next,local=0,count){
     position=next
@@ -93,14 +94,36 @@ function syncDialogState(){
     location.href='/reader-overlay?open='+Number(visible)
 }
 function showDialog(dialog){
+    dismissPanel()
     dialog.showModal()
     syncDialogState()
 }
-function switchDialog(from,to){
-    $(from).close()
-    showDialog($(to))
+function dismissPanel(){
+    if(!activePanel)return false
+    activePanel.hidden=true
+    if(activePanel.id==='navigation'){
+        activeSearch?.abort()
+        $('word-query').blur()
+    }
+    document.querySelector('[aria-controls="'+activePanel.id+'"]').setAttribute('aria-expanded','false')
+    activePanel=null
+    return true
+}
+function togglePanel(button){
+    const panel=$(button.getAttribute('aria-controls'))
+    const wasOpen=panel===activePanel
+    dismissPanel()
+    if(wasOpen)return
+    activePanel=panel
+    panel.hidden=false
+    button.setAttribute('aria-expanded','true')
+    if(panel.id==='navigation'){
+        $('word-form').hidden=!createBook
+        if(!createBook)$('word-status').textContent='Поиск доступен в книгах с текстом.'
+    }
 }
 function nativeMenuAction(path){
+    dismissPanel()
     overlayOpen=false
     document.querySelector('dialog[open]')?.close()
     persistReadingPosition()
@@ -156,7 +179,12 @@ function setTextLanguage(doc){
 }
 const css=scroll=>readerCss(settings,scroll)
 function toggleControls(){
-    document.body.classList.toggle('reading')
+    setControlsVisible(document.body.classList.contains('reading'))
+}
+function setControlsVisible(visible){
+    dismissPanel()
+    document.body.classList.toggle('reading',!visible)
+    syncReadingBars()
     resetReadingInterval()
     paintReadingTime()
 }
@@ -181,16 +209,27 @@ globalThis.completePageTurn=async(direction,token)=>{
     }
 }
 function applyTheme(remember=false){
-    document.documentElement.dataset.theme=settings.theme
-    $('night').setAttribute('aria-pressed',String(settings.theme==='night'))
-    location.href='/reader-bars?theme='+encodeURIComponent(settings.theme)+(remember?'&save=1':'')
+    const {paper,ink,image,size,repeat,dark}=backgroundStyle(settings.theme)
+    const root=document.documentElement
+    root.dataset.dark=String(dark)
+    root.dataset.customBackground=String(settings.theme.startsWith('custom-'))
+    for(const [key,value] of Object.entries({paper,ink,texture:image,'texture-size':size,'texture-repeat':repeat}))
+        root.style.setProperty('--'+key,value)
+    $('night').setAttribute('aria-pressed',String(dark))
+    syncReadingBars(remember)
+}
+function syncReadingBars(remember=false){
+    const {paper}=backgroundStyle(settings.theme)
+    const menu=Number(!document.body.classList.contains('reading'))
+    location.href='/reader-bars?paper='+encodeURIComponent(paper)+'&menu='+menu+(remember?'&save=1':'')
 }
 function toggleNight(){
-    settings.theme=settings.theme==='night'?settings.dayTheme:'night'
+    settings.theme=darkTheme(settings.theme)?settings.dayTheme:settings.nightTheme
     applyTheme(true)
     controller?.style?.()
 }
-globalThis.readingOptions=()=>({options:settings,flow:!bookFixed,typography:!fixed&&!bookFixed})
+globalThis.readingOptions=()=>({options:settings,defaults,catalog:appearanceCatalog,flow:!bookFixed,typography:!fixed&&!bookFixed})
+globalThis.setReadingOrientation=mode=>{screenOrientation=mode}
 globalThis.applyReadingOptions=values=>{
     const next=normalizeOptions({...settings,...values})
     const reflow=['flow','face','align',...layoutSettings].some(key=>next[key]!==settings[key])
@@ -233,6 +272,11 @@ function addSwipes(target,turn){
 function frameActions(doc,click,swiped){
     doc.addEventListener('click',e=>{
         if(swiped?.())return
+        if(dismissPanel()){
+            e.preventDefault()
+            e.stopImmediatePropagation()
+            return
+        }
         if(e.target.closest?.('a[href]'))return
         if(doc.getSelection()?.toString())return
         const frame=doc.defaultView?.frameElement
@@ -333,7 +377,7 @@ async function continuous(at){
                     const doc=frame.contentDocument
                     if(!doc?.body){resolve();return}
                     setTextLanguage(doc)
-                    const style=doc.createElement('style');style.textContent=css(true);doc.head?.append(style);entry.style=style
+                    const style=doc.createElement('style');style.textContent=readerCss(settings,true,true);doc.head?.append(style);entry.style=style
                     connectGuard(doc)
                     frameActions(doc)
                     for(const tag of doc.querySelectorAll('meta[http-equiv]'))if(tag.httpEquiv.toLowerCase()==='refresh')tag.remove()
@@ -426,7 +470,7 @@ async function continuous(at){
         goto,
         goToPage:jump,
         applyHeight,
-        style:()=>{for(const item of active.values())if(item.style)item.style.textContent=css(true)},
+        style:()=>{for(const item of active.values())if(item.style)item.style.textContent=readerCss(settings,true,true)},
         close:()=>{closed=true;observer.disconnect();for(const index of active.keys())unload(index)},
     }
 }
@@ -511,12 +555,6 @@ function showToc(items,depth=0){
         if(item.subitems)showToc(item.subitems,depth+1)
     }
 }
-function openWordSearch(){
-    const available=!!createBook
-    $('word-form').hidden=!available
-    if(!available)$('word-status').textContent='Поиск по словам доступен в книгах с текстом.'
-    switchDialog('navigation','word-search')
-}
 async function runWordSearch(query){
     activeSearch?.abort()
     const signal=(activeSearch=new AbortController()).signal
@@ -532,9 +570,7 @@ async function runWordSearch(query){
             mark.textContent=hit.match
             button.append(hit.before,mark,hit.after)
             button.onclick=()=>{
-                $('word-search').close()
-                document.body.classList.add('reading')
-                resetReadingInterval()
+                setControlsVisible(false)
                 void controller?.goto(hit.cfi)
             }
             results.append(button)
@@ -543,6 +579,11 @@ async function runWordSearch(query){
         if(!signal.aborted)status.textContent=count===100?'Первые 100 результатов':count?'Найдено: '+count:'Совпадений нет.'
     }catch{
         if(!signal.aborted)status.textContent='Не удалось выполнить поиск.'
+    }finally{
+        if(activeSearch?.signal===signal){
+            activeSearch=null
+            if(signal.aborted){status.textContent='';results.replaceChildren()}
+        }
     }
 }
 let previewBook, previewSection, previewId=0
@@ -615,6 +656,7 @@ async function openPreview(href,label){
 globalThis.closeReadingDialog=()=>{
     const dialog=Array.from(document.querySelectorAll('dialog[open]')).at(-1)
     if(dialog){dialog.close();return true}
+    if(dismissPanel())return true
     if(document.body.classList.contains('reading'))return false
     toggleControls()
     return true
@@ -691,24 +733,26 @@ async function start(){
     heading(titleFromLibrary||filename,authorFromLibrary)
     $('settings').disabled=true
     $('chapters').disabled=$('jump-menu').disabled=true
-    $('find').onclick=()=>showDialog($('navigation'))
-    $('more').onclick=()=>showDialog($('options-menu'))
+    for(const id of ['find','more'])$(id).onclick=e=>togglePanel(e.currentTarget)
+    document.addEventListener('click',e=>{
+        if(!activePanel||e.target.closest('.reader-dropdown,#find,#more'))return
+        dismissPanel()
+    },true)
     $('night').onclick=toggleNight
     $('settings').onclick=()=>nativeMenuAction('/reader-settings')
-    $('help-menu').onclick=()=>switchDialog('options-menu','help')
+    $('help-menu').onclick=()=>showDialog($('help'))
     const orientationChoices=document.querySelectorAll('[data-orientation]')
     $('orientation-menu').onclick=()=>{
         for(const choice of orientationChoices)
             choice.setAttribute('aria-pressed',String(choice.dataset.orientation===screenOrientation))
-        switchDialog('options-menu','orientation')
+        showDialog($('orientation'))
     }
     for(const choice of orientationChoices)choice.onclick=()=>{
         screenOrientation=choice.dataset.orientation
         nativeMenuAction('/reader-orientation?mode='+screenOrientation)
     }
-    $('chapters').onclick=()=>switchDialog('navigation','toc')
-    $('jump-menu').onclick=()=>{$('navigation').close();openJump()}
-    $('search-menu').onclick=openWordSearch
+    $('chapters').onclick=()=>showDialog($('toc'))
+    $('jump-menu').onclick=openJump
     $('word-form').onsubmit=e=>{
         e.preventDefault()
         const query=$('word-query').value.trim()
@@ -716,7 +760,6 @@ async function start(){
         $('word-query').blur()
         void runWordSearch(query)
     }
-    $('word-search').addEventListener('close',()=>activeSearch?.abort())
     $('previous').onclick=()=>requestTurn(-1)
     $('next').onclick=()=>requestTurn(1)
     $('position').onclick=openJump

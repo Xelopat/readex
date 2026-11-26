@@ -38,12 +38,13 @@ public class LibraryActivity extends Surface {
     private final LinkedHashMap<String,Book> opened=new LinkedHashMap<>();
     private EditText query;
     private TextView headingTitle,status,empty;
-    private Button firstScan, allBooks, archiveButton;
-    private ImageButton librarySettings,sortButton;
+    private Button firstScan,archiveButton;
+    private ImageButton librarySettings,sortButton,backButton;
     private ListView list;
     private LibraryRefreshLayout refreshLayout;
     private LinearLayout selectionBar;
     private int sortOrder,volumeSort=-1;
+    private boolean sortDescending,volumeDescending;
     private CatalogRules rules;
     private BookAdapter adapter;
     private CoverLoader covers;
@@ -54,7 +55,7 @@ public class LibraryActivity extends Surface {
     private final Set<String> selection=new LinkedHashSet<>();
     private String group,seriesKey;
     private String libraryQuery="";
-    private int libraryScroll;
+    private int libraryScroll,libraryTop;
     private boolean archiveScope, deleting, showCopies, volumeOrder, groupSeries, groupShelves;
     private boolean scanning,indexed,scanProgress,catalogReady,resumed,rescanRequested,downloadsChanged;
     private FileObserver downloadsObserver;
@@ -70,6 +71,7 @@ public class LibraryActivity extends Surface {
         readingSession=new ReadingSession(this);
         rules=CatalogRules.load(this);
         sortOrder=Math.max(0,Math.min(SORT_OPTIONS.length-1,getPreferences(0).getInt("sort",0)));
+        sortDescending=getPreferences(0).getBoolean("sort-descending",defaultDescending(sortOrder));
         showCopies=getPreferences(0).getBoolean("show-copies",false);
         groupSeries=getPreferences(0).getBoolean("group-series",true);
         groupShelves=getPreferences(0).getBoolean("group-shelves",true);
@@ -90,6 +92,10 @@ public class LibraryActivity extends Surface {
         shell.addView(page,-1,-1);
         LinearLayout heading=new LinearLayout(this);heading.setGravity(Gravity.CENTER_VERTICAL);
         heading.setPadding(0,0,0,dp(9));
+        backButton=iconButton(R.drawable.library_back,"Назад к библиотеке",this::leaveScope);
+        backButton.setVisibility(View.GONE);
+        LinearLayout.LayoutParams backBox=new LinearLayout.LayoutParams(dp(44),dp(44));
+        backBox.rightMargin=dp(8);heading.addView(backButton,backBox);
         headingTitle=label("Библиотека",26,INK);headingTitle.setTypeface(Typeface.create("sans-serif-medium",Typeface.NORMAL));
         headingTitle.setSingleLine();headingTitle.setEllipsize(TextUtils.TruncateAt.END);
         heading.addView(headingTitle,new LinearLayout.LayoutParams(0,-2,1));
@@ -122,9 +128,6 @@ public class LibraryActivity extends Surface {
         page.addView(searchBar,-1,-2);
         LinearLayout summary=new LinearLayout(this);summary.setGravity(Gravity.CENTER_VERTICAL);
         summary.setPadding(0,dp(10),0,dp(5));
-        allBooks=button("Все книги",false,v->leaveScope());
-        allBooks.setSingleLine();allBooks.setVisibility(View.GONE);
-        summary.addView(allBooks,new LinearLayout.LayoutParams(-2,dp(38)));
         status=label("",13,MUTED);status.setGravity(Gravity.END|Gravity.CENTER_VERTICAL);
         status.setPadding(dp(8),0,0,0);
         summary.addView(status,new LinearLayout.LayoutParams(0,-2,1));
@@ -286,7 +289,8 @@ public class LibraryActivity extends Surface {
             for(Book file:files)visible.add(file.identity);
         }
         volumeOrder=seriesKey!=null||group!=null&&oneSeries(shown);
-        sortButton.setContentDescription("Сортировка: "+(currentSort()==-1?"По номеру тома":SORT_OPTIONS[currentSort()]));
+        sortButton.setContentDescription("Сортировка: "+sortName(currentSort())+
+            (descending()?", по убыванию":", по возрастанию"));
         sortShown();
         buildLibraryRows(memberships,!q.isEmpty());
         selection.retainAll(visible);
@@ -327,7 +331,6 @@ public class LibraryActivity extends Surface {
         Set<String> nested=new HashSet<>();
         for(LibraryRow row:collections.values()){
             if(row.members.size()<2)continue;
-            if(row.series!=null)row.members.sort(Comparator.comparingDouble(book->book.volume>0?book.volume:Double.MAX_VALUE));
             libraryRows.add(row);
             for(Book book:row.members){
                 libraryRows.add(new LibraryRow(book,true));
@@ -350,15 +353,25 @@ public class LibraryActivity extends Surface {
         alphabet.setStrength(Collator.SECONDARY);
         Comparator<Book> title=Comparator.comparing(Book::displayTitle,alphabet).thenComparing(b->b.location);
         int order=currentSort();
-        if(order==-1){
-            shown.sort(Comparator.comparingDouble((Book b)->b.volume>0?b.volume:Double.MAX_VALUE).thenComparing(title));
-            return;
+        Comparator<Book> key;
+        switch(order){
+            case -1:key=Comparator.comparingDouble(b->b.volume);break;
+            case 0:key=Comparator.comparingLong(this::recentDate);break;
+            case 2:key=Comparator.comparing(b->b.author,alphabet);break;
+            case 3:key=Comparator.comparingLong(b->b.modified);break;
+            default:key=Comparator.comparing(Book::displayTitle,alphabet);
         }
-        if(order==0)shown.sort(Comparator.comparingLong(this::recentDate).reversed().thenComparing(title));
-        if(order==1)shown.sort(title);
-        if(order==2)shown.sort(Comparator.comparing((Book b)->b.author.isEmpty())
-            .thenComparing(b->b.author,alphabet).thenComparing(title));
-        if(order==3)shown.sort(Comparator.comparingLong((Book b)->b.modified).reversed().thenComparing(title));
+        shown.sort(Comparator.comparing((Book b)->missingSortValue(b,order))
+            .thenComparing(descending()?key.reversed():key).thenComparing(title));
+    }
+    private boolean missingSortValue(Book book,int order){
+        switch(order){
+            case -1:return book.volume<=0;
+            case 0:return recentDate(book)<=0;
+            case 2:return book.author.isEmpty();
+            case 3:return book.modified<=0;
+            default:return false;
+        }
     }
     private long recentDate(Book book){
         long date=book.recentDate();
@@ -401,18 +414,26 @@ public class LibraryActivity extends Surface {
         filter();
     }
     private int currentSort(){return volumeOrder?volumeSort:sortOrder;}
+    private boolean descending(){return volumeOrder?volumeDescending:sortDescending;}
+    private static boolean defaultDescending(int order){return order==0||order==3;}
+    private static String sortName(int order){return order==-1?"По номеру тома":SORT_OPTIONS[order];}
+    private String sortMenuTitle(int order){
+        return sortName(order)+(currentSort()==order?(descending()?" ↓":" ↑"):"");
+    }
     private void chooseSort(){
         hideKeyboard();query.clearFocus();
         PopupMenu menu=new PopupMenu(this,sortButton);
-        if(volumeOrder)menu.getMenu().add(1,SORT_OPTIONS.length,0,"По номеру тома").setChecked(volumeSort==-1);
+        if(volumeOrder)menu.getMenu().add(1,SORT_OPTIONS.length,0,sortMenuTitle(-1)).setChecked(volumeSort==-1);
         for(int i=0;i<SORT_OPTIONS.length;i++)
-            menu.getMenu().add(1,i,i+1,SORT_OPTIONS[i]).setChecked(currentSort()==i);
+            menu.getMenu().add(1,i,i+1,sortMenuTitle(i)).setChecked(currentSort()==i);
         menu.getMenu().setGroupCheckable(1,true,true);
         menu.setOnMenuItemClickListener(item->{
-            int id=item.getItemId();
-            if(volumeOrder)volumeSort=id==SORT_OPTIONS.length?-1:id;
+            int next=item.getItemId()==SORT_OPTIONS.length?-1:item.getItemId();
+            boolean reverse=next==currentSort()?!descending():defaultDescending(next);
+            if(volumeOrder){volumeSort=next;volumeDescending=reverse;}
             else{
-                sortOrder=id;getPreferences(0).edit().putInt("sort",id).apply();
+                sortOrder=next;sortDescending=reverse;
+                getPreferences(0).edit().putInt("sort",next).putBoolean("sort-descending",reverse).apply();
             }
             filter();list.setSelection(0);return true;
         });
@@ -420,16 +441,19 @@ public class LibraryActivity extends Surface {
     }
     private boolean inLibrary(){return group==null&&seriesKey==null&&!archiveScope;}
     private void navigate(String nextGroup,String nextSeries,boolean archived,String title){
-        if(inLibrary()){libraryQuery=query.getText().toString();libraryScroll=list.getFirstVisiblePosition();}
-        group=nextGroup;seriesKey=nextSeries;archiveScope=archived;volumeSort=-1;selection.clear();
-        headingTitle.setText(title);allBooks.setVisibility(View.VISIBLE);
+        if(inLibrary()){
+            libraryQuery=query.getText().toString();libraryScroll=list.getFirstVisiblePosition();
+            View first=list.getChildAt(0);libraryTop=first==null?0:first.getTop();
+        }
+        group=nextGroup;seriesKey=nextSeries;archiveScope=archived;volumeSort=-1;volumeDescending=false;selection.clear();
+        headingTitle.setText(title);backButton.setVisibility(View.VISIBLE);
         hideKeyboard();query.clearFocus();query.setText("");list.setSelection(0);
     }
     private void leaveScope(){
         if(deleting||inLibrary())return;
         group=null;seriesKey=null;archiveScope=false;selection.clear();
-        headingTitle.setText("Библиотека");allBooks.setVisibility(View.GONE);
-        hideKeyboard();query.clearFocus();query.setText(libraryQuery);list.setSelection(libraryScroll);
+        headingTitle.setText("Библиотека");backButton.setVisibility(View.GONE);
+        hideKeyboard();query.clearFocus();query.setText(libraryQuery);list.setSelectionFromTop(libraryScroll,libraryTop);
     }
     private void showLibrarySettings(){
         hideKeyboard();query.clearFocus();

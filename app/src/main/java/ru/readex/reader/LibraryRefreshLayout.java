@@ -13,7 +13,6 @@ import android.widget.TextView;
 import java.util.function.BooleanSupplier;
 
 final class LibraryRefreshLayout extends FrameLayout {
-    private static final long HOLD_MILLIS=400;
     private final FrameLayout content;
     private final ListView books;
     private final LinearLayout indicator;
@@ -21,11 +20,10 @@ final class LibraryRefreshLayout extends FrameLayout {
     private final TextView label;
     private final BooleanSupplier canRefresh;
     private final Runnable refresh;
-    private final int touchSlop,trigger,indicatorHeight,holdSlop;
-    private final Runnable arm;
-    private float downX,downY,pull,holdX,holdY;
+    private final int touchSlop,trigger,indicatorHeight;
+    private float downX,downY,pull;
     private int pointer=-1;
-    private boolean dragging,refreshing,holding,armed;
+    private boolean dragging,refreshing;
 
     LibraryRefreshLayout(Surface host,ListView books,FrameLayout empty,BooleanSupplier canRefresh,Runnable refresh){
         super(host);
@@ -33,9 +31,8 @@ final class LibraryRefreshLayout extends FrameLayout {
         this.canRefresh=canRefresh;
         this.refresh=refresh;
         touchSlop=ViewConfiguration.get(host).getScaledTouchSlop();
-        trigger=host.dp(82);
+        trigger=host.dp(104);
         indicatorHeight=host.dp(36);
-        holdSlop=host.dp(8);
 
         indicator=new LinearLayout(host);
         indicator.setGravity(Gravity.CENTER);
@@ -51,12 +48,6 @@ final class LibraryRefreshLayout extends FrameLayout {
         label=new TextView(host);
         label.setTextColor(Surface.GREEN);
         label.setTextSize(13);
-        arm=()->{
-            if(dragging&&holding&&pull>=trigger&&canRefresh.getAsBoolean()){
-                armed=true;
-                updateLabel();
-            }
-        };
         indicator.addView(label);
         addView(indicator,new FrameLayout.LayoutParams(-2,indicatorHeight,Gravity.TOP|Gravity.CENTER_HORIZONTAL));
         indicator.setVisibility(INVISIBLE);
@@ -77,7 +68,6 @@ final class LibraryRefreshLayout extends FrameLayout {
         switch(event.getActionMasked()){
             case MotionEvent.ACTION_DOWN:
                 dragging=false;
-                cancelHold();
                 pointer=canRefresh.getAsBoolean()&&!books.canScrollVertically(-1)?event.getPointerId(0):-1;
                 downX=event.getX();downY=event.getY();
                 break;
@@ -88,7 +78,7 @@ final class LibraryRefreshLayout extends FrameLayout {
                 if(dy< -touchSlop||dx>touchSlop&&dx>dy){pointer=-1;break;}
                 if(dy>touchSlop&&dy>dx*1.5f){
                     dragging=true;
-                    drag(event.getX(index),event.getY(index));
+                    move(dragDistance(dy));
                     return true;
                 }
                 break;
@@ -105,41 +95,19 @@ final class LibraryRefreshLayout extends FrameLayout {
         if(!dragging)return super.onTouchEvent(event);
         int action=event.getActionMasked(),index=event.findPointerIndex(pointer);
         if(action==MotionEvent.ACTION_MOVE&&index>=0){
-            drag(event.getX(index),event.getY(index));
+            move(dragDistance(event.getY(index)-downY));
         }else if(action==MotionEvent.ACTION_UP||action==MotionEvent.ACTION_CANCEL||
             action==MotionEvent.ACTION_POINTER_DOWN||index<0){
-            boolean submit=armed&&action==MotionEvent.ACTION_UP&&index>=0&&
+            boolean submit=action==MotionEvent.ACTION_UP&&index>=0&&
                 dragDistance(event.getY(index)-downY)>=trigger&&canRefresh.getAsBoolean();
             dragging=false;pointer=-1;
-            cancelHold();
             move(0);
             if(submit)refresh.run();
         }
         return true;
     }
 
-    private void drag(float x,float y){
-        float distance=dragDistance(y-downY);
-        if(distance<trigger)cancelHold();
-        else if(!armed&&(!holding||Math.abs(x-holdX)>holdSlop||Math.abs(y-holdY)>holdSlop)){
-            holding=true;holdX=x;holdY=y;
-            removeCallbacks(arm);
-            postDelayed(arm,HOLD_MILLIS);
-        }
-        move(distance);
-    }
-
-    private void cancelHold(){
-        holding=false;armed=false;
-        removeCallbacks(arm);
-    }
-
-    @Override protected void onDetachedFromWindow(){
-        cancelHold();
-        super.onDetachedFromWindow();
-    }
-
-    private float dragDistance(float dy){return Math.max(0,Math.min(trigger*1.3f,(dy-touchSlop)*.5f));}
+    private float dragDistance(float dy){return Math.max(0,Math.min(trigger*1.3f,(dy-touchSlop)*.42f));}
 
     private void move(float offset){
         if(pull==offset)return;
@@ -152,7 +120,6 @@ final class LibraryRefreshLayout extends FrameLayout {
     }
 
     private void updateLabel(){
-        label.setText(refreshing?"Обновляем…":armed?"Отпустите для обновления":
-            pull>=trigger?"Задержите палец…":"Потяните для обновления");
+        label.setText(refreshing?"Обновляем…":pull>=trigger?"Отпустите для обновления":"Потяните для обновления");
     }
 }

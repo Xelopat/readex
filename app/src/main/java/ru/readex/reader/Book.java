@@ -18,17 +18,21 @@ class Book {
         "epub fb2 fbz fb3 mobi prc azw azw3 pdf djvu djv cbz cbr txt md html htm xhtml doc docx odt rtf chm zip rar".split(" ")));
     final String name, location, title, author, series;
     final double volume;
-    final String identity, fingerprint;
+    final String identity, fingerprint, seriesKeyOverride;
     final long modified, size;
     Book(String name, String location) { this(name, location, "", "", -1, -1); }
     Book(String name, String location, String title, String author, long modified, long size) {
         this(name,location,title,author,modified,size,"","",0);
     }
     Book(String name, String location, String title, String author, long modified, long size, String fingerprint,String series,double volume) {
+        this(name,location,title,author,modified,size,fingerprint,series,volume,"");
+    }
+    Book(String name,String location,String title,String author,long modified,long size,String fingerprint,
+         String series,double volume,String seriesKeyOverride){
         this.name=name; this.location=location; this.title=title; this.author=author;
         this.modified=modified; this.size=size;
         this.fingerprint=fingerprint;
-        this.series=series;this.volume=volume;
+        this.series=series;this.volume=volume;this.seriesKeyOverride=seriesKeyOverride;
         this.identity=physicalIdentity(location);
     }
     String displayTitle() {
@@ -39,6 +43,9 @@ class Book {
     }
     String searchText() { return CatalogRules.normalize(displayTitle()+" "+author+" "+series+" "+name+" "+subtitle()+" "+location); }
     String seriesKey() {
+        return seriesKeyOverride.isEmpty()?seriesKey(series,author):seriesKeyOverride;
+    }
+    static String seriesKey(String series,String author){
         String[] authors=CatalogRules.normalize(author).split("\\s*,\\s*");
         Arrays.sort(authors);
         return CatalogRules.normalize(series)+"\u0000"+String.join(", ",authors);
@@ -65,7 +72,7 @@ class Book {
     }
     Book withFingerprint(String value) {
         if(fingerprint.equals(value))return this;
-        return new Book(name,location,title,author,modified,size,value,series,volume);
+        return new Book(name,location,title,author,modified,size,value,series,volume,seriesKeyOverride);
     }
     private static String physicalIdentity(String location) {
         String root=Environment.getExternalStorageDirectory().getAbsolutePath();

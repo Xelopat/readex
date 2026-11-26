@@ -18,7 +18,7 @@ $generated = Join-Path $work 'generated'
 New-Item -ItemType Directory -Force $classes,$out,$generated | Out-Null
 & "$tools/aapt2.exe" compile --dir "$src/res" -o "$work/resources.zip"
 (Get-Content "$src/AndroidManifest.xml" -Raw).Replace('<manifest ', '<manifest package="ru.readex.reader" ') | Set-Content "$work/AndroidManifest.xml" -Encoding utf8
-& "$tools/aapt2.exe" link -I $android --manifest "$work/AndroidManifest.xml" --java $generated --min-sdk-version 26 --target-sdk-version 35 --version-code 20 --version-name 0.13 -o "$work/resources.apk" "$work/resources.zip"
+& "$tools/aapt2.exe" link -I $android --manifest "$work/AndroidManifest.xml" --java $generated --min-sdk-version 26 --target-sdk-version 35 --version-code 21 --version-name 0.14 -o "$work/resources.apk" "$work/resources.zip"
 Add-Type -AssemblyName System.IO.Compression.FileSystem
 $apk = [System.IO.Compression.ZipFile]::Open("$work/resources.apk", 'Update')
 try {

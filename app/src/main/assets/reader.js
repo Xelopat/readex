@@ -7,7 +7,7 @@ import {ReadingPace,readingTimeLabel} from './reading-pace.js'
 import {scrollGuard} from './scroll-guard.js'
 
 const $=id=>document.getElementById(id)
-const [encodedName,id,encodedTitle,encodedAuthor,resuming]=location.hash.slice(1).split('&')
+const [encodedName,id,encodedTitle,encodedAuthor,resuming,encodedOptions]=location.hash.slice(1).split('&')
 const filename=decodeURIComponent(encodedName||'')
 const titleFromLibrary=decodeURIComponent(encodedTitle||'')
 const authorFromLibrary=decodeURIComponent(encodedAuthor||'')
@@ -17,15 +17,22 @@ const docTypes=new Set('txt md htm html xhtml doc docx odt rtf'.split(' '))
 const stored=(key,def)=>{try{return JSON.parse(localStorage.getItem(key))??def}catch{return def}}
 const save=(key,value)=>localStorage.setItem(key,JSON.stringify(value))
 const defaults={flow:'pages',theme:'paper',face:'sans',font:18,leading:1.4,indent:1.25,align:'justify',inline:12,block:9,guard:true}
-const settings={...defaults,...stored('settings',{})}
 const fonts={sans:'system-ui,sans-serif',serif:'"Noto Serif",serif',mono:'monospace'}
 const layoutSettings=['font','leading','inline','block','indent']
 const ranges={font:[14,40],leading:[1.2,2],inline:[0,36],block:[0,32],indent:[0,2]}
-for(const field of layoutSettings){
-    const [min,max]=ranges[field]
-    const value=Number(settings[field]??defaults[field])
-    settings[field]=Number.isFinite(value)?Math.min(max,Math.max(min,value)):defaults[field]
+function normalizeOptions(values){
+    const options={...defaults,...values}
+    for(const field of layoutSettings){
+        const [min,max]=ranges[field]
+        const value=Number(options[field]??defaults[field])
+        options[field]=Number.isFinite(value)?Math.min(max,Math.max(min,value)):defaults[field]
+    }
+    return options
 }
+function launchOptions(){
+    try{return JSON.parse(decodeURIComponent(encodedOptions||''))}catch{return {}}
+}
+const settings=normalizeOptions({...stored('settings',{}),...launchOptions()})
 const pageInsets=()=>({inline:settings.inline,block:settings.block})
 let key='position:'+id
 let book, createBook, fixed, controller, requestedFlow, queuedFlow, position=stored(key,{index:0,offset:0})
@@ -191,6 +198,16 @@ globalThis.completePageTurn=async(direction,token)=>{
 function applyTheme(){
     document.documentElement.dataset.theme=settings.theme
     location.href='/reader-bars?theme='+encodeURIComponent(settings.theme)
+}
+globalThis.readingOptions=()=>({options:settings,flow:!bookFixed,typography:!fixed&&!bookFixed})
+globalThis.applyReadingOptions=values=>{
+    const next=normalizeOptions({...settings,...values})
+    const reflow=['flow','face','align',...layoutSettings].some(key=>next[key]!==settings[key])
+    const recolor=next.theme!==settings.theme
+    Object.assign(settings,next)
+    if(recolor)applyTheme()
+    if(reflow&&(controller||requestedFlow))void render(settings.flow)
+    else if(recolor)controller?.style?.()
 }
 function heading(title,author){
     $('title').textContent=title
@@ -647,7 +664,10 @@ async function start(){
     document.querySelector('a[href="/back"]').addEventListener('click',persistReadingPosition)
     heading(titleFromLibrary||filename,authorFromLibrary)
     $('settings').disabled=true
-    $('settings').onclick=()=>showDialog($('options'))
+    $('settings').onclick=()=>{
+        persistReadingPosition()
+        location.href='/reader-settings'
+    }
     $('chapters').onclick=()=>showDialog($('toc'))
     $('previous').onclick=()=>requestTurn(-1)
     $('next').onclick=()=>requestTurn(1)
@@ -667,27 +687,6 @@ async function start(){
         if(e.clientX<r.left||e.clientX>r.right||e.clientY<r.top||e.clientY>r.bottom)dialog.close()
     })
     $('preview').addEventListener('close',()=>{previewId++;releasePreview()})
-    const guard=$('scroll-guard')
-    guard.checked=settings.guard
-    guard.onchange=()=>{settings.guard=guard.checked;save('settings',settings)}
-    const updateGuardSetting=()=>{$('scroll-guard-setting').hidden=bookFixed||settings.flow!=='scroll'}
-    for(const field of ['flow','theme','face','align',...layoutSettings]){
-        const control=$(field), output=document.querySelector('output[for="'+field+'"]')
-        control.value=settings[field]
-        if(output){
-            const show=()=>{output.value=control.value+(field==='leading'?'':field==='indent'?' em':' px')}
-            control.oninput=show
-            show()
-        }
-        control.onchange=()=>{
-            settings[field]=output?Number(control.value):control.value
-            save('settings',settings)
-            if(field==='theme')applyTheme()
-            if(field==='flow')updateGuardSetting()
-            if(field==='theme')controller?.style?.()
-            else render(settings.flow)
-        }
-    }
     applyTheme()
     let file,entry,openingType=type
     if(type!=='pdf'&&type!=='chm'){
@@ -708,7 +707,6 @@ async function start(){
     if(imageTypes.has(openingType)){
         fixed=await imageBook(file,openingType,entry)
         if(!fixed.count)throw Error('В файле нет страниц.')
-        $('typography').hidden=true
     }else{
         createBook=()=>openingType==='chm'?chmBook(filename):openingType==='fb3'?fb3Book(file):
             docTypes.has(openingType)?makeDocument(file,openingType):makeBook(file)
@@ -719,10 +717,8 @@ async function start(){
             heading(parsedTitle,metadataText(book.metadata?.author)||(entry?'':authorFromLibrary))
         }
         bookFixed=book.rendition?.layout==='pre-paginated'
-        if(bookFixed){$('flow').parentElement.hidden=true;$('typography').hidden=true}
         if(book.toc?.length){showToc(book.toc);$('chapters').hidden=false}
     }
-    updateGuardSetting()
     await render(settings.flow)
     $('settings').disabled=false
     new ResizeObserver(()=>{

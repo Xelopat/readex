@@ -29,6 +29,7 @@ public class ReaderActivity extends Surface {
     private long chm;
     private boolean closed;
     private boolean dialogOpen;
+    private boolean openingSettings;
     private ReadingBrightness brightness;
     private ReadingPageTurn pageTurn;
     private static final int PANEL_COLOR=0xff20272e;
@@ -53,13 +54,16 @@ public class ReaderActivity extends Surface {
                     if("/back".equals(uri.getPath()))exitToLibrary();
                     if("/reader-bars".equals(uri.getPath()))setReadingBars(root,uri.getQueryParameter("theme"));
                     if("/reader-overlay".equals(uri.getPath()))dialogOpen="1".equals(uri.getQueryParameter("open"));
-                    if("/reader-brightness/reset".equals(uri.getPath())&&r.hasGesture())brightness.reset();
+                    if("/reader-settings".equals(uri.getPath())&&r.hasGesture())openReadingSettings();
                     if("/reader-turn".equals(uri.getPath()))beginPageTurn(uri);
                     if("/reader-turn-ready".equals(uri.getPath()))finishPageTurn(uri);
                     if("/open-external".equals(uri.getPath())&&r.hasGesture())openExternal(uri.getQueryParameter("url"));
                 }
                 if(!r.isForMainFrame() && uri.toString().startsWith("blob:"+ROOT+"/")) return false;
                 return true;
+            }
+            @Override public void onPageFinished(WebView view,String url){
+                if(url.startsWith(ROOT+"/reader.html"))syncReadingOptions();
             }
             @Override public WebResourceResponse shouldInterceptRequest(WebView w,WebResourceRequest r) {
                 Uri u=r.getUrl();
@@ -83,7 +87,27 @@ public class ReaderActivity extends Surface {
         web.loadUrl(ROOT+"/reader.html#"+Uri.encode(book.name)+"&"+id+"&"+
             Uri.encode(getIntent().getStringExtra("title")==null?book.name:getIntent().getStringExtra("title"))+"&"+
             Uri.encode(getIntent().getStringExtra("author")==null?"":getIntent().getStringExtra("author"))+"&"+
-            (state!=null||getIntent().getBooleanExtra("resume",false)?"1":"0"));
+            (state!=null||getIntent().getBooleanExtra("resume",false)?"1":"0")+"&"+
+            Uri.encode(ReadingSettingsActivity.savedOptions(this)));
+    }
+    private void openReadingSettings(){
+        if(openingSettings)return;
+        openingSettings=true;
+        web.evaluateJavascript("globalThis.readingOptions?.()",result->{
+            if(isFinishing()||isDestroyed())return;
+            try{
+                JSONObject request=new JSONObject(result==null?"null":result);
+                startActivity(new Intent(this,ReadingSettingsActivity.class)
+                    .putExtra("options",request.getJSONObject("options").toString())
+                    .putExtra("flow",request.optBoolean("flow"))
+                    .putExtra("typography",request.optBoolean("typography")));
+            }catch(org.json.JSONException e){openingSettings=false;}
+        });
+    }
+    private void syncReadingOptions(){
+        String options=ReadingSettingsActivity.savedOptions(this);
+        if(!options.isEmpty())web.evaluateJavascript(
+            "globalThis.applyReadingOptions?.(JSON.parse("+JSONObject.quote(options)+"))",null);
     }
     private void beginPageTurn(Uri uri){
         try{
@@ -230,7 +254,10 @@ public class ReaderActivity extends Surface {
     }
     @Override protected void onResume(){
         super.onResume();
+        openingSettings=false;
+        if(brightness!=null)brightness.restore();
         if(web!=null)web.evaluateJavascript("globalThis.setReaderForeground?.(true)",null);
+        if(web!=null)syncReadingOptions();
     }
     @Override protected void onDestroy(){
         pageTurn.clear();

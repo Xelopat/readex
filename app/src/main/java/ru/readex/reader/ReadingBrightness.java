@@ -14,7 +14,7 @@ import android.widget.TextView;
 import java.util.function.Consumer;
 
 final class ReadingBrightness {
-    private static final int EDGE_DP=12;
+    private static final int EDGE_DP=20;
     private final ReaderActivity activity;
     private final View page;
     private final TextView feedback;
@@ -41,8 +41,7 @@ final class ReadingBrightness {
         position.leftMargin=activity.dp(18);
         root.addView(feedback,position);
         hide=()->feedback.setVisibility(View.GONE);
-        float saved=prefs.getFloat("brightness",-1);
-        if(saved>=0&&saved<=1)apply(saved);
+        restore();
     }
 
     boolean handle(MotionEvent event,boolean dialogOpen,Consumer<MotionEvent> cancelPageTouch) {
@@ -105,10 +104,12 @@ final class ReadingBrightness {
         feedback.setVisibility(View.VISIBLE);
         feedback.postDelayed(hide,800);
     }
-    void reset() {
-        prefs.edit().remove("brightness").apply();
-        apply(-1);
-        show("Системная яркость");
+    void restore() {
+        float saved=prefs.getFloat("brightness",-1);
+        apply(saved>=0&&saved<=1?saved:-1);
+    }
+    static void useSystemBrightness(Context context){
+        context.getSharedPreferences("reader-display",Context.MODE_PRIVATE).edit().remove("brightness").apply();
     }
     void close() {feedback.removeCallbacks(hide);}
 }

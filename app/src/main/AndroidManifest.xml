@@ -4,6 +4,7 @@
     <application android:label="Readex" android:theme="@android:style/Theme.Material.Light.NoActionBar"
         android:allowBackup="false" android:usesCleartextTraffic="false" android:requestLegacyExternalStorage="true"
         android:icon="@drawable/book">
+        <activity android:name="ru.readex.reader.ReadingSettingsActivity" android:exported="false"/>
         <activity android:name="ru.readex.reader.ReaderActivity" android:exported="false" android:enableOnBackInvokedCallback="true"/>
         <activity android:name="ru.readex.reader.LibraryActivity" android:exported="true" android:enableOnBackInvokedCallback="true">
             <intent-filter><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent-filter>

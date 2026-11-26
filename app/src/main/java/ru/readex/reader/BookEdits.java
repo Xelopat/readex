@@ -19,7 +19,7 @@ final class BookEdits {
         JSONObject fields=fields(book.identity);
         return new Book(book.name,book.location,fields.optString("title",book.title),fields.optString("author",book.author),
             book.modified,book.size,book.fingerprint,fields.optString("series",book.series),fields.optDouble("volume",book.volume),
-            fields.optString("seriesKey"));
+            fields.optString("seriesKey"),book.addedAt);
     }
 
     private JSONObject fields(String identity){

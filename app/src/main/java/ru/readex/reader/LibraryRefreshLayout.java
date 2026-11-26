@@ -31,7 +31,7 @@ final class LibraryRefreshLayout extends FrameLayout {
         this.canRefresh=canRefresh;
         this.refresh=refresh;
         touchSlop=ViewConfiguration.get(host).getScaledTouchSlop();
-        trigger=host.dp(56);
+        trigger=host.dp(82);
         indicatorHeight=host.dp(36);
 
         indicator=new LinearLayout(host);
@@ -76,7 +76,7 @@ final class LibraryRefreshLayout extends FrameLayout {
                 if(index<0||!canRefresh.getAsBoolean())break;
                 float dx=Math.abs(event.getX(index)-downX),dy=event.getY(index)-downY;
                 if(dy< -touchSlop||dx>touchSlop&&dx>dy){pointer=-1;break;}
-                if(dy>touchSlop&&dy>dx){
+                if(dy>touchSlop&&dy>dx*1.5f){
                     dragging=true;
                     move(dragDistance(dy));
                     return true;
@@ -107,7 +107,7 @@ final class LibraryRefreshLayout extends FrameLayout {
         return true;
     }
 
-    private float dragDistance(float dy){return Math.max(0,Math.min(trigger*1.5f,(dy-touchSlop)*.6f));}
+    private float dragDistance(float dy){return Math.max(0,Math.min(trigger*1.3f,(dy-touchSlop)*.5f));}
 
     private void move(float offset){
         if(pull==offset)return;

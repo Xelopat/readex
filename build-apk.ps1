@@ -14,10 +14,11 @@ $src = Join-Path $PSScriptRoot 'app/src/main'
 $work = Join-Path $PSScriptRoot 'build/sdk'
 $out = Join-Path $PSScriptRoot 'build/outputs'
 $classes = Join-Path $work 'classes'
-New-Item -ItemType Directory -Force $classes,$out | Out-Null
+$generated = Join-Path $work 'generated'
+New-Item -ItemType Directory -Force $classes,$out,$generated | Out-Null
 & "$tools/aapt2.exe" compile --dir "$src/res" -o "$work/resources.zip"
 (Get-Content "$src/AndroidManifest.xml" -Raw).Replace('<manifest ', '<manifest package="ru.readex.reader" ') | Set-Content "$work/AndroidManifest.xml" -Encoding utf8
-& "$tools/aapt2.exe" link -I $android --manifest "$work/AndroidManifest.xml" --min-sdk-version 26 --target-sdk-version 35 --version-code 16 --version-name 0.11 -o "$work/resources.apk" "$work/resources.zip"
+& "$tools/aapt2.exe" link -I $android --manifest "$work/AndroidManifest.xml" --java $generated --min-sdk-version 26 --target-sdk-version 35 --version-code 17 --version-name 0.12 -o "$work/resources.apk" "$work/resources.zip"
 Add-Type -AssemblyName System.IO.Compression.FileSystem
 $apk = [System.IO.Compression.ZipFile]::Open("$work/resources.apk", 'Update')
 try {
@@ -30,7 +31,7 @@ try {
 } finally {
     $apk.Dispose()
 }
-$sources = (Get-ChildItem "$src/java" -Recurse -Filter '*.java').FullName
+$sources = (Get-ChildItem "$src/java",$generated -Recurse -Filter '*.java').FullName
 & "$Jdk/bin/javac.exe" --release 11 -encoding UTF-8 -classpath $android -d $classes @sources
 $bytecode = (Get-ChildItem $classes -Recurse -Filter '*.class').FullName
 & "$tools/d8.bat" --min-api 26 --lib $android --output $work @bytecode

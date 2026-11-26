@@ -19,7 +19,7 @@ class Book {
     final String name, location, title, author, series;
     final double volume;
     final String identity, fingerprint, seriesKeyOverride;
-    final long modified, size;
+    final long modified, size, addedAt;
     Book(String name, String location) { this(name, location, "", "", -1, -1); }
     Book(String name, String location, String title, String author, long modified, long size) {
         this(name,location,title,author,modified,size,"","",0);
@@ -29,8 +29,12 @@ class Book {
     }
     Book(String name,String location,String title,String author,long modified,long size,String fingerprint,
          String series,double volume,String seriesKeyOverride){
+        this(name,location,title,author,modified,size,fingerprint,series,volume,seriesKeyOverride,-1);
+    }
+    Book(String name,String location,String title,String author,long modified,long size,String fingerprint,
+         String series,double volume,String seriesKeyOverride,long addedAt){
         this.name=name; this.location=location; this.title=title; this.author=author;
-        this.modified=modified; this.size=size;
+        this.modified=modified; this.size=size;this.addedAt=addedAt;
         this.fingerprint=fingerprint;
         this.series=series;this.volume=volume;this.seriesKeyOverride=seriesKeyOverride;
         this.identity=physicalIdentity(location);
@@ -68,12 +72,17 @@ class Book {
     Book withIndexMetadata(Book indexed) {
         if(indexed==null)return withFingerprint("");
         return new Book(name,location,indexed.title.isEmpty()?title:indexed.title,
-            indexed.author.isEmpty()?author:indexed.author,indexed.modified,indexed.size,indexed.fingerprint,indexed.series,indexed.volume);
+            indexed.author.isEmpty()?author:indexed.author,indexed.modified,indexed.size,indexed.fingerprint,indexed.series,
+            indexed.volume,indexed.seriesKeyOverride,indexed.addedAt>0?indexed.addedAt:addedAt);
     }
     Book withFingerprint(String value) {
         if(fingerprint.equals(value))return this;
-        return new Book(name,location,title,author,modified,size,value,series,volume,seriesKeyOverride);
+        return new Book(name,location,title,author,modified,size,value,series,volume,seriesKeyOverride,addedAt);
     }
+    Book withAddedAt(long value){
+        return value==addedAt?this:new Book(name,location,title,author,modified,size,fingerprint,series,volume,seriesKeyOverride,value);
+    }
+    long recentDate(){return addedAt>0?addedAt:modified;}
     private static String physicalIdentity(String location) {
         String root=Environment.getExternalStorageDirectory().getAbsolutePath();
         String path=location;
@@ -101,8 +110,9 @@ class Book {
         catch(java.nio.file.InvalidPathException e){return location;}
     }
     String subtitle() { return isDocument() ? "Из файлового менеджера" : new File(location).getParent(); }
-    JSONArray json() { return new JSONArray().put(name).put(location).put(title).put(author).put(modified).put(size).put(fingerprint).put(series).put((Object)volume); }
+    JSONArray json() { return new JSONArray().put(name).put(location).put(title).put(author).put(modified).put(size).put(fingerprint).put(series).put((Object)volume).put(addedAt); }
     static Book read(JSONArray a) throws JSONException {
-        return new Book(a.getString(0),a.getString(1),a.optString(2),a.optString(3),a.optLong(4,-1),a.optLong(5,-1),a.optString(6,""),a.optString(7,""),a.optDouble(8,0));
+        return new Book(a.getString(0),a.getString(1),a.optString(2),a.optString(3),a.optLong(4,-1),a.optLong(5,-1),
+            a.optString(6,""),a.optString(7,""),a.optDouble(8,0),"",a.optLong(9,-1));
     }
 }

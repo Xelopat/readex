@@ -12,7 +12,7 @@ const palette={
     black:['Чёрный','#111315','#e4e4e4'],
     console:['Консоль','#16251b','#d6e9ce'],
 }
-export const defaults={flow:'pages',theme:'paper',dayTheme:'paper',nightTheme:'night',face:'sans',font:18,leading:1.4,indent:1.25,align:'justify',inline:12,block:9,guard:false,guardConfigured:true}
+export const defaults={flow:'pages',theme:'paper',dayTheme:'paper',nightTheme:'night',face:'sans',font:18,leading:1.4,indent:1.25,align:'justify',inline:12,block:9,guard:false,guardConfigured:true,volumeKeys:'system',tapZones:'standard',keepScreenOn:false}
 const fonts={
     sans:['Системный без засечек','system-ui,sans-serif'],
     serif:['Системный с засечками','"Noto Serif",serif'],
@@ -40,6 +40,9 @@ export const layoutSettings=Object.keys(ranges)
 export function normalizeOptions(values){
     const options={...defaults,...values}
     if(values.guardConfigured!==true)options.guard=false
+    if(!['system','up-next','down-next'].includes(options.volumeKeys))options.volumeKeys=defaults.volumeKeys
+    if(!['standard','left','right'].includes(options.tapZones))options.tapZones=defaults.tapZones
+    options.keepScreenOn=options.keepScreenOn===true
     for(const field of layoutSettings){
         const [min,max]=ranges[field]
         const value=Number(options[field]??defaults[field])

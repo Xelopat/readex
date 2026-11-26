@@ -1,6 +1,7 @@
 export function scrollGuard(surface,enabled,onInput){
     let gesture
     function connect(target){
+        target.addEventListener('wheel',onInput,{passive:true})
         target.addEventListener('touchstart',event=>{
             if(event.touches.length!==1){gesture=null;return}
             const touch=event.touches[0]
@@ -30,7 +31,6 @@ export function scrollGuard(surface,enabled,onInput){
         for(const name of ['touchend','touchcancel'])
             target.addEventListener(name,()=>{gesture=null},{capture:true,passive:true})
     }
-    surface.addEventListener('wheel',onInput,{passive:true})
     connect(surface)
     return connect
 }

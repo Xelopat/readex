@@ -115,6 +115,19 @@ public final class ReadingSettingsActivity extends Surface {
             slider("Поля сверху и снизу","block",0,32,1," px");
         }
         section("Управление");
+        choice("Клавиши громкости","volumeKeys",
+            new String[]{"Системная громкость","Громче — вперёд","Тише — вперёд"},
+            new String[]{"system","up-next","down-next"});
+        choice("Зоны касания в режиме страниц","tapZones",
+            new String[]{"Обычные","Для левой руки","Для правой руки"},
+            new String[]{"standard","left","right"});
+        Switch stayAwake=new Switch(this);
+        stayAwake.setText("Не гасить экран во время чтения");
+        stayAwake.setTextColor(INK);
+        stayAwake.setMinHeight(dp(48));
+        stayAwake.setChecked(settings.optBoolean("keepScreenOn"));
+        stayAwake.setOnCheckedChangeListener((v,checked)->update("keepScreenOn",checked));
+        list.addView(stayAwake,new LinearLayout.LayoutParams(-1,-2));
         guard=new Switch(this);
         guard.setText("Защита от резкого свайпа");
         guard.setTextColor(INK);

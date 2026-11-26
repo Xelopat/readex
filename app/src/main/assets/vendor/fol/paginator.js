@@ -857,8 +857,17 @@ export class Paginator extends HTMLElement {
             const offset = this.#getRectMapper()(rect).left - this.#margin
             return this.#scrollTo(offset, reason)
         }
+        return this.#scrollToPage(this.#pageOfRect(rect), reason)
+    }
+    #pageOfRect(rect) {
         const offset = this.#getRectMapper()(rect).left
-        return this.#scrollToPage(Math.floor(offset / this.size) + (this.#rtl ? -1 : 1), reason)
+        return Math.floor(offset / this.size) + (this.#rtl ? -1 : 1)
+    }
+    pageForAnchor(anchor) {
+        if (this.scrolled || !this.textPages) return null
+        if (typeof anchor === 'number') return Math.round(anchor * (this.textPages - 1))
+        const rect = this.#anchorRect(anchor)
+        return rect ? Math.max(0, Math.min(this.textPages - 1, this.#pageOfRect(rect) - 1)) : null
     }
     async #scrollTo(offset, reason, smooth) {
         const element = this.#container
@@ -889,15 +898,10 @@ export class Paginator extends HTMLElement {
     }
     async #scrollToAnchor(anchor, reason = 'anchor') {
         this.#anchor = anchor
-        const rects = uncollapse(anchor)?.getClientRects?.()
         // if anchor is an element or a range
-        if (rects) {
-            // when the start of the range is immediately after a hyphen in the
-            // previous column, there is an extra zero width rect in that column
-            const rect = Array.from(rects)
-                .find(r => r.width > 0 && r.height > 0) || rects[0]
-            if (!rect) return
-            await this.#scrollToRect(rect, reason)
+        if (anchor?.getClientRects) {
+            const rect = this.#anchorRect(anchor)
+            if (rect) await this.#scrollToRect(rect, reason)
             return
         }
         // if anchor is a fraction
@@ -910,6 +914,11 @@ export class Paginator extends HTMLElement {
         const textPages = pages - 2
         const newPage = Math.round(anchor * (textPages - 1))
         await this.#scrollToPage(newPage + 1, reason)
+    }
+    #anchorRect(anchor) {
+        const rects = uncollapse(anchor)?.getClientRects?.()
+        // A range at a column break can have a zero-width rect in the preceding column.
+        return rects && (Array.from(rects).find(r => r.width > 0 && r.height > 0) || rects[0])
     }
     #getVisibleRange() {
         if (this.scrolled) return getVisibleRange(this.#view.document,

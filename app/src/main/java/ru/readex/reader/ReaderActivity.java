@@ -10,6 +10,7 @@ import android.graphics.pdf.PdfRenderer;
 import android.net.Uri;
 import android.os.*;
 import android.view.ActionMode;
+import android.view.KeyEvent;
 import android.view.Menu;
 import android.view.MenuItem;
 import android.view.View;
@@ -45,7 +46,10 @@ public class ReaderActivity extends Surface {
     private static final int PANEL_COLOR=0xff20272e;
     private static final int BOOKMARK_SELECTION_ACTION=0x52444558;
     private int pageTone=PAPER,coverColor=PANEL_COLOR,statusInset;
-    private boolean menuExpanded,readerLaunched,leaving;
+    private boolean menuExpanded,readerLaunched,readerReady,leaving;
+    private String volumeKeyMode="system";
+    private final Set<Integer> handledVolumeKeys=new HashSet<>();
+    private ActionMode readingSelection;
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
         Intent intent=getIntent();
@@ -75,6 +79,7 @@ public class ReaderActivity extends Surface {
             @Override public boolean shouldOverrideUrlLoading(WebView w,WebResourceRequest r) {
                 Uri uri=r.getUrl();
                 if(r.isForMainFrame() && "https".equals(uri.getScheme()) && HOST.equals(uri.getHost())){
+                    if("/reader-ready".equals(uri.getPath()))readerReady=true;
                     if("/back".equals(uri.getPath()))exitToLibrary();
                     if("/reader-read".equals(uri.getPath())&&r.hasGesture()){
                         dialogOpen=false;
@@ -99,6 +104,7 @@ public class ReaderActivity extends Surface {
                         dialogOpen=false;
                         openReadingSettings();
                     }
+                    if("/reader-share".equals(uri.getPath())&&r.hasGesture())BookShare.openChooser(ReaderActivity.this,book);
                     if("/reader-orientation".equals(uri.getPath())&&r.hasGesture())chooseOrientation(uri.getQueryParameter("mode"));
                     if("/reader-turn".equals(uri.getPath()))beginPageTurn(uri);
                     if("/reader-turn-ready".equals(uri.getPath()))finishPageTurn(uri);
@@ -141,6 +147,7 @@ public class ReaderActivity extends Surface {
         return new ActionMode.Callback2(){
             @Override public boolean onCreateActionMode(ActionMode mode,Menu menu){
                 if(!original.onCreateActionMode(mode,menu))return false;
+                readingSelection=mode;
                 addBookmarkItem(menu);
                 return true;
             }
@@ -158,7 +165,10 @@ public class ReaderActivity extends Surface {
                 });
                 return true;
             }
-            @Override public void onDestroyActionMode(ActionMode mode){original.onDestroyActionMode(mode);}
+            @Override public void onDestroyActionMode(ActionMode mode){
+                if(readingSelection==mode)readingSelection=null;
+                original.onDestroyActionMode(mode);
+            }
             @Override public void onGetContentRect(ActionMode mode,View view,Rect outRect){
                 if(original instanceof ActionMode.Callback2)
                     ((ActionMode.Callback2)original).onGetContentRect(mode,view,outRect);
@@ -235,7 +245,11 @@ public class ReaderActivity extends Surface {
     private void saveReadingOptions(){
         web.evaluateJavascript("globalThis.readingOptions?.().options",result->{
             if(result==null)return;
-            try{ReadingSettingsActivity.storeOptions(this,new JSONObject(result));}
+            try{
+                JSONObject options=new JSONObject(result);
+                ReadingSettingsActivity.storeOptions(this,options);
+                applyDeviceOptions(options);
+            }
             catch(org.json.JSONException ignored){}
         });
     }
@@ -257,8 +271,31 @@ public class ReaderActivity extends Surface {
     }
     private void syncReadingOptions(){
         String options=ReadingSettingsActivity.savedOptions(this);
+        try{applyDeviceOptions(new JSONObject(options.isEmpty()?"{}":options));}
+        catch(org.json.JSONException ignored){applyDeviceOptions(new JSONObject());}
         if(!options.isEmpty())web.evaluateJavascript(
             "globalThis.applyReadingOptions?.(JSON.parse("+JSONObject.quote(options)+"))",null);
+    }
+    private void applyDeviceOptions(JSONObject options){
+        volumeKeyMode=options.optString("volumeKeys","system");
+        web.setKeepScreenOn(options.optBoolean("keepScreenOn"));
+    }
+    @Override public boolean dispatchKeyEvent(KeyEvent event){
+        int code=event.getKeyCode(),action=event.getAction();
+        if(code==KeyEvent.KEYCODE_VOLUME_UP||code==KeyEvent.KEYCODE_VOLUME_DOWN){
+            if(action==KeyEvent.ACTION_UP&&handledVolumeKeys.remove(code))return true;
+            if(action==KeyEvent.ACTION_DOWN){
+                if(handledVolumeKeys.contains(code))return true;
+                if(readerReady&&!leaving&&!dialogOpen&&readingSelection==null&&event.getRepeatCount()==0
+                        &&("up-next".equals(volumeKeyMode)||"down-next".equals(volumeKeyMode))){
+                    handledVolumeKeys.add(code);
+                    boolean forward=(code==KeyEvent.KEYCODE_VOLUME_UP)=="up-next".equals(volumeKeyMode);
+                    web.evaluateJavascript("globalThis.turnWithVolumeKey?.("+(forward?1:-1)+")",null);
+                    return true;
+                }
+            }
+        }
+        return super.dispatchKeyEvent(event);
     }
     private void beginPageTurn(Uri uri){
         try{
@@ -435,6 +472,7 @@ public class ReaderActivity extends Surface {
     }
     private WebResourceResponse fail(int code){return new WebResourceResponse("text/plain","utf-8",code,"Unavailable",Collections.emptyMap(),new ByteArrayInputStream(new byte[0]));}
     @Override protected void onPause(){
+        handledVolumeKeys.clear();
         if(!leaving)captureProgress(true,null);
         super.onPause();
     }

@@ -422,6 +422,20 @@ public class LibraryActivity extends Surface {
     private void chooseReadingStatus(){
         chooseReadingStatus(new LinkedHashSet<>(selection),true);
     }
+    private void showBookActions(View anchor,Book book){
+        PopupMenu menu=new PopupMenu(this,anchor);
+        menu.getMenu().add("Статус чтения").setOnMenuItemClickListener(item->{
+            Set<String> files=new LinkedHashSet<>();
+            for(Book copy:rowFiles.getOrDefault(book.identity,Collections.singletonList(book)))files.add(copy.identity);
+            chooseReadingStatus(files,false);
+            return true;
+        });
+        menu.getMenu().add("Поделиться файлом").setOnMenuItemClickListener(item->{
+            BookShare.openChooser(this,sourceBooks.getOrDefault(book.identity,book));
+            return true;
+        });
+        menu.show();
+    }
     private void chooseReadingStatus(Set<String> books,boolean fromSelection){
         if(books.isEmpty())return;
         new AlertDialog.Builder(this).setTitle("Статус чтения")
@@ -1109,7 +1123,7 @@ public class LibraryActivity extends Surface {
             bookActions=button("⋮",false,null);
             bookActions.setFocusable(false);
             bookActions.setTextSize(22);bookActions.setMinWidth(0);bookActions.setPadding(0,0,0,0);
-            bookActions.setTooltipText("Статус чтения");
+            bookActions.setTooltipText("Действия с книгой");
             bookActions.setBackground(buttonBackground(Color.TRANSPARENT,0xffe0f0fb,12));
             addView(bookActions,new LayoutParams(dp(44),dp(48)));
             chevron=label("›",29,GREEN);chevron.setGravity(Gravity.CENTER);
@@ -1141,12 +1155,8 @@ public class LibraryActivity extends Surface {
             int count=rowFiles.get(book.identity).size();
             bindProgress(rowFiles.get(book.identity));
             if(showActions){
-                bookActions.setContentDescription("Статус чтения: "+book.displayTitle());
-                bookActions.setOnClickListener(v->{
-                    Set<String> files=new LinkedHashSet<>();
-                    for(Book item:rowFiles.get(book.identity))files.add(item.identity);
-                    chooseReadingStatus(files,false);
-                });
+                bookActions.setContentDescription("Действия с книгой: "+book.displayTitle());
+                bookActions.setOnClickListener(v->showBookActions(v,book));
             }
             copies.setVisibility(count>1?View.VISIBLE:View.GONE);
             copies.setEnabled(selection.isEmpty()&&!deleting);

@@ -7,6 +7,8 @@ import {ReadingPace,readingTimeLabel} from './reading-pace.js'
 import {scrollGuard} from './scroll-guard.js'
 import {defaults,appearanceCatalog,normalizeOptions,layoutSettings,readerCss,backgroundStyle,darkTheme} from './reader-appearance.js'
 import {searchBook} from './reader-search.js'
+import {tapPageDirection,fastScrollReturn,collectChapterTargets,chapterMarkRatios} from './reader-navigation.js'
+import {paintQuoteHighlights} from './reader-highlights.js'
 
 const $=id=>document.getElementById(id)
 const [encodedName,id,encodedTitle,encodedAuthor,resuming,encodedOptions,initialOrientation,initialInset,metadataEdited,nextVolumeName,wasRead]=location.hash.slice(1).split('&')
@@ -33,6 +35,42 @@ let stageSize='', resizeTimer
 let pace,paceLayout,lastInput=-Infinity,foreground=true
 let overlayOpen=false, screenOrientation=initialOrientation||'system', activeSearch
 let activePanel
+let chapterTargetsPromise,chapterPages=new Map(),chapterMarkSignature,chapterMarkTotal
+let navigationId=0
+
+const returnKey=()=>'return:'+key
+const readingLocation=()=>located?{position:{...position},local:located.local+located.fraction}:null
+function rememberReturn(place){
+    save(returnKey(),place.position)
+    $('return-to-reading').hidden=false
+}
+async function jumpWithReturn(jump){
+    if(!controller)return
+    const active=controller,from=readingLocation(),request=++navigationId
+    active.resetScrollTracking?.()
+    resetReadingInterval()
+    try{await jump(active)}catch(error){console.warn(error);return}
+    const to=readingLocation()
+    if(request===navigationId&&active===controller&&from&&to&&
+            (from.position.index!==to.position.index||Math.abs(from.local-to.local)>=.1))rememberReturn(from)
+}
+async function returnToReading(){
+    const target=stored(returnKey(),null)
+    if(!controller||!target)return
+    const request=++navigationId
+    controller.resetScrollTracking?.()
+    setControlsVisible(false)
+    try{await controller.goToPosition(target)}catch(error){console.warn(error);return}
+    if(request===navigationId){
+        localStorage.removeItem(returnKey())
+        $('return-to-reading').hidden=true
+    }
+}
+function trackFastScroll(surface){
+    const tracker=fastScrollReturn(surface,readingLocation,rememberReturn)
+    const connect=scrollGuard(surface,()=>settings.guard,()=>{noteReadingInput();tracker.input()})
+    return {connect,move:tracker.move,reset:tracker.reset}
+}
 
 function report(next,local=0,count){
     position=next
@@ -89,6 +127,7 @@ function paintPages(){
         $('page-slider').value=page||1
         paintTrack(page||1)
     }
+    if(total!==chapterMarkTotal)paintChapterMarks()
     trackReading()
     paintReadingTime()
 }
@@ -96,6 +135,17 @@ function paintTrack(page){
     const total=numbers?.total||1
     const completion=100*(page-1)/Math.max(1,total-1)
     $('page-slider').style.setProperty('--completion',completion+'%')
+}
+function paintChapterMarks(){
+    chapterMarkTotal=numbers?.total
+    const marks=chapterMarkRatios(numbers,chapterPages),signature=marks.join(',')
+    if(signature===chapterMarkSignature)return
+    chapterMarkSignature=signature
+    $('chapter-marks').replaceChildren(...marks.map(ratio=>{
+        const tick=document.createElement('span')
+        tick.style.left=(100*ratio)+'%'
+        return tick
+    }))
 }
 function syncDialogState(){
     resetReadingInterval()
@@ -164,6 +214,9 @@ function showBookmarks(){
     showDialog($('bookmarks'))
 }
 const bookmarkKey=()=>'bookmarks:'+key
+function paintStoredQuotes(doc,index,nav){
+    paintQuoteHighlights(doc,index,stored(bookmarkKey(),[]),cfi=>nav.resolveCFI(cfi))
+}
 function paintBookmarks(){
     const bookmarks=stored(bookmarkKey(),[])
     $('bookmarks-empty').hidden=bookmarks.length>0
@@ -183,13 +236,14 @@ function paintBookmarks(){
         jump.onclick=()=>{
             $('bookmarks').close()
             setControlsVisible(false)
-            void controller?.goToPosition(bookmark.position)
+            void jumpWithReturn(reader=>reader.goToPosition(bookmark.position))
         }
         remove.textContent='×';remove.ariaLabel='Удалить закладку: '+description
         remove.onclick=()=>{
             bookmarks.splice(i,1)
             save(bookmarkKey(),bookmarks)
             paintBookmarks()
+            controller?.refreshHighlights?.()
         }
         row.append(jump,remove);entries.append(row)
     })
@@ -211,26 +265,27 @@ function selectedExcerpt(doc){
     if(!selection?.rangeCount||selection.isCollapsed)return
     const text=selection.toString().trim().replace(/\s+/g,' ')
     if(!text)return
-    const anchor=selection.getRangeAt(0).cloneRange()
+    const range=selection.getRangeAt(0).cloneRange(),anchor=range.cloneRange()
     anchor.collapse(true)
-    return {anchor,quote:text.length>200?text.slice(0,200)+'…':text}
+    return {range,anchor,quote:text.length>200?text.slice(0,200)+'…':text}
 }
 function excerptBookmark(nav,index,excerpt,offset,local){
-    let cfi
+    let cfi,highlightCfi
     try{cfi=nav.getCFI(index,excerpt.anchor)}catch{}
-    return {position:{index,offset,cfi},page:local==null?null:numbers?.number(index,local),quote:excerpt.quote}
+    try{highlightCfi=nav.getCFI(index,excerpt.range)}catch{}
+    return {position:{index,offset,cfi},page:local==null?null:numbers?.number(index,local),quote:excerpt.quote,highlightCfi}
 }
 globalThis.bookmarkSelectedText=()=>{
     const bookmark=controller?.selectedBookmark?.()
     if(!bookmark)return false
     storeBookmark(bookmark)
+    controller.refreshHighlights?.()
     return true
 }
 function jumpToPage(page){
     const target=numbers?.locate(Number(page))
     if(!target||!controller)return false
-    resetReadingInterval()
-    controller.goToPage(target)
+    void jumpWithReturn(reader=>reader.goToPage(target))
     return true
 }
 function openJump(){
@@ -290,8 +345,9 @@ function setControlsVisible(visible){
     paintReadingTime()
 }
 function requestTurn(direction){
-    if(!controller)return
+    if(!controller||document.querySelector('dialog[open]'))return
     if(direction>0&&atEnd()&&(nextVolume||!readMarked)){openSeriesEnd();return}
+    controller.resetScrollTracking?.()
     noteReadingInput()
     if(settings.flow==='scroll'&&!bookFixed){controller.step(direction);return}
     const stage=$('stage').getBoundingClientRect(), footer=document.querySelector('footer').getBoundingClientRect()
@@ -299,6 +355,7 @@ function requestTurn(direction){
     const edge=book?.dir==='rtl'?-direction:direction
     location.href='/reader-turn?step='+direction+'&edge='+edge+'&height='+portion.toFixed(4)
 }
+globalThis.turnWithVolumeKey=requestTurn
 globalThis.completePageTurn=async(direction,token)=>{
     const before=position.index+':'+located?.local
     try{await controller?.step(direction)}
@@ -370,7 +427,12 @@ function addSwipes(target,turn){
     },{passive:false})
     return ()=>Date.now()-last<350
 }
-function frameActions(doc,click,swiped){
+function tapPageAt(x){
+    const direction=tapPageDirection(x,settings.tapZones,book?.dir==='rtl')
+    if(direction)requestTurn(direction)
+    else toggleControls()
+}
+function frameActions(doc,pages=false,swiped){
     doc.addEventListener('click',e=>{
         if(swiped?.())return
         if(dismissPanel()){
@@ -383,9 +445,8 @@ function frameActions(doc,click,swiped){
         const frame=doc.defaultView?.frameElement
         const viewport=$('stage').getBoundingClientRect()
         const x=(e.clientX+(frame?.getBoundingClientRect().left??viewport.left)-viewport.left)/viewport.width
-        const edge=click ? .32 : .22
-        if(x<edge||x>1-edge)click?.(x<edge?-1:1)
-        else toggleControls()
+        if(pages)tapPageAt(x)
+        else if(x>=.22&&x<=.78)toggleControls()
     })
 }
 function emptyStage(){ $('stage').replaceChildren() }
@@ -398,10 +459,11 @@ async function paginated(at){
     await view.open(book)
     view.addEventListener('link',e=>{e.preventDefault();openPreview(e.detail.href,e.detail.a.textContent)})
     view.addEventListener('external-link',e=>{e.preventDefault();openPreview(e.detail.href_,e.detail.a.textContent)})
-    view.addEventListener('load',({detail:{doc}})=>{
+    view.addEventListener('load',({detail:{doc,index}})=>{
         if(!bookFixed)setTextLanguage(doc)
+        paintStoredQuotes(doc,index,view)
         const turn=d=>requestTurn(book.dir==='rtl'?-d:d)
-        frameActions(doc,turn,bookFixed?addSwipes(doc,turn):null)
+        frameActions(doc,true,bookFixed?addSwipes(doc,turn):null)
     })
     view.renderer.addEventListener('turn-request',e=>{e.preventDefault();requestTurn(e.detail.direction)})
     view.addEventListener('relocate',({detail})=>{
@@ -430,6 +492,9 @@ async function paginated(at){
                 if(excerpt&&index!=null)return excerptBookmark(view,index,excerpt,position.offset,located?.local)
             }
         },
+        refreshHighlights:()=>{
+            for(const {index=located?.index,doc} of view.renderer.getContents())paintStoredQuotes(doc,index,view)
+        },
         style:()=>view.renderer.setStyles?.(css(false)),
         close:()=>view.close(),
     }
@@ -442,7 +507,7 @@ function positionTarget(at){
 
 async function continuous(at){
     const canvas=document.createElement('div');canvas.className='scroll';$('stage').append(canvas)
-    const connectGuard=scrollGuard(canvas,()=>settings.guard,noteReadingInput)
+    const tracking=trackFastScroll(canvas)
     const nav=document.createElement('foliate-view');nav.book=book
     const chapters=[], active=new Map(), readingOrder=[]
     let closed=false,anchoring=true,captureQueued=false,jumpId=0
@@ -490,7 +555,8 @@ async function continuous(at){
                     if(!doc?.body){resolve();return}
                     setTextLanguage(doc)
                     const style=doc.createElement('style');style.textContent=css(true);doc.head?.append(style);entry.style=style
-                    connectGuard(doc)
+                    paintStoredQuotes(doc,index,nav)
+                    tracking.connect(doc)
                     frameActions(doc)
                     for(const tag of doc.querySelectorAll('meta[http-equiv]'))if(tag.httpEquiv.toLowerCase()==='refresh')tag.remove()
                     doc.addEventListener('click',e=>{
@@ -567,6 +633,7 @@ async function continuous(at){
         return resolved&&Number.isInteger(resolved.index)&&resolved.index>=0?jump(resolved):Promise.resolve()
     }
     canvas.addEventListener('scroll',()=>{
+        tracking.move()
         if(!captureQueued){captureQueued=true;requestAnimationFrame(()=>{captureQueued=false;capture()})}
     },{passive:true})
     function goToPosition(target){
@@ -585,6 +652,7 @@ async function continuous(at){
         goto,
         goToPosition,
         goToPage:jump,
+        resetScrollTracking:tracking.reset,
         selectedBookmark:()=>{
             for(const [index,entry] of active){
                 const excerpt=selectedExcerpt(entry.frame?.contentDocument)
@@ -593,6 +661,9 @@ async function continuous(at){
                 const offset=Math.min(1,top/Math.max(1,chapters[index].offsetHeight))
                 return excerptBookmark(nav,index,excerpt,offset,Math.floor(top/Math.max(1,canvas.clientHeight)))
             }
+        },
+        refreshHighlights:()=>{
+            for(const [index,item] of active)paintStoredQuotes(item.frame?.contentDocument,index,nav)
         },
         applyHeight,
         style:()=>{for(const item of active.values())if(item.style)item.style.textContent=css(true)},
@@ -604,6 +675,7 @@ function images(at,flow){
     const continuous=flow==='scroll', surface=document.createElement('div')
     surface.className='image-reader '+(continuous?'':'pages');$('stage').append(surface)
     let index=Math.max(0,Math.min(fixed.count-1,at.index??0)), current, closed=false
+    const tracking=continuous?trackFastScroll(surface):null
     const active=new Map(), slots=[]
     function remove(slot){
         const img=active.get(slot);if(!img)return
@@ -632,27 +704,27 @@ function images(at,flow){
         if(continuous)el.style.minHeight=Math.max(100,surface.clientWidth*fixed.ratio)+'px'
         surface.append(el);return el
     }
-    function show(page){
+    function show(page,offset=0){
         index=Math.max(0,Math.min(fixed.count-1,page))
         let loading
-        if(continuous)surface.scrollTop=slots[index].offsetTop
+        if(continuous)surface.scrollTop=slots[index].offsetTop+offset*slots[index].offsetHeight
         else {
             if(current){remove(current);current.remove()}
             current=makeSlot(index);loading=load(current)
         }
-        report({index})
+        report({index,offset},offset)
         return loading
     }
     if(continuous){
-        scrollGuard(surface,()=>settings.guard,noteReadingInput)
         for(let i=0;i<fixed.count;i++){const slot=makeSlot(i);slots.push(slot);observer.observe(slot)}
         surface.addEventListener('scroll',()=>{
+            tracking.move()
             const position=surface.scrollTop+surface.clientHeight*.2
             let lo=0,hi=slots.length-1
             while(lo<hi){const mid=Math.ceil((lo+hi)/2);if(slots[mid].offsetTop<=position)lo=mid;else hi=mid-1}
             index=lo
             const fraction=Math.max(0,Math.min(.99,(surface.scrollTop-slots[index].offsetTop)/Math.max(1,slots[index].offsetHeight)))
-            report({index},fraction)
+            report({index,offset:fraction},fraction)
         },{passive:true})
         surface.addEventListener('click',e=>{
             const x=e.clientX/surface.clientWidth
@@ -663,20 +735,19 @@ function images(at,flow){
         surface.addEventListener('click',e=>{
             if(swiped())return
             const x=e.clientX/surface.clientWidth
-            if(x<.32||x>.68)requestTurn(x<.32?-1:1)
-            else toggleControls()
+            tapPageAt(x)
         })
     }
-    show(index)
-    const goToPosition=({index})=>show(index)
-    return {step:d=>show(index+d),goToPage:goToPosition,goToPosition,close:()=>{closed=true;observer.disconnect();for(const slot of active.keys())remove(slot)}}
+    show(index,continuous?(at.offset??0):0)
+    return {step:d=>show(index+d),goToPage:({index})=>show(index),goToPosition:({index,offset})=>show(index,continuous?offset:0),
+        resetScrollTracking:tracking?.reset,close:()=>{closed=true;observer.disconnect();for(const slot of active.keys())remove(slot)}}
 }
 
 function showToc(items,depth=0){
     for(const item of items){
         const button=document.createElement('button');button.type='button';button.textContent=item.label||'Раздел'
         button.style.paddingInlineStart=10+depth*12+'px'
-        button.onclick=()=>{resetReadingInterval();controller?.goto(item.href);$('toc').close()}
+        button.onclick=()=>{void jumpWithReturn(reader=>reader.goto(item.href));$('toc').close()}
         $('entries').append(button)
         if(item.subitems)showToc(item.subitems,depth+1)
     }
@@ -697,7 +768,7 @@ async function runWordSearch(query){
             button.append(hit.before,mark,hit.after)
             button.onclick=()=>{
                 setControlsVisible(false)
-                void controller?.goto(hit.cfi)
+                void jumpWithReturn(reader=>reader.goto(hit.cfi))
             }
             results.append(button)
             if(++count===100)break
@@ -793,6 +864,30 @@ function errorMessage(error){
     p.textContent='Не удалось открыть книгу. '+(error.message||'Файл повреждён или формат не поддерживается.')
     $('stage').append(p);$('position').textContent=''
 }
+async function measureLayout(flow,width,height,signal){
+    try{
+        const chapterTargets=(await chapterTargetsPromise)??new Map()
+        if(signal.aborted)return
+        let measureAnchors=false
+        for(const [index,anchors] of chapterTargets){
+            if(bookFixed||anchors.some(anchor=>typeof anchor!=='function'))chapterPages.set(index,[0])
+            if(!bookFixed&&anchors.some(anchor=>typeof anchor==='function'))measureAnchors=true
+        }
+        paintChapterMarks()
+        if((numbers.total!=null&&!measureAnchors)||width<=0||height<=0)return
+        const changed=(index,height,localPages)=>{
+            controller?.applyHeight?.(index,height)
+            if(localPages.length)chapterPages.set(index,localPages)
+            paintPages()
+            paintChapterMarks()
+        }
+        await measurePages({numbers,mode:flow,createBook,style:css(flow==='scroll'),width,height,insets:pageInsets(),prepare:setTextLanguage,chapterTargets,changed,signal})
+    }catch(error){
+        if(signal.aborted)return
+        console.warn(error)
+        measuringFailed=true;paintPages()
+    }
+}
 async function render(flow){
     if(requestedFlow){queuedFlow=flow;return}
     requestedFlow=flow
@@ -801,6 +896,8 @@ async function render(flow){
         controller?.close();controller=null;emptyStage()
         measuringFailed=false
         located=null
+        chapterPages.clear()
+        $('return-to-reading').hidden=!stored(returnKey(),null)
         const stage=$('stage')
         const width=stage.clientWidth,height=stage.clientHeight
         stageSize=width+'x'+height
@@ -809,21 +906,11 @@ async function render(flow){
         pace=new ReadingPace(previous.layout===paceLayout?previous.samples:[])
         lastInput=-Infinity
         numbers=new PageNumbers(fixed?Array.from({length:fixed.count},()=>({})):book.sections,!!fixed||bookFixed)
+        paintChapterMarks()
         paintPages()
         controller=fixed?images(position,flow):flow==='scroll'&&!bookFixed?await continuous(position):await paginated(position)
-        if(numbers.total==null&&width>0&&height>0){
-            const signal=(measurement=new AbortController()).signal
-            const changed=(index,height)=>{
-                controller?.applyHeight?.(index,height)
-                paintPages()
-            }
-            measurePages({numbers,mode:flow,createBook,style:css(flow==='scroll'),width,height,insets:pageInsets(),prepare:setTextLanguage,changed,signal})
-                .catch(error=>{
-                    if(signal.aborted)return
-                    console.warn(error)
-                    measuringFailed=true;paintPages()
-                })
-        }
+        const signal=(measurement=new AbortController()).signal
+        void measureLayout(flow,width,height,signal)
     }catch(e){errorMessage(e)}
     finally{
         requestedFlow=null
@@ -872,6 +959,7 @@ async function start(){
     $('next-volume').onclick=openSeriesEnd
     $('last-page-next').onclick=openSeriesEnd
     $('settings').onclick=()=>nativeMenuAction('/reader-settings')
+    $('share-book').onclick=()=>nativeMenuAction('/reader-share')
     $('help-menu').onclick=()=>showDialog($('help'))
     const orientationChoices=document.querySelectorAll('[data-orientation]')
     $('orientation-menu').onclick=()=>{
@@ -884,6 +972,7 @@ async function start(){
         nativeMenuAction('/reader-orientation?mode='+screenOrientation)
     }
     $('chapters').onclick=()=>showDialog($('toc'))
+    $('return-to-reading').onclick=()=>void returnToReading()
     $('jump-menu').onclick=openJump
     $('word-form').onsubmit=e=>{
         e.preventDefault()
@@ -940,12 +1029,17 @@ async function start(){
             heading(parsedTitle,metadataText(book.metadata?.author)||(entry?'':authorFromLibrary))
         }
         bookFixed=book.rendition?.layout==='pre-paginated'
-        if(book.toc?.length){showToc(book.toc);$('chapters').disabled=false}
+        if(book.toc?.length){
+            showToc(book.toc)
+            $('chapters').disabled=false
+            chapterTargetsPromise=collectChapterTargets(book)
+        }
     }
     await render(settings.flow)
     $('settings').disabled=false
     $('bookmarks-menu').disabled=$('read-mark').disabled=!controller
     $('next-volume').hidden=!controller||!nextVolume
+    if(controller)location.href='/reader-ready'
     new ResizeObserver(()=>{
         const stage=$('stage'), size=stage.clientWidth+'x'+stage.clientHeight
         if(size===stageSize||!stage.clientHeight)return

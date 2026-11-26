@@ -20,16 +20,16 @@
 <footer class="reader-panel">
 <div class="compact-progress"><progress id="compact-track" max="1" value="0" aria-label="Прогресс чтения"></progress><button id="last-page-next" hidden>Следующий том <span aria-hidden="true">→</span></button><span id="compact-page"></span></div>
 <div id="reading-time" hidden></div>
-<div class="page-line"><button id="previous" aria-label="Предыдущая страница">‹</button><input type="range" id="page-slider" min="1" max="1" value="1" aria-label="Номер страницы" disabled><button id="position" aria-label="Перейти к странице" disabled>…</button><button id="next" aria-label="Следующая страница">›</button></div>
+<div class="page-line"><button id="previous" aria-label="Предыдущая страница">‹</button><div class="page-slider-wrap"><div id="chapter-marks" aria-hidden="true"></div><input type="range" id="page-slider" min="1" max="1" value="1" aria-label="Номер страницы" disabled></div><button id="position" aria-label="Перейти к странице" disabled>…</button><button id="next" aria-label="Следующая страница">›</button></div>
 </footer>
 <section id="navigation" class="reader-dropdown" aria-label="Поиск и навигация" hidden>
-<div class="menu-items"><button id="chapters">Оглавление</button><button id="jump-menu">Перейти к странице</button></div>
+<div class="menu-items"><button id="return-to-reading" hidden>Вернуться к месту чтения</button><button id="chapters">Оглавление</button><button id="jump-menu">Перейти к странице</button></div>
 <form id="word-form"><input id="word-query" type="search" enterkeyhint="search" maxlength="128" required aria-label="Слово или фраза" placeholder="Слово или фраза"><button type="submit">Найти</button></form>
 <p id="word-status" role="status"></p>
 <div id="word-results" class="menu-items"></div>
 </section>
 <section id="options-menu" class="reader-dropdown" aria-label="Действия" hidden>
-<div class="menu-items"><button id="bookmarks-menu" disabled>Закладки</button><button id="read-mark" disabled>Отметить прочитанной</button><button id="next-volume" hidden>Следующий том</button><button id="settings">Настройки чтения</button><button id="help-menu">Справка</button><button id="orientation-menu">Ориентация экрана</button></div>
+<div class="menu-items"><button id="bookmarks-menu" disabled>Закладки</button><button id="read-mark" disabled>Отметить прочитанной</button><button id="next-volume" hidden>Следующий том</button><button id="share-book">Поделиться файлом</button><button id="settings">Настройки чтения</button><button id="help-menu">Справка</button><button id="orientation-menu">Ориентация экрана</button></div>
 </section>
 <dialog id="bookmarks"><div class="dialog-title"><strong>Закладки</strong><button type="button" data-close aria-label="Закрыть закладки">×</button></div>
 <form id="bookmark-form"><input id="bookmark-note" maxlength="160" placeholder="Заметка (необязательно)" aria-label="Заметка к закладке"><button type="submit">Добавить</button></form>
@@ -42,8 +42,10 @@
 <dialog id="help"><div class="dialog-title"><strong>Справка</strong><button type="button" data-close aria-label="Закрыть">×</button></div>
 <p>Касание центра открывает и закрывает меню чтения.</p>
 <p>В режиме страниц касания слева и справа листают книгу. Вертикальный свайп у левого края меняет яркость.</p>
+<p>В схеме для одной руки касание у выбранного края листает вперёд, а чуть ближе к центру — назад.</p>
 <p>Через лупу можно открыть оглавление, перейти к странице или найти слово в тексте.</p>
 <p>Чтобы сохранить цитату, выделите текст и выберите «В закладки».</p>
+<p>После перехода или быстрого пролистывания лупа открывает действие «Вернуться к месту чтения».</p>
 </dialog>
 <dialog id="toc"><div class="dialog-title"><strong>Оглавление</strong><button type="button" data-close aria-label="Закрыть оглавление">×</button></div><div id="entries"></div></dialog>
 <dialog id="jump"><div class="dialog-title"><strong>Перейти к странице</strong><button type="button" data-close aria-label="Закрыть">×</button></div>

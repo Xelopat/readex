@@ -151,7 +151,8 @@ public class ReaderActivity extends Surface {
             Uri.encode(getIntent().getStringExtra("title")==null?book.name:getIntent().getStringExtra("title"))+"&"+
             Uri.encode(getIntent().getStringExtra("author")==null?"":getIntent().getStringExtra("author"))+"&"+
             (recreated||getIntent().getBooleanExtra("resume",false)?"1":"0")+"&"+
-            Uri.encode(ReadingSettingsActivity.savedOptions(this))+"&"+Uri.encode(orientation)+"&"+statusInset);
+            Uri.encode(ReadingSettingsActivity.savedOptions(this))+"&"+Uri.encode(orientation)+"&"+statusInset+"&"+
+            (getIntent().getBooleanExtra("metadataEdited",false)?"1":"0"));
     }
     private void chooseOrientation(String mode){
         dialogOpen=false;

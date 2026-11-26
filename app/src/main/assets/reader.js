@@ -9,7 +9,7 @@ import {defaults,appearanceCatalog,normalizeOptions,layoutSettings,readerCss,bac
 import {searchBook} from './reader-search.js'
 
 const $=id=>document.getElementById(id)
-const [encodedName,id,encodedTitle,encodedAuthor,resuming,encodedOptions,initialOrientation,initialInset]=location.hash.slice(1).split('&')
+const [encodedName,id,encodedTitle,encodedAuthor,resuming,encodedOptions,initialOrientation,initialInset,metadataEdited]=location.hash.slice(1).split('&')
 const filename=decodeURIComponent(encodedName||'')
 const titleFromLibrary=decodeURIComponent(encodedTitle||'')
 const authorFromLibrary=decodeURIComponent(encodedAuthor||'')
@@ -791,7 +791,7 @@ async function start(){
         const selected=await selectEntry(file)
         entry=selected.name;openingType=fileType(entry)
         save('archive-entry:'+id,entry)
-        heading(entry.split('/').pop(),'')
+        if(metadataEdited!=='1')heading(entry.split('/').pop(),'')
         key+=':'+entry;position=stored(key,{index:0,offset:0})
         if(openingType!=='pdf'){
             const extracted=await selected.load()
@@ -807,7 +807,7 @@ async function start(){
         book=await createBook()
         if(!book.sections?.length)throw Error('В файле нет разделов.')
         const parsedTitle=metadataText(book.metadata?.title)
-        if(electronicTypes.has(openingType)&&parsedTitle&&parsedTitle!==file?.name){
+        if(metadataEdited!=='1'&&electronicTypes.has(openingType)&&parsedTitle&&parsedTitle!==file?.name){
             heading(parsedTitle,metadataText(book.metadata?.author)||(entry?'':authorFromLibrary))
         }
         bookFixed=book.rendition?.layout==='pre-paginated'

@@ -10,9 +10,9 @@ import android.graphics.drawable.GradientDrawable;
 import android.graphics.Typeface;
 import android.net.Uri;
 import android.os.Bundle;
-import android.text.TextUtils;
 import android.view.Gravity;
 import android.view.View;
+import android.view.ViewGroup;
 import android.widget.*;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
@@ -36,8 +36,8 @@ public final class ReadingSettingsActivity extends Surface {
     private static final String OPTIONS="options";
     private static final int PICK_FONT=1,PICK_BACKGROUND=2;
     private JSONObject settings,defaults,catalog;
-    private LinearLayout list,backgrounds;
-    private TextView fontName;
+    private LinearLayout list;
+    private TextView fontName,dayBackground,nightBackground;
     private final Map<String,Typeface> fontFaces=new HashMap<>();
     private boolean importing;
     private Switch guard;
@@ -88,13 +88,17 @@ public final class ReadingSettingsActivity extends Surface {
         section("Страница");
         if(getIntent().getBooleanExtra("flow",false))
             choice("Режим","flow",new String[]{"Страницы","Прокрутка"},new String[]{"pages","scroll"});
-        TextView backgroundTitle=text("Фон страницы",16,INK);
-        backgroundTitle.setPadding(0,dp(10),0,dp(4));
-        list.addView(backgroundTitle);
-        backgrounds=new LinearLayout(this);
-        backgrounds.setOrientation(LinearLayout.VERTICAL);
-        list.addView(backgrounds,new LinearLayout.LayoutParams(-1,-2));
-        renderBackgrounds();
+        dayBackground=backgroundRow(false);
+        nightBackground=backgroundRow(true);
+        TextView nightHint=text("Тёмный фон применяется в ночном режиме. Переключатель есть здесь и в меню книги.",12,MUTED);
+        list.addView(nightHint);
+        Switch night=new Switch(this);
+        night.setText("Ночной режим");
+        night.setTextColor(INK);
+        night.setMinHeight(dp(48));
+        night.setChecked(darkTheme(settings.optString("theme")));
+        night.setOnCheckedChangeListener((v,checked)->update("theme",settings.optString(themeKey(checked))));
+        list.addView(night,new LinearLayout.LayoutParams(-1,-2));
         action("Загрузить фон…",()->pick(PICK_BACKGROUND));
         if(getIntent().getBooleanExtra("typography",false)){
             section("Текст");
@@ -215,59 +219,87 @@ public final class ReadingSettingsActivity extends Surface {
 
     private JSONArray entries(String key){return catalog.optJSONArray(key);}
 
-    private void renderBackgrounds(){
-        backgrounds.removeAllViews();
-        List<ReadingMedia.Entry> imported=ReadingMedia.entries(this,ReadingMedia.BACKGROUND);
-        JSONArray stock=entries("themes");
-        LinearLayout row=null;
-        for(int i=0;i<stock.length()+imported.size();i++){
-            if(i%4==0){
-                row=new LinearLayout(this);
-                backgrounds.addView(row,new LinearLayout.LayoutParams(-1,-2));
-            }
-            if(i<stock.length()){
-                JSONObject option=stock.optJSONObject(i);
-                addBackground(row,option.optString("id"),option.optString("name"),Color.parseColor(option.optString("color")),false);
-            }else{
-                ReadingMedia.Entry option=imported.get(i-stock.length());
-                addBackground(row,option.id,option.name,PAPER,true);
-            }
-        }
-        int remainder=(stock.length()+imported.size())%4;
-        if(row!=null&&remainder>0)
-            for(int i=remainder;i<4;i++)row.addView(new View(this),new LinearLayout.LayoutParams(0,1,1));
+    private static final class Background {
+        final String id,name;
+        final Integer color;
+        Background(String id,String name,Integer color){this.id=id;this.name=name;this.color=color;}
     }
-
-    private void addBackground(LinearLayout row,String id,String name,int color,boolean custom){
-        boolean selected=id.equals(settings.optString("theme"));
-        LinearLayout tile=new LinearLayout(this);
-        tile.setGravity(Gravity.CENTER_HORIZONTAL);
-        tile.setOrientation(LinearLayout.VERTICAL);
-        tile.setPadding(dp(3),dp(4),dp(3),dp(4));
-        ImageView swatch=new ImageView(this);
-        GradientDrawable border=new GradientDrawable();
-        border.setColor(color);
-        border.setCornerRadius(dp(7));
-        border.setStroke(dp(selected?3:1),selected?GREEN:0xffa9a194);
-        swatch.setBackground(border);
-        if(custom){
-            BitmapFactory.Options thumbnail=new BitmapFactory.Options();
-            thumbnail.inSampleSize=8;
-            swatch.setImageBitmap(BitmapFactory.decodeFile(ReadingMedia.file(this,ReadingMedia.BACKGROUND,id).getAbsolutePath(),thumbnail));
-            swatch.setScaleType(ImageView.ScaleType.CENTER_CROP);
-            swatch.setPadding(dp(3),dp(3),dp(3),dp(3));
-            swatch.setClipToOutline(true);
+    private static String themeKey(boolean dark){return dark?"nightTheme":"dayTheme";}
+    private boolean darkTheme(String id){
+        if(id.startsWith("custom-dark-"))return true;
+        JSONArray themes=entries("themes");
+        for(int i=0;i<themes.length();i++){
+            JSONObject theme=themes.optJSONObject(i);
+            if(id.equals(theme.optString("id")))return theme.optBoolean("dark");
         }
-        tile.addView(swatch,new LinearLayout.LayoutParams(-1,dp(33)));
-        TextView caption=text(name,11,selected?GREEN:INK);
-        caption.setGravity(Gravity.CENTER);
-        caption.setMaxLines(1);
-        caption.setEllipsize(TextUtils.TruncateAt.END);
-        tile.addView(caption,new LinearLayout.LayoutParams(-1,dp(20)));
-        tile.setContentDescription(name);
-        tile.setSelected(selected);
-        tile.setOnClickListener(v->{update("theme",id);renderBackgrounds();});
-        row.addView(tile,new LinearLayout.LayoutParams(0,-2,1));
+        return false;
+    }
+    private List<Background> backgrounds(boolean dark){
+        List<Background> result=new ArrayList<>();
+        JSONArray stock=entries("themes");
+        for(int i=0;i<stock.length();i++){
+            JSONObject option=stock.optJSONObject(i);
+            if(option.optBoolean("dark")==dark)result.add(new Background(option.optString("id"),option.optString("name"),
+                Color.parseColor(option.optString("color"))));
+        }
+        for(ReadingMedia.Entry custom:ReadingMedia.entries(this,ReadingMedia.BACKGROUND))
+            if(custom.id.startsWith("custom-dark-")==dark)result.add(new Background(custom.id,custom.name,null));
+        return result;
+    }
+    private TextView backgroundRow(boolean dark){
+        String title=dark?"Тёмный фон":"Светлый фон";
+        LinearLayout row=choiceRow(title);
+        TextView label=text("",13,MUTED);
+        List<Background> available=backgrounds(dark);
+        int index=backgroundIndex(available,dark);
+        label.setText(available.get(index).name);
+        row.addView(label);
+        row.setOnClickListener(v->showBackgrounds(title,dark));
+        return label;
+    }
+    private int backgroundIndex(List<Background> available,boolean dark){
+        String target=settings.optString(themeKey(dark),defaults.optString(themeKey(dark)));
+        for(int i=0;i<available.size();i++)if(available.get(i).id.equals(target))return i;
+        return 0;
+    }
+    private void showBackgrounds(String title,boolean dark){
+        List<Background> available=backgrounds(dark);
+        String[] names=available.stream().map(item->item.name).toArray(String[]::new);
+        ArrayAdapter<String> rows=new ArrayAdapter<String>(this,android.R.layout.select_dialog_singlechoice,names){
+            @Override public View getView(int position,View previous,ViewGroup parent){
+                TextView label=(TextView)super.getView(position,previous,parent);
+                Background option=available.get(position);
+                android.graphics.drawable.Drawable swatch;
+                if(option.color!=null){
+                    GradientDrawable color=new GradientDrawable();
+                    color.setColor(option.color);
+                    color.setCornerRadius(dp(5));
+                    color.setStroke(dp(1),0xffa9a194);
+                    swatch=color;
+                }else{
+                    BitmapFactory.Options thumbnail=new BitmapFactory.Options();
+                    thumbnail.inSampleSize=16;
+                    android.graphics.Bitmap bitmap=BitmapFactory.decodeFile(
+                        ReadingMedia.file(ReadingSettingsActivity.this,ReadingMedia.BACKGROUND,option.id).getAbsolutePath(),thumbnail);
+                    swatch=bitmap==null?new android.graphics.drawable.ColorDrawable(PAPER):
+                        new android.graphics.drawable.BitmapDrawable(getResources(),bitmap);
+                }
+                swatch.setBounds(0,0,dp(24),dp(24));
+                label.setCompoundDrawablePadding(dp(10));
+                label.setCompoundDrawablesRelative(swatch,null,null,null);
+                return label;
+            }
+        };
+        new AlertDialog.Builder(this).setTitle(title).setSingleChoiceItems(rows,backgroundIndex(available,dark),(dialog,i)->{
+            Background option=available.get(i);
+            selectBackground(option.id,option.name,dark);
+            dialog.dismiss();
+        }).setNegativeButton("Отмена",null).show();
+    }
+    private void selectBackground(String id,String name,boolean dark){
+        update(themeKey(dark),id);
+        if(darkTheme(settings.optString("theme"))==dark)update("theme",id);
+        (dark?nightBackground:dayBackground).setText(name);
     }
 
     private List<ReadingMedia.Entry> fonts(){
@@ -302,16 +334,40 @@ public final class ReadingSettingsActivity extends Surface {
         return face;
     }
     private void showFonts(){
-        List<ReadingMedia.Entry> available=fonts();
+        List<ReadingMedia.Entry> available=new ArrayList<>();
+        JSONArray stock=entries("fonts");
+        String[] groups={"serif","sans","mono"},titles={"С засечками","Без засечек","Моноширинные"};
+        for(int group=0;group<groups.length;group++){
+            available.add(new ReadingMedia.Entry("",titles[group]));
+            for(int i=0;i<stock.length();i++){
+                JSONObject row=stock.optJSONObject(i);
+                if(groups[group].equals(row.optString("group")))available.add(new ReadingMedia.Entry(row.optString("id"),row.optString("name")));
+            }
+        }
+        List<ReadingMedia.Entry> imported=ReadingMedia.entries(this,ReadingMedia.FONT);
+        if(!imported.isEmpty()){
+            available.add(new ReadingMedia.Entry("","Загруженные"));
+            available.addAll(imported);
+        }
         String[] labels=new String[available.size()];
-        int selected=0;
+        int selected=-1;
         for(int i=0;i<labels.length;i++){
             ReadingMedia.Entry font=available.get(i);
             labels[i]=font.name;
             if(font.id.equals(settings.optString("face")))selected=i;
         }
         ArrayAdapter<String> rows=new ArrayAdapter<String>(this,android.R.layout.select_dialog_singlechoice,labels){
+            @Override public boolean areAllItemsEnabled(){return false;}
+            @Override public boolean isEnabled(int position){return !available.get(position).id.isEmpty();}
+            @Override public int getViewTypeCount(){return 2;}
+            @Override public int getItemViewType(int position){return isEnabled(position)?0:1;}
             @Override public View getView(int position,View previous,android.view.ViewGroup parent){
+                if(!isEnabled(position)){
+                    TextView heading=text(labels[position],13,GREEN);
+                    heading.setTypeface(null,Typeface.BOLD);
+                    heading.setPadding(dp(24),dp(14),dp(16),dp(5));
+                    return heading;
+                }
                 TextView label=(TextView)super.getView(position,previous,parent);
                 label.setTypeface(fontFace(available.get(position).id));
                 return label;
@@ -327,15 +383,16 @@ public final class ReadingSettingsActivity extends Surface {
     private void pick(int request){
         if(importing)return;
         Intent chooser=new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE)
-            .setType(request==PICK_FONT?"*/*":"image/*");
+            .setType(request==PICK_BACKGROUND?"image/*":"*/*");
         try{startActivityForResult(chooser,request);}
         catch(ActivityNotFoundException e){Toast.makeText(this,"Выбор файлов недоступен",Toast.LENGTH_SHORT).show();}
     }
     @Override protected void onActivityResult(int request,int result,Intent data){
         super.onActivityResult(request,result,data);
-        if(result!=RESULT_OK||data==null||(request!=PICK_FONT&&request!=PICK_BACKGROUND))return;
+        if(result!=RESULT_OK||data==null)return;
         Uri uri=data.getData();
         if(uri==null)return;
+        if(request!=PICK_FONT&&request!=PICK_BACKGROUND)return;
         boolean isFont=request==PICK_FONT;
         importing=true;
         new Thread(()->{
@@ -351,10 +408,9 @@ public final class ReadingSettingsActivity extends Surface {
             runOnUiThread(()->{
                 importing=false;
                 if(isDestroyed()||isFinishing())return;
-                update(isFont?"face":"theme",entry.id);
+                if(isFont){update("face",entry.id);fontName.setText(entry.name);}
+                else selectBackground(entry.id,entry.name,entry.id.startsWith("custom-dark-"));
                 storeOptions(this,settings);
-                if(isFont)fontName.setText(entry.name);
-                else renderBackgrounds();
             });
         },"readex-media-import").start();
     }

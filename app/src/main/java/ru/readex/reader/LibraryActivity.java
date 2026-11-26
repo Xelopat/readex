@@ -22,11 +22,13 @@ public class LibraryActivity extends Surface {
     private static final int PICK=20, ACCESS=21;
     private static final int CATALOG_REVISION=5;
     private static final int COPIES_OPTION=-1;
+    private static final int GUIDED_DELETES=3;
     private static final String[] SORT_OPTIONS={"Недавние","По названию","По автору","По дате файла"};
     private final ExecutorService worker=Executors.newSingleThreadExecutor();
     private List<Book> catalog=new ArrayList<>(), shown=new ArrayList<>();
     private final List<LibraryRow> libraryRows=new ArrayList<>();
     private final Map<String,List<Book>> rowFiles=new HashMap<>();
+    private final Map<String,Book> sourceBooks=new HashMap<>();
     private final LinkedHashMap<String,Book> opened=new LinkedHashMap<>();
     private EditText query;
     private TextView headingTitle,status,empty;
@@ -38,6 +40,7 @@ public class LibraryActivity extends Surface {
     private BookAdapter adapter;
     private CoverLoader covers;
     private LibraryShelves shelves;
+    private BookEdits bookEdits;
     private ReadingSession readingSession;
     private int openRequest;
     private final Set<String> selection=new LinkedHashSet<>();
@@ -54,6 +57,7 @@ public class LibraryActivity extends Surface {
             android.window.OnBackInvokedDispatcher.PRIORITY_DEFAULT,this::leaveLibrary);
         covers=new CoverLoader(this);
         shelves=new LibraryShelves(this);
+        bookEdits=new BookEdits(this);
         readingSession=new ReadingSession(this);
         rules=CatalogRules.load(this);
         sortOrder=Math.max(0,Math.min(SORT_OPTIONS.length-1,getPreferences(0).getInt("sort",0)));
@@ -106,7 +110,7 @@ public class LibraryActivity extends Surface {
         list.setEmptyView(empty); adapter=new BookAdapter();list.setAdapter(adapter);
         selectionBar=new LinearLayout(this);selectionBar.setGravity(Gravity.CENTER_VERTICAL);
         selectionBar.setPadding(0,dp(4),0,dp(5));
-        addSelectionButton("Снять",()->{selection.clear();filter();});
+        addSelectionButton("Редактировать",this::chooseBookToEdit);
         addSelectionButton("В группу",this::chooseGroup);
         archiveButton=addSelectionButton("В архив",this::archiveSelection);
         Button delete=addSelectionButton("Удалить",this::confirmDelete);
@@ -175,10 +179,12 @@ public class LibraryActivity extends Surface {
         LinkedHashMap<String,Book> all=new LinkedHashMap<>();
         for(Book b:opened.values()) all.put(b.identity,b.withIndexMetadata(updated.get(b.identity)));
         for(Book b:catalog) all.putIfAbsent(b.identity,b);
+        sourceBooks.clear();sourceBooks.putAll(all);
         Map<String,List<String>> memberships=new HashMap<>();
         shelves.groups.forEach((name,members)->members.forEach(id->memberships.computeIfAbsent(id,k->new ArrayList<>()).add(name)));
         Map<String,List<Book>> rows=new LinkedHashMap<>();
-        for(Book b:all.values()) {
+        for(Book source:all.values()) {
+            Book b=bookEdits.apply(source);
             if(!rules.allows(b)||archiveScope!=shelves.archive.contains(b.identity))continue;
             if(group!=null&&!shelves.groups.getOrDefault(group,Collections.emptySet()).contains(b.identity))continue;
             if(seriesKey!=null&&(!seriesKey.equals(b.seriesKey())||memberships.containsKey(b.identity)))continue;
@@ -376,6 +382,64 @@ public class LibraryActivity extends Surface {
             public void afterTextChanged(Editable s){}
         });
     }
+    private void chooseBookToEdit(){
+        List<Book> books=new ArrayList<>();
+        for(Book book:shown)if(isRowSelected(book))books.add(book);
+        if(books.isEmpty())return;
+        if(books.size()==1){editBook(books.get(0));return;}
+        String[] titles=books.stream().map(Book::displayTitle).toArray(String[]::new);
+        new AlertDialog.Builder(this).setTitle("Книга для редактирования")
+            .setItems(titles,(dialog,i)->editBook(books.get(i))).setNegativeButton("Отмена",null).show();
+    }
+    private void editBook(Book book){
+        List<String> identities=new ArrayList<>();
+        for(Book copy:rowFiles.get(book.identity))if(selection.contains(copy.identity))identities.add(copy.identity);
+        if(identities.isEmpty())return;
+        LinearLayout form=new LinearLayout(this);
+        form.setOrientation(LinearLayout.VERTICAL);
+        form.setPadding(dp(22),dp(8),dp(22),dp(8));
+        EditText title=bookField(form,"Название",book.displayTitle());
+        EditText author=bookField(form,"Автор",book.author);
+        EditText series=bookField(form,"Серия",book.series);
+        EditText volume=bookField(form,"Номер тома",book.volume>0?Double.toString(book.volume):"");
+        volume.setInputType(android.text.InputType.TYPE_CLASS_NUMBER|android.text.InputType.TYPE_NUMBER_FLAG_DECIMAL);
+        form.addView(label("Чтобы книга показывалась вне автосерии, оставьте поле «Серия» пустым.",13,MUTED));
+        ScrollView scroll=new ScrollView(this);
+        scroll.addView(form);
+        AlertDialog.Builder editor=new AlertDialog.Builder(this).setTitle("Редактировать книгу").setView(scroll)
+            .setNegativeButton("Отмена",null).setPositiveButton("Сохранить",null);
+        if(bookEdits.hasAny(identities))editor.setNeutralButton("Из файла",(dialog,which)->{
+            bookEdits.remove(identities);
+            selection.clear();filter();
+        });
+        AlertDialog dialog=editor.create();
+        dialog.getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN);
+        dialog.show();
+        dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(view->{
+            String name=title.getText().toString().trim(),seriesName=series.getText().toString().trim();
+            if(name.isEmpty()){title.setError("Введите название");return;}
+            String number=volume.getText().toString().trim().replace(',','.');
+            double value=0;
+            if(!seriesName.isEmpty()&&!number.isEmpty()){
+                try{value=Double.parseDouble(number);}
+                catch(NumberFormatException e){volume.setError("Введите номер тома");return;}
+                if(!Double.isFinite(value)||value<0){volume.setError("Введите номер тома");return;}
+            }
+            bookEdits.save(identities,name,author.getText().toString().trim(),seriesName,value);
+            selection.clear();filter();dialog.dismiss();
+        });
+    }
+    private EditText bookField(LinearLayout form,String title,String value){
+        TextView caption=label(title,13,MUTED);
+        caption.setPadding(0,dp(5),0,0);
+        form.addView(caption);
+        EditText field=dialogInput(title);
+        field.setPadding(dp(2),0,dp(2),0);
+        field.setText(value);
+        field.setContentDescription(title);
+        form.addView(field,new LinearLayout.LayoutParams(-1,dp(42)));
+        return field;
+    }
     private void confirmDelete(){
         List<Book> items=new ArrayList<>();
         boolean grouped=false;
@@ -385,15 +449,23 @@ public class LibraryActivity extends Surface {
             for(Book file:files)if(selection.contains(file.identity))items.add(file);
         }
         if(items.isEmpty()||deleting||scanning)return;
-        EditText word=dialogInput("Введите УДАЛИТЬ");
-        word.setInputType(android.text.InputType.TYPE_CLASS_TEXT|android.text.InputType.TYPE_TEXT_FLAG_CAP_CHARACTERS|
-            android.text.InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
         String copies=grouped?" В выбор входят все копии выделенных книг.":"";
         AlertDialog dialog=new AlertDialog.Builder(this).setTitle("Удалить с устройства")
-            .setMessage("Выбрано файлов: "+items.size()+"."+copies+" Файлы будут удалены безвозвратно. Введите УДАЛИТЬ или DELETE.")
-            .setView(word).setNegativeButton("Отмена",null).setPositiveButton("Удалить",(d,w)->deleteBooks(items)).create();
+            .setMessage("Выбрано файлов: "+items.size()+"."+copies+" Файлы будут безвозвратно удалены с устройства.")
+            .setNegativeButton("Отмена",null).setPositiveButton("Удалить",(d,w)->deleteBooks(items)).create();
         dialog.show();
-        validateInput(word,dialog,text->text.equals("УДАЛИТЬ")||text.equals("DELETE"));
+        if(getPreferences(0).getInt("confirmed-deletes",0)<GUIDED_DELETES)delayDeleteConfirmation(dialog);
+    }
+    private void delayDeleteConfirmation(AlertDialog dialog){
+        Button confirm=dialog.getButton(AlertDialog.BUTTON_POSITIVE);
+        confirm.setEnabled(false);
+        confirm.setText("Удалить (3)");
+        CountDownTimer timer=new CountDownTimer(3000,250){
+            @Override public void onTick(long remaining){confirm.setText("Удалить ("+((remaining+999)/1000)+")");}
+            @Override public void onFinish(){confirm.setText("Удалить");confirm.setEnabled(true);}
+        };
+        dialog.setOnDismissListener(ignored->timer.cancel());
+        timer.start();
     }
     private void deleteBooks(List<Book> items){
         deleting=true;scan.setEnabled(false);exclusions.setEnabled(false);filter();
@@ -405,6 +477,12 @@ public class LibraryActivity extends Surface {
                 try{
                     if(deleteFile(book))removed.add(book.identity);else failed.add(book.displayTitle());
                 }catch(Exception e){failed.add(book.displayTitle());}
+            }
+            if(!removed.isEmpty()){
+                SharedPreferences preferences=getPreferences(0);
+                int confirmed=preferences.getInt("confirmed-deletes",0);
+                if(confirmed<GUIDED_DELETES)preferences.edit().putInt("confirmed-deletes",confirmed+1).apply();
+                bookEdits.remove(removed);
             }
             indexedBooks.removeIf(b->removed.contains(b.identity));
             boolean saved=true;
@@ -541,18 +619,20 @@ public class LibraryActivity extends Surface {
             });
         });
     }
-    private void open(Book b) {open(b,true);}
+    private void open(Book b) {open(sourceBooks.getOrDefault(b.identity,b),true);}
     private void open(Book b,boolean remember) {open(b,remember,false);}
-    private void open(Book b,boolean remember,boolean resume) {
+    private void open(Book source,boolean remember,boolean resume) {
         ++openRequest;
-        readingSession.enter(remember?b:null);
+        readingSession.enter(remember?source:null);
         if(remember){
-            LinkedHashMap<String,Book> prior=new LinkedHashMap<>(opened);prior.remove(b.identity);
-            opened.clear();opened.put(b.identity,b);opened.putAll(prior);
+            LinkedHashMap<String,Book> prior=new LinkedHashMap<>(opened);prior.remove(source.identity);
+            opened.clear();opened.put(source.identity,source);opened.putAll(prior);
             saveOpened();filter();
         }
+        Book b=bookEdits.apply(source);
         startActivity(new Intent(this,ReaderActivity.class).putExtra("name",b.name)
             .putExtra("location",b.location).putExtra("title",b.displayTitle()).putExtra("author",b.author)
+            .putExtra("metadataEdited",bookEdits.has(b.identity))
             .putExtra("modified",b.modified).putExtra("size",b.size)
             .putExtra("resume",resume));
     }

@@ -24,14 +24,16 @@ const fonts={
     'roboto-condensed':['Roboto Condensed','sans-serif',true],
     'plex-mono':['IBM Plex Mono','monospace',false],
 }
-export const appearanceCatalog={
-    themes:Object.entries(palette).map(([id,[name,color,ink]])=>({id,name,color,ink})),
-    fonts:Object.entries(fonts).map(([id,[name]])=>({id,name})),
-}
 const customFont=/^custom-[a-f0-9]{32}$/
 const customBackground=/^custom-(?:dark-)?[a-f0-9]{32}$/
 const hasTheme=value=>Object.hasOwn(palette,value)||customBackground.test(value)
 export const darkTheme=value=>['night','dusk','black','console'].includes(value)||String(value).startsWith('custom-dark-')
+export const appearanceCatalog={
+    themes:Object.entries(palette).map(([id,[name,color]])=>({id,name,color,dark:darkTheme(id)})),
+    fonts:Object.entries(fonts).map(([id,[name,family]])=>({
+        id,name,group:family==='monospace'?'mono':family.endsWith('sans-serif')?'sans':'serif',
+    })),
+}
 const ranges={font:[14,40],leading:[1.2,2],inline:[0,36],block:[0,32],indent:[0,2]}
 export const layoutSettings=Object.keys(ranges)
 
@@ -75,12 +77,13 @@ function fontStyle(face){
 }
 const prose='p:not(:is(.poem p,.stanza p,.verse p,.epigraph p,.cite p,.title p,.subtitle,.text-author,.date,blockquote p,li p,td p,th p,figcaption p))'
 export function readerCss(settings,scroll,stageBackground=false){
-    const {paper,ink,image,repeat,size}=backgroundStyle(settings.theme)
+    const {paper,ink,image,repeat,size,dark}=backgroundStyle(settings.theme)
     const {family,rule}=fontStyle(settings.face)
     const backdrop=stageBackground?'background:transparent!important;':
         'background-color:'+paper+'!important;background-image:'+image+'!important;background-size:'+size+
         '!important;background-position:center!important;background-repeat:'+repeat+'!important;'
-    return rule+'html,body{-webkit-text-size-adjust:none!important;text-size-adjust:none!important} html{background:transparent!important} body{'+backdrop+'color:'+ink+'!important}'+
+    return rule+'html,body{-webkit-text-size-adjust:none!important;text-size-adjust:none!important} html{background:transparent!important;color-scheme:'+(dark?'dark':'light')+'} body{'+backdrop+'color:'+ink+'!important}'+
+        (dark?'body :is(p,div,section,article,main,h1,h2,h3,h4,h5,h6,li,dt,dd,td,th,blockquote,pre,span,em,strong,b,i,small,sup,sub,code,figcaption,label):not(:is(svg *,math *)){color:inherit!important} body a:link,body a:visited{color:#a9d1e5!important}':'')+
         'body{font-family:'+family+'!important;font-size:'+settings.font+'px!important;line-height:'+settings.leading+'!important;overflow-wrap:anywhere;'+
         (scroll?'box-sizing:border-box!important;position:static!important;min-width:0!important;width:auto!important;max-width:100%!important;min-height:0!important;height:auto!important;margin:0!important;padding:'+settings.block+'px '+settings.inline+'px!important;':'')+'}'+
         (rule?'body :is(p,li,blockquote,h1,h2,h3,h4,h5,h6,td,th):not(:is(pre *,code *)){font-family:'+family+'!important}':'')+

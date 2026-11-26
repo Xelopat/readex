@@ -79,6 +79,8 @@ function paintPages(){
     $('position').disabled=$('page-slider').disabled=!total
     $('jump-menu').disabled=!total
     $('next').ariaLabel=atEnd()&&nextVolume?'Следующий том':'Следующая страница'
+    $('last-page-next').hidden=!(nextVolume&&atEnd())
+    $('compact-track').hidden=!$('last-page-next').hidden
     $('page-slider').max=total||1
     $('compact-page').textContent=page?(total?page+' / '+total:'Стр. '+page):''
     $('compact-track').max=Math.max(1,(total||1)-1)
@@ -171,8 +173,9 @@ function paintBookmarks(){
         const row=document.createElement('div'), jump=document.createElement('button'), remove=document.createElement('button')
         row.className='bookmark-entry'
         const place=bookmark.page?'Страница '+bookmark.page:'Раздел '+(bookmark.position.index+1)
-        jump.textContent=bookmark.note||place
-        if(bookmark.note){
+        const description=bookmark.note||bookmark.quote||place
+        jump.textContent=description
+        if(description!==place){
             const detail=document.createElement('small')
             detail.textContent=place
             jump.append(detail)
@@ -182,7 +185,7 @@ function paintBookmarks(){
             setControlsVisible(false)
             void controller?.goToPosition(bookmark.position)
         }
-        remove.textContent='×';remove.ariaLabel='Удалить закладку: '+(bookmark.note||place)
+        remove.textContent='×';remove.ariaLabel='Удалить закладку: '+description
         remove.onclick=()=>{
             bookmarks.splice(i,1)
             save(bookmarkKey(),bookmarks)
@@ -191,14 +194,37 @@ function paintBookmarks(){
         row.append(jump,remove);entries.append(row)
     })
 }
+function storeBookmark(bookmark){
+    const bookmarks=stored(bookmarkKey(),[])
+    bookmarks.unshift(bookmark)
+    save(bookmarkKey(),bookmarks)
+}
 function addBookmark(){
     if(!controller||!located)return
     const note=$('bookmark-note')
-    const bookmarks=stored(bookmarkKey(),[])
-    bookmarks.unshift({position:{...position},page:pageNumber(),note:note.value.trim()})
-    save(bookmarkKey(),bookmarks)
+    storeBookmark({position:{...position},page:pageNumber(),note:note.value.trim()})
     note.value='';note.blur()
     paintBookmarks()
+}
+function selectedExcerpt(doc){
+    const selection=doc?.getSelection()
+    if(!selection?.rangeCount||selection.isCollapsed)return
+    const text=selection.toString().trim().replace(/\s+/g,' ')
+    if(!text)return
+    const anchor=selection.getRangeAt(0).cloneRange()
+    anchor.collapse(true)
+    return {anchor,quote:text.length>200?text.slice(0,200)+'…':text}
+}
+function excerptBookmark(nav,index,excerpt,offset,local){
+    let cfi
+    try{cfi=nav.getCFI(index,excerpt.anchor)}catch{}
+    return {position:{index,offset,cfi},page:local==null?null:numbers?.number(index,local),quote:excerpt.quote}
+}
+globalThis.bookmarkSelectedText=()=>{
+    const bookmark=controller?.selectedBookmark?.()
+    if(!bookmark)return false
+    storeBookmark(bookmark)
+    return true
 }
 function jumpToPage(page){
     const target=numbers?.locate(Number(page))
@@ -398,6 +424,12 @@ async function paginated(at){
         goto:href=>view.goTo(href),
         goToPosition,
         goToPage:({index,local,count})=>view.renderer.goTo({index,anchor:count>1?local/(count-1):0}),
+        selectedBookmark:()=>{
+            for(const {index=located?.index,doc} of view.renderer.getContents()){
+                const excerpt=selectedExcerpt(doc)
+                if(excerpt&&index!=null)return excerptBookmark(view,index,excerpt,position.offset,located?.local)
+            }
+        },
         style:()=>view.renderer.setStyles?.(css(false)),
         close:()=>view.close(),
     }
@@ -553,6 +585,15 @@ async function continuous(at){
         goto,
         goToPosition,
         goToPage:jump,
+        selectedBookmark:()=>{
+            for(const [index,entry] of active){
+                const excerpt=selectedExcerpt(entry.frame?.contentDocument)
+                if(!excerpt)continue
+                const top=Math.max(0,excerpt.anchor.getBoundingClientRect().top)
+                const offset=Math.min(1,top/Math.max(1,chapters[index].offsetHeight))
+                return excerptBookmark(nav,index,excerpt,offset,Math.floor(top/Math.max(1,canvas.clientHeight)))
+            }
+        },
         applyHeight,
         style:()=>{for(const item of active.values())if(item.style)item.style.textContent=css(true)},
         close:()=>{closed=true;observer.disconnect();for(const index of active.keys())unload(index)},
@@ -829,6 +870,7 @@ async function start(){
     $('read-mark').onclick=()=>markRead(!readMarked)
     updateReadMark()
     $('next-volume').onclick=openSeriesEnd
+    $('last-page-next').onclick=openSeriesEnd
     $('settings').onclick=()=>nativeMenuAction('/reader-settings')
     $('help-menu').onclick=()=>showDialog($('help'))
     const orientationChoices=document.querySelectorAll('[data-orientation]')

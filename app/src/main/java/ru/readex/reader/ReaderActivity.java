@@ -9,6 +9,9 @@ import android.graphics.*;
 import android.graphics.pdf.PdfRenderer;
 import android.net.Uri;
 import android.os.*;
+import android.view.ActionMode;
+import android.view.Menu;
+import android.view.MenuItem;
 import android.view.View;
 import android.view.MotionEvent;
 import android.view.WindowInsets;
@@ -40,6 +43,7 @@ public class ReaderActivity extends Surface {
     private ReadingStatus readingStatus;
     private ReadingPageTurn pageTurn;
     private static final int PANEL_COLOR=0xff20272e;
+    private static final int BOOKMARK_SELECTION_ACTION=0x52444558;
     private int pageTone=PAPER,coverColor=PANEL_COLOR,statusInset;
     private boolean menuExpanded,readerLaunched,leaving;
     @Override public void onCreate(Bundle state) {
@@ -50,7 +54,14 @@ public class ReaderActivity extends Surface {
         readingStatus=new ReadingStatus(this);
         getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_NOTHING);
         FrameLayout root=new FrameLayout(this); mount(root,false);
-        web=new WebView(this);web.setBackgroundColor(PAPER);root.addView(web);
+        web=new WebView(this){
+            @Override public ActionMode startActionMode(ActionMode.Callback callback,int type){
+                HitTestResult hit=getHitTestResult();
+                boolean readerSelection=type==ActionMode.TYPE_FLOATING&&(hit==null||hit.getType()!=HitTestResult.EDIT_TEXT_TYPE);
+                return super.startActionMode(readerSelection?withBookmarkAction(callback):callback,type);
+            }
+        };
+        web.setBackgroundColor(PAPER);root.addView(web);
         brightness=new ReadingBrightness(this,root,web);
         pageTurn=new ReadingPageTurn(this,root,web);
         loadCoverColor();
@@ -125,6 +136,41 @@ public class ReaderActivity extends Surface {
         });
         configureReaderInsets(root,state!=null,orientation);
         applyOrientation(orientation);
+    }
+    private ActionMode.Callback2 withBookmarkAction(ActionMode.Callback original){
+        return new ActionMode.Callback2(){
+            @Override public boolean onCreateActionMode(ActionMode mode,Menu menu){
+                if(!original.onCreateActionMode(mode,menu))return false;
+                addBookmarkItem(menu);
+                return true;
+            }
+            @Override public boolean onPrepareActionMode(ActionMode mode,Menu menu){
+                boolean changed=original.onPrepareActionMode(mode,menu);
+                return addBookmarkItem(menu)||changed;
+            }
+            @Override public boolean onActionItemClicked(ActionMode mode,MenuItem item){
+                if(item.getItemId()!=BOOKMARK_SELECTION_ACTION)return original.onActionItemClicked(mode,item);
+                web.evaluateJavascript("globalThis.bookmarkSelectedText?.() ?? false",saved->{
+                    if("true".equals(saved)){
+                        mode.finish();
+                        Toast.makeText(ReaderActivity.this,"Цитата добавлена в закладки",Toast.LENGTH_SHORT).show();
+                    }
+                });
+                return true;
+            }
+            @Override public void onDestroyActionMode(ActionMode mode){original.onDestroyActionMode(mode);}
+            @Override public void onGetContentRect(ActionMode mode,View view,Rect outRect){
+                if(original instanceof ActionMode.Callback2)
+                    ((ActionMode.Callback2)original).onGetContentRect(mode,view,outRect);
+                else super.onGetContentRect(mode,view,outRect);
+            }
+        };
+    }
+    private static boolean addBookmarkItem(Menu menu){
+        if(menu.findItem(BOOKMARK_SELECTION_ACTION)!=null)return false;
+        menu.add(Menu.NONE,BOOKMARK_SELECTION_ACTION,Menu.NONE,"В закладки")
+            .setShowAsAction(MenuItem.SHOW_AS_ACTION_IF_ROOM);
+        return true;
     }
     private void configureReaderInsets(View root,boolean recreated,String orientation){
         root.setBackgroundColor(PANEL_COLOR);

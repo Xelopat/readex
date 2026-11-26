@@ -18,7 +18,7 @@
 </div>
 </nav>
 <footer class="reader-panel">
-<div class="compact-progress"><progress id="compact-track" max="1" value="0" aria-label="Прогресс чтения"></progress><span id="compact-page"></span></div>
+<div class="compact-progress"><progress id="compact-track" max="1" value="0" aria-label="Прогресс чтения"></progress><button id="last-page-next" hidden>Следующий том <span aria-hidden="true">→</span></button><span id="compact-page"></span></div>
 <div id="reading-time" hidden></div>
 <div class="page-line"><button id="previous" aria-label="Предыдущая страница">‹</button><input type="range" id="page-slider" min="1" max="1" value="1" aria-label="Номер страницы" disabled><button id="position" aria-label="Перейти к странице" disabled>…</button><button id="next" aria-label="Следующая страница">›</button></div>
 </footer>
@@ -43,6 +43,7 @@
 <p>Касание центра открывает и закрывает меню чтения.</p>
 <p>В режиме страниц касания слева и справа листают книгу. Вертикальный свайп у левого края меняет яркость.</p>
 <p>Через лупу можно открыть оглавление, перейти к странице или найти слово в тексте.</p>
+<p>Чтобы сохранить цитату, выделите текст и выберите «В закладки».</p>
 </dialog>
 <dialog id="toc"><div class="dialog-title"><strong>Оглавление</strong><button type="button" data-close aria-label="Закрыть оглавление">×</button></div><div id="entries"></div></dialog>
 <dialog id="jump"><div class="dialog-title"><strong>Перейти к странице</strong><button type="button" data-close aria-label="Закрыть">×</button></div>

@@ -33,6 +33,7 @@ body.reading .compact-progress { height:calc(var(--compact-height) - 1px); displ
 #compact-track::-webkit-progress-bar { background:#586771; }
 #compact-track::-webkit-progress-value { background:var(--accent); }
 #compact-page { white-space:nowrap; }
+#last-page-next { flex:1; align-self:stretch; min-height:0; background:transparent; color:var(--accent); padding:0; font-size:12px; text-align:start; }
 [hidden] { display:none!important }
 .book-heading { flex:1; min-width:0; padding:0 2px; }
 #title,#author { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }

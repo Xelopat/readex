@@ -2,6 +2,7 @@ package ru.readex.reader;
 
 import android.graphics.drawable.GradientDrawable;
 import android.view.Gravity;
+import android.view.HapticFeedbackConstants;
 import android.view.MotionEvent;
 import android.view.ViewConfiguration;
 import android.widget.FrameLayout;
@@ -13,6 +14,7 @@ import android.widget.TextView;
 import java.util.function.BooleanSupplier;
 
 final class LibraryRefreshLayout extends FrameLayout {
+    private static final float PULL_RESISTANCE=.42f,TRIGGER_FRACTION=.33f;
     private final FrameLayout content;
     private final ListView books;
     private final LinearLayout indicator;
@@ -20,10 +22,10 @@ final class LibraryRefreshLayout extends FrameLayout {
     private final TextView label;
     private final BooleanSupplier canRefresh;
     private final Runnable refresh;
-    private final int touchSlop,trigger,indicatorHeight;
-    private float downX,downY,pull;
+    private final int touchSlop,maxFingerTravel,indicatorHeight,refreshOffset;
+    private float downX,downY,pull,trigger;
     private int pointer=-1;
-    private boolean dragging,refreshing;
+    private boolean dragging,refreshing,signaled;
 
     LibraryRefreshLayout(Surface host,ListView books,FrameLayout empty,BooleanSupplier canRefresh,Runnable refresh){
         super(host);
@@ -31,8 +33,9 @@ final class LibraryRefreshLayout extends FrameLayout {
         this.canRefresh=canRefresh;
         this.refresh=refresh;
         touchSlop=ViewConfiguration.get(host).getScaledTouchSlop();
-        trigger=host.dp(104);
+        maxFingerTravel=host.dp(248);
         indicatorHeight=host.dp(36);
+        refreshOffset=host.dp(56);
 
         indicator=new LinearLayout(host);
         indicator.setGravity(Gravity.CENTER);
@@ -61,14 +64,16 @@ final class LibraryRefreshLayout extends FrameLayout {
     void setRefreshing(boolean running){
         if(refreshing==running)return;
         refreshing=running;
-        move(running?indicatorHeight+trigger/5f:0);
+        move(running?refreshOffset:0);
     }
 
     @Override public boolean onInterceptTouchEvent(MotionEvent event){
         switch(event.getActionMasked()){
             case MotionEvent.ACTION_DOWN:
                 dragging=false;
-                pointer=canRefresh.getAsBoolean()&&!books.canScrollVertically(-1)?event.getPointerId(0):-1;
+                signaled=false;
+                pointer=!refreshing&&canRefresh.getAsBoolean()&&!books.canScrollVertically(-1)?event.getPointerId(0):-1;
+                trigger=Math.min(maxFingerTravel,Math.max(touchSlop*2f,getHeight()*TRIGGER_FRACTION))*PULL_RESISTANCE;
                 downX=event.getX();downY=event.getY();
                 break;
             case MotionEvent.ACTION_MOVE:
@@ -78,7 +83,7 @@ final class LibraryRefreshLayout extends FrameLayout {
                 if(dy< -touchSlop||dx>touchSlop&&dx>dy){pointer=-1;break;}
                 if(dy>touchSlop&&dy>dx*1.5f){
                     dragging=true;
-                    move(dragDistance(dy));
+                    drag(dy);
                     return true;
                 }
                 break;
@@ -95,26 +100,37 @@ final class LibraryRefreshLayout extends FrameLayout {
         if(!dragging)return super.onTouchEvent(event);
         int action=event.getActionMasked(),index=event.findPointerIndex(pointer);
         if(action==MotionEvent.ACTION_MOVE&&index>=0){
-            move(dragDistance(event.getY(index)-downY));
+            if(!refreshing)drag(event.getY(index)-downY);
         }else if(action==MotionEvent.ACTION_UP||action==MotionEvent.ACTION_CANCEL||
             action==MotionEvent.ACTION_POINTER_DOWN||index<0){
-            boolean submit=action==MotionEvent.ACTION_UP&&index>=0&&
+            boolean submit=!refreshing&&action==MotionEvent.ACTION_UP&&index>=0&&
                 dragDistance(event.getY(index)-downY)>=trigger&&canRefresh.getAsBoolean();
             dragging=false;pointer=-1;
-            move(0);
+            if(!refreshing)move(0);
             if(submit)refresh.run();
         }
         return true;
     }
 
-    private float dragDistance(float dy){return Math.max(0,Math.min(trigger*1.3f,(dy-touchSlop)*.42f));}
+    private void drag(float dy){
+        float offset=dragDistance(dy);
+        if(offset>=trigger&&!signaled&&canRefresh.getAsBoolean()){
+            signaled=true;
+            performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
+        }
+        move(offset);
+    }
+
+    private float dragDistance(float dy){
+        return Math.max(0,Math.min(trigger*1.3f,(dy-touchSlop)*PULL_RESISTANCE));
+    }
 
     private void move(float offset){
         if(pull==offset)return;
         pull=offset;
         content.setTranslationY(offset);
         indicator.setVisibility(offset>0?VISIBLE:INVISIBLE);
-        indicator.setTranslationY(Math.max(0,(offset-indicatorHeight)/2));
+        indicator.setTranslationY((offset-indicatorHeight)/2);
         spinner.setVisibility(refreshing?VISIBLE:GONE);
         updateLabel();
     }

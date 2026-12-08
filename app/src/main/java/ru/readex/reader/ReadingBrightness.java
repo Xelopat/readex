@@ -14,7 +14,7 @@ import android.widget.TextView;
 import java.util.function.Consumer;
 
 final class ReadingBrightness {
-    private static final int EDGE_DP=20;
+    private static final int EDGE_DP=24;
     private final ReaderActivity activity;
     private final View page;
     private final TextView feedback;
@@ -74,8 +74,8 @@ final class ReadingBrightness {
                 }
                 if(event.getPointerCount()==1){
                     float scale=Math.max(activity.dp(180),page.getHeight()*.7f);
-                    apply(Math.max(.06f,Math.min(1f,startLevel+vertical/scale)));
-                    show("Яркость "+Math.round(level*100)+"%");
+                    apply(Math.max(.01f,Math.min(1f,startLevel+vertical/scale)));
+                    show(activity.getString(R.string.brightness_percent,Math.round(level*100)));
                 }
                 return true;
             case MotionEvent.ACTION_UP:

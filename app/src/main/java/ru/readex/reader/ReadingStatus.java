@@ -11,18 +11,16 @@ final class ReadingStatus {
     ReadingStatus(Context context){prefs=context.getSharedPreferences("reading-status",Context.MODE_PRIVATE);}
 
     int progress(String id){return prefs.getInt("progress:"+id,-1);}
-    boolean isRead(String id){return prefs.getBoolean("read:"+id,false);}
+    boolean isRead(String id){return progress(id)==100||prefs.getBoolean("read:"+id,false);}
 
     void saveProgress(String id,int value){
-        if(value>=0&&value<=99&&progress(id)!=value)prefs.edit().putInt("progress:"+id,value).apply();
+        if(value>=0&&value<=100&&(progress(id)!=value||prefs.contains("read:"+id)))
+            prefs.edit().putInt("progress:"+id,value).remove("read:"+id).apply();
     }
 
-    void setRead(Collection<String> ids,boolean read){
+    void markFinished(Collection<String> ids){
         SharedPreferences.Editor change=prefs.edit();
-        for(String id:ids){
-            if(read)change.putBoolean("read:"+id,true);
-            else change.remove("read:"+id);
-        }
+        for(String id:ids)change.putInt("progress:"+id,100).remove("read:"+id);
         change.apply();
     }
 

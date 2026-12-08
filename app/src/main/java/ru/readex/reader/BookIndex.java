@@ -7,6 +7,8 @@ import android.os.Environment;
 import android.os.storage.StorageManager;
 import android.os.storage.StorageVolume;
 import android.provider.MediaStore;
+import android.system.OsConstants;
+import android.system.StructStat;
 import android.util.AtomicFile;
 import org.json.JSONArray;
 import java.io.*;
@@ -17,7 +19,7 @@ import java.security.NoSuchAlgorithmException;
 
 class BookIndex {
     static List<Book> scan(Context ctx,CatalogRules rules,List<Book> previous,boolean indexed,
-                           boolean refreshMetadata,boolean passive) throws IOException {
+                           boolean refreshMetadata,boolean refreshArchives) throws IOException {
         Map<String,Book> cached = new HashMap<>();
         for(Book book:previous)cached.put(book.location,book);
         ArrayDeque<File> pending=new ArrayDeque<>();
@@ -35,6 +37,8 @@ class BookIndex {
             }
         }
         if(pending.isEmpty()) pending.add(Environment.getExternalStorageDirectory());
+        Set<File> roots=new HashSet<>(pending);
+        BookFolders folders=new BookFolders(ctx);
         Set<String> seen=new HashSet<>();
         List<Book> books=new ArrayList<>();
         boolean readable=false;
@@ -43,32 +47,41 @@ class BookIndex {
             File dir=pending.removeLast();
             String path=dir.getAbsolutePath();
             if(rules.blocksFolder(path)||!seen.add(path)) continue;
-            File[] files=dir.listFiles();
-            if(files==null) continue;
+            BookFolders.Contents contents=folders.read(dir,roots.contains(dir));
+            if(contents==null)continue;
             readable=true;
-            for(File file:files) {
-                if(java.nio.file.Files.isSymbolicLink(file.toPath())) continue;
-                if(file.isDirectory()) pending.add(file);
-                else if(rules.allowsExtension(file.getName()) && file.isFile() && isBook(file,rules)) {
-                    String location=file.getAbsolutePath();
-                    Book prior=cached.get(location);
-                    boolean unchanged=prior!=null&&prior.modified==file.lastModified()&&prior.size==file.length();
-                    Book book=!refreshMetadata&&unchanged&&(passive||!Book.extension(file.getName()).equals("zip"))?prior:
-                        BookMetadata.read(ctx,new Book(file.getName(),location),rules);
-                    books.add(prior==null?book:book.withAddedAt(prior.addedAt));
+            for(String child:contents.folders)pending.add(new File(dir,child));
+            for(String name:contents.books){
+                if(!rules.allowsExtension(name))continue;
+                File file=new File(dir,name);
+                String location=file.getAbsolutePath();
+                StructStat attributes=BookFolders.stat(location,false);
+                if(attributes==null||!OsConstants.S_ISREG(attributes.st_mode))continue;
+                Book prior=cached.get(location);
+                boolean archive=Book.extension(name).equals("zip");
+                long modified=Build.VERSION.SDK_INT>=27?attributes.st_mtim.tv_sec*1000+attributes.st_mtim.tv_nsec/1_000_000:
+                    file.lastModified();
+                boolean unchanged=prior!=null&&prior.modified==modified&&prior.size==attributes.st_size;
+                if(unchanged&&!refreshMetadata&&!(archive&&refreshArchives)){
+                    books.add(prior);
+                    continue;
                 }
+                if(archive&&!containsBook(file,rules))continue;
+                Book book=BookMetadata.read(ctx,new Book(name,location),rules);
+                books.add(prior==null?book:book.withAddedAt(prior.addedAt));
             }
         }
-        if(!readable) throw new IOException("Нет доступа к памяти");
+        if(!readable) throw new IOException(ctx.getString(R.string.storage_unavailable));
         assignDates(ctx,books,cached,indexed);
-        fingerprintCopies(books,passive);
+        fingerprintCopies(books);
         java.text.Collator titles = java.text.Collator.getInstance();
         books.sort(Comparator.comparing(Book::displayTitle,titles).thenComparing(book->book.name));
+        folders.save();
         return books;
     }
     private static void assignDates(Context context,List<Book> books,Map<String,Book> previous,boolean indexed){
         List<String> paths=new ArrayList<>();
-        for(Book book:books)if(book.addedAt<=0)paths.add(book.location);
+        for(Book book:books)if(book.addedAt<=0&&(!indexed||previous.containsKey(book.location)))paths.add(book.location);
         Map<String,Long> dates=new HashMap<>();
         String data=MediaStore.MediaColumns.DATA,added=MediaStore.MediaColumns.DATE_ADDED;
         long now=System.currentTimeMillis();
@@ -87,11 +100,11 @@ class BookIndex {
         for(int i=0;i<books.size();i++){
             Book book=books.get(i);
             if(book.addedAt>0)continue;
-            long fallback=indexed&&!previous.containsKey(book.location)?now:book.modified;
-            books.set(i,book.withAddedAt(dates.getOrDefault(book.location,fallback>0?fallback:now)));
+            long discovered=indexed&&!previous.containsKey(book.location)?now:dates.getOrDefault(book.location,book.modified);
+            books.set(i,book.withAddedAt(discovered>0?discovered:now));
         }
     }
-    private static void fingerprintCopies(List<Book> books,boolean reuseHashes) throws InterruptedIOException {
+    private static void fingerprintCopies(List<Book> books) throws InterruptedIOException {
         Map<Long,Integer> sizes=new HashMap<>();
         for(Book book:books)sizes.merge(book.size,1,Integer::sum);
         byte[] buffer=new byte[64*1024];
@@ -99,7 +112,7 @@ class BookIndex {
             Book book=books.get(i);
             String fingerprint="";
             if(book.size>0&&sizes.get(book.size)>1)
-                fingerprint=reuseHashes&&!book.fingerprint.isEmpty()?book.fingerprint:fingerprint(book,buffer);
+                fingerprint=book.fingerprint.isEmpty()?fingerprint(book,buffer):book.fingerprint;
             books.set(i,book.withFingerprint(fingerprint));
         }
     }
@@ -119,10 +132,7 @@ class BookIndex {
         }catch(InterruptedIOException e){throw e;}
         catch(IOException|NoSuchAlgorithmException|SecurityException e){return "";}
     }
-    private static boolean isBook(File file, CatalogRules rules) {
-        String type=Book.extension(file.getName());
-        if(!Book.FORMATS.contains(type))return false;
-        if(!type.equals("zip"))return true;
+    private static boolean containsBook(File file,CatalogRules rules) {
         try(java.util.zip.ZipFile zip=new java.util.zip.ZipFile(file)){
             return zip.stream().anyMatch(entry->BookMetadata.archiveBook(entry,rules));
         } catch(IOException | IllegalArgumentException e){return false;}

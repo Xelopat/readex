@@ -1,3 +1,4 @@
+import {t} from './i18n.js'
 import { ZipReader, BlobReader, TextWriter, configure } from './vendor/fol/vendor/zip.js'
 configure({ useWebWorkers: false })
 
@@ -47,20 +48,20 @@ async function word97(bytes) {
         const s=document.createElement('script'); s.src='./vendor/cfb/cfb.js';s.onload=ok;s.onerror=fail;document.head.append(s)
     })
     const archive=globalThis.CFB.read(bytes,{type:'array'})
-    const stream=name=>{ const x=globalThis.CFB.find(archive,name)?.content;if(!x)throw Error('Разновидность DOC не поддерживается');return Uint8Array.from(x) }
+    const stream=name=>{ const x=globalThis.CFB.find(archive,name)?.content;if(!x)throw Error(t('unsupported_doc'));return Uint8Array.from(x) }
     const word=stream('WordDocument'), w=new DataView(word.buffer)
-    if(w.getUint16(10,true)&0x100) throw Error('Документ защищён паролем')
+    if(w.getUint16(10,true)&0x100) throw Error(t('password_protected_doc'))
     const table=stream(w.getUint16(10,true)&0x200?'1Table':'0Table'), t=new DataView(table.buffer)
     let off=32
     off+=2+w.getUint16(off,true)*2
     const ccpText=w.getUint32(off+2+3*4,true)
     off+=2+w.getUint16(off,true)*4
-    if(w.getUint16(off,true)<=33)throw Error('Версия DOC не поддерживается')
+    if(w.getUint16(off,true)<=33)throw Error(t('unsupported_doc_version'))
     let p=w.getUint32(off+2+33*8,true)
     while(table[p]===1)p+=3+t.getUint16(p+1,true)
-    if(table[p]!==2)throw Error('Таблица текста DOC не найдена')
+    if(table[p]!==2)throw Error(t('missing_doc_text_table'))
     const count=(t.getUint32(p+1,true)-4)/12
-    if(!Number.isInteger(count)||count<=0||count>table.length/12)throw Error('Повреждённая таблица DOC')
+    if(!Number.isInteger(count)||count<=0||count>table.length/12)throw Error(t('damaged_doc_table'))
     p+=5
     const codepage=w.getUint16(6,true)===0x419?'windows-1251':'windows-1252'
     let text=''
@@ -78,7 +79,7 @@ async function office(file,type) {
     const reader=new ZipReader(new BlobReader(file))
     try {
         const entry=(await reader.getEntries()).find(e=>e.filename===(type==='docx'?'word/document.xml':'content.xml'))
-        if(!entry)throw Error('В архиве отсутствует документ')
+        if(!entry)throw Error(t('archive_document_missing'))
         const doc=new DOMParser().parseFromString(await entry.getData(new TextWriter()),'application/xml')
         return Array.from(doc.getElementsByTagNameNS('*','*')).filter(e=>e.localName==='p'||type==='odt'&&e.localName==='h')
             .map(e=>e.textContent).join('\n')
@@ -103,12 +104,12 @@ export async function makeDocument(file,type) {
             text=decode(bytes)
             if(type==='doc'&&text.startsWith('{\\rtf'))text=readRTF(bytes)
             else if(['html','htm','xhtml','doc'].includes(type)) {
-                if(type==='doc' && !/<html|<!doctype|<body/i.test(text))throw Error('Разновидность DOC не поддерживается')
+                if(type==='doc' && !/<html|<!doctype|<body/i.test(text))throw Error(t('unsupported_doc'))
                 text=htmlText(text)
             }
         }
     }
-    if(!text.trim())throw Error('В документе нет доступного текста')
+    if(!text.trim())throw Error(t('document_has_no_text'))
     return {metadata:{title:file.name},sections:textSections(text),splitTOCHref:()=>[],getTOCFragment:()=>null}
 }
 

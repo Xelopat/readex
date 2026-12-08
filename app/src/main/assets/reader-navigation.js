@@ -1,12 +1,41 @@
-export function tapPageDirection(x,scheme,rtl=false){
+export const oneHandTapScale={next:.75,previous:.5625}
+
+export function tapPageDirection(x,scheme,rtl=false,leftWidth=.32,rightWidth=leftWidth){
     if(scheme==='left'||scheme==='right'){
         const edge=scheme==='left'?x:1-x
-        if(edge<.24)return 1
-        if(edge<.42)return -1
+        const next=rightWidth*oneHandTapScale.next
+        if(edge<next)return 1
+        if(edge<next+leftWidth*oneHandTapScale.previous)return -1
         return 0
     }
-    const direction=x<.32?-1:x>.68?1:0
+    const direction=x<leftWidth?-1:x>1-rightWidth?1:0
     return rtl?-direction:direction
+}
+
+export function visibleLineAnchor(doc,top,bottom,direction){
+    if(!doc?.body||typeof doc.caretRangeFromPoint!=='function')return null
+    const width=doc.documentElement.clientWidth
+    const xs=[.07,.18,.35,.5,.65,.82,.93].map(x=>x*width)
+    const depth=Math.min(bottom-top,160)
+    for(let step=1;step<depth;step+=3){
+        const y=direction>0?bottom-step:top+step
+        for(const x of xs){
+            const caret=doc.caretRangeFromPoint(x,y),node=caret?.startContainer
+            if(node?.nodeType!==3||!node.data.trim())continue
+            const offset=Math.min(caret.startOffset,node.length-1)
+            const letter=doc.createRange()
+            letter.setStart(node,offset)
+            letter.setEnd(node,offset+1)
+            const rect=letter.getBoundingClientRect()
+            // Font metrics can extend beyond the visible glyphs at the viewport edge.
+            const tolerance=Math.max(.5,rect.height*.22)
+            if(rect.width&&rect.top>=top-tolerance&&rect.bottom<=bottom+tolerance&&y>=rect.top&&y<rect.bottom){
+                letter.collapse(true)
+                return letter
+            }
+        }
+    }
+    return null
 }
 
 export function fastScrollReturn(surface,snapshot,remember,now=()=>performance.now()){

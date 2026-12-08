@@ -4,7 +4,6 @@ import android.content.Context;
 import android.database.Cursor;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
-import android.graphics.Color;
 import android.graphics.Typeface;
 import android.net.Uri;
 import android.provider.OpenableColumns;
@@ -25,7 +24,7 @@ final class ReadingMedia {
     static final String FONT="font";
     static final String BACKGROUND="background";
     private static final String PREFIX="/reading-media/";
-    private static final long MAX_BYTES=25L*1024*1024;
+    static final long MAX_BYTES=25L*1024*1024;
 
     static final class Entry {
         final String id,name;
@@ -33,12 +32,21 @@ final class ReadingMedia {
     }
 
     private static File root(Context context){return new File(context.getFilesDir(),"reading-media");}
+    static File directory(Context context) throws IOException {
+        File directory=root(context);
+        if(!directory.isDirectory()&&!directory.mkdirs())throw new IOException(context.getString(R.string.media_storage_unavailable));
+        return directory;
+    }
     static File file(Context context,String kind,String id){return new File(root(context),kind+"-"+id);}
+
+    static android.content.SharedPreferences mediaNames(Context context){
+        return context.getSharedPreferences("reading-media",Context.MODE_PRIVATE);
+    }
 
     static List<Entry> entries(Context context,String kind){
         String prefix=kind+"-";
         List<Entry> result=new ArrayList<>();
-        for(Map.Entry<String,?> row:context.getSharedPreferences("reading-media",Context.MODE_PRIVATE).getAll().entrySet()){
+        for(Map.Entry<String,?> row:mediaNames(context).getAll().entrySet()){
             if(!row.getKey().startsWith(prefix)||!(row.getValue() instanceof String))continue;
             String id=row.getKey().substring(prefix.length());
             if(file(context,kind,id).isFile())result.add(new Entry(id,(String)row.getValue()));
@@ -60,20 +68,19 @@ final class ReadingMedia {
         return null;
     }
 
-    static Entry importFile(Context context,String kind,Uri uri) throws IOException {
-        File directory=root(context);
-        if(!directory.isDirectory()&&!directory.mkdirs())throw new IOException("Нет доступа к хранилищу");
+    static Entry importFile(Context context,String kind,Uri uri,boolean dark) throws IOException {
+        File directory=directory(context);
         File input=File.createTempFile("import-",null,directory);
         File image=null;
         try{
             try(InputStream in=context.getContentResolver().openInputStream(uri);
                 FileOutputStream out=new FileOutputStream(input)){
-                if(in==null)throw new IOException("Не удалось открыть файл");
+                if(in==null)throw new IOException(context.getString(R.string.open_file_failed));
                 byte[] buffer=new byte[64*1024];
                 long total=0;
                 for(int count;(count=in.read(buffer))!=-1;){
                     total+=count;
-                    if(total>MAX_BYTES)throw new IOException("Размер файла больше 25 МБ");
+                    if(total>MAX_BYTES)throw new IOException(context.getString(R.string.media_file_size_limit));
                     out.write(buffer,0,count);
                 }
             }
@@ -81,15 +88,16 @@ final class ReadingMedia {
             String id="custom-"+token;
             File source=input;
             if(FONT.equals(kind)){
-                validateFont(input);
+                validateFont(context,input);
             }else{
                 image=File.createTempFile("background-",null,directory);
-                if(prepareBackground(input,image))id="custom-dark-"+token;
+                prepareBackground(context,input,image);
+                if(dark)id="custom-dark-"+token;
                 source=image;
             }
-            String name=displayName(context,uri,FONT.equals(kind)?"Мой шрифт":"Мой фон");
-            if(!source.renameTo(file(context,kind,id)))throw new IOException("Не удалось сохранить файл");
-            context.getSharedPreferences("reading-media",Context.MODE_PRIVATE).edit().putString(kind+"-"+id,name).apply();
+            String name=displayName(context,uri,FONT.equals(kind)?context.getString(R.string.custom_font):context.getString(R.string.custom_background));
+            if(!source.renameTo(file(context,kind,id)))throw new IOException(context.getString(R.string.save_file_failed));
+            mediaNames(context).edit().putString(kind+"-"+id,name).apply();
             return new Entry(id,name);
         }finally{
             input.delete();
@@ -97,39 +105,31 @@ final class ReadingMedia {
         }
     }
 
-    private static void validateFont(File input) throws IOException {
+    static void validateFont(Context context,File input) throws IOException {
         try(FileInputStream font=new FileInputStream(input)){
             byte[] header=new byte[4];
-            if(font.read(header)!=4)throw new IOException("Выбери шрифт в формате TTF или OTF");
+            if(font.read(header)!=4)throw new IOException(context.getString(R.string.choose_supported_font));
             boolean ttf=header[0]==0&&header[1]==1&&header[2]==0&&header[3]==0;
             boolean otf=header[0]=='O'&&header[1]=='T'&&header[2]=='T'&&header[3]=='O';
-            if(!ttf&&!otf)throw new IOException("Выбери шрифт в формате TTF или OTF");
+            if(!ttf&&!otf)throw new IOException(context.getString(R.string.choose_supported_font));
         }
         try{Typeface.createFromFile(input);}
-        catch(RuntimeException e){throw new IOException("Не удалось прочитать шрифт",e);}
+        catch(RuntimeException e){throw new IOException(context.getString(R.string.read_font_failed),e);}
     }
 
-    private static boolean prepareBackground(File input,File output) throws IOException {
+    private static void prepareBackground(Context context,File input,File output) throws IOException {
         BitmapFactory.Options options=new BitmapFactory.Options();
         options.inJustDecodeBounds=true;
         BitmapFactory.decodeFile(input.getAbsolutePath(),options);
-        if(options.outWidth<1||options.outHeight<1)throw new IOException("Выбери изображение");
+        if(options.outWidth<1||options.outHeight<1)throw new IOException(context.getString(R.string.choose_image));
         options.inJustDecodeBounds=false;
         options.inSampleSize=1;
         int longest=Math.max(options.outWidth,options.outHeight);
         while(longest/options.inSampleSize>2048)options.inSampleSize*=2;
         Bitmap bitmap=BitmapFactory.decodeFile(input.getAbsolutePath(),options);
-        if(bitmap==null)throw new IOException("Не удалось прочитать изображение");
+        if(bitmap==null)throw new IOException(context.getString(R.string.read_image_failed));
         try(FileOutputStream out=new FileOutputStream(output)){
-            if(!bitmap.compress(Bitmap.CompressFormat.JPEG,90,out))throw new IOException("Не удалось сохранить фон");
-            int luminance=0;
-            for(int y=0;y<8;y++){
-                for(int x=0;x<8;x++){
-                    int c=bitmap.getPixel(x*bitmap.getWidth()/8,y*bitmap.getHeight()/8);
-                    luminance+=(Color.red(c)*3+Color.green(c)*6+Color.blue(c))/10;
-                }
-            }
-            return luminance/64<115;
+            if(!bitmap.compress(Bitmap.CompressFormat.JPEG,90,out))throw new IOException(context.getString(R.string.save_background_failed));
         }finally{bitmap.recycle();}
     }
 

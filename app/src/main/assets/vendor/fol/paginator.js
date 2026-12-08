@@ -487,7 +487,7 @@ export class Paginator extends HTMLElement {
             grid-template-rows:
                 minmax(var(--_margin), 1fr)
                 minmax(0, var(--_max-height))
-                minmax(var(--_margin), 1fr);
+                minmax(var(--readex-page-bottom-margin, var(--_margin)), 1fr);
             &.vertical {
                 --_max-column-count-spread: var(--_max-column-count-portrait);
                 --_max-width: var(--_max-block-size);
@@ -868,6 +868,42 @@ export class Paginator extends HTMLElement {
         if (typeof anchor === 'number') return Math.round(anchor * (this.textPages - 1))
         const rect = this.#anchorRect(anchor)
         return rect ? Math.max(0, Math.min(this.textPages - 1, this.#pageOfRect(rect) - 1)) : null
+    }
+    async alignPageAt(anchor, direction) {
+        if (!this.#view || this.scrolled || this.#vertical) return false
+        const doc = this.#view.document
+        const firstRect = this.#anchorRect(anchor)
+        const height = this.#container.clientHeight
+        if (!firstRect?.height || height <= firstRect.height) return false
+        if (direction > 0 && firstRect.top < firstRect.height * .55) {
+            await this.#scrollToAnchor(anchor)
+            return true
+        }
+
+        const page = this.#pageOfRect(firstRect)
+        const spacer = doc.createElement('style')
+        doc.head.append(spacer)
+        const measure = pixels => {
+            spacer.textContent = 'html::before{content:""!important;display:block!important;block-size:' + pixels + 'px!important}'
+            const rect = this.#anchorRect(anchor)
+            return rect && this.#pageOfRect(rect)
+        }
+        // Move the visual line to a column boundary without modifying the book's text or CFI addresses.
+        let low = 1, high = Math.floor(height - 1)
+        if (measure(high) === page && direction > 0) {
+            spacer.remove()
+            return false
+        }
+        while (low < high) {
+            const middle = (low + high) >> 1
+            if (measure(middle) === page) low = middle + 1
+            else high = middle
+        }
+        measure(direction > 0 ? low : low - 1)
+        this.#anchor = anchor
+        this.#view.expand()
+        await this.#scrollToAnchor(anchor)
+        return true
     }
     async #scrollTo(offset, reason, smooth) {
         const element = this.#container

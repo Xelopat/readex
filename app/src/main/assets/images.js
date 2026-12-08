@@ -1,3 +1,4 @@
+import {t} from './i18n.js'
 const imageType=name=>({jpg:'jpeg',jpeg:'jpeg',png:'png',webp:'webp',gif:'gif',avif:'avif',bmp:'bmp'}[name.split('.').pop().toLowerCase()])
 const byName=new Intl.Collator(undefined,{numeric:true}).compare
 
@@ -5,7 +6,7 @@ export async function imageBook(file,type,entry) {
     if(type==='pdf'){
         const query=entry?'?entry='+encodeURIComponent(entry):''
         const response=await fetch('/pdf/meta'+query)
-        if(!response.ok)throw Error('Не удалось открыть PDF. Возможно, он защищён паролем или повреждён.')
+        if(!response.ok)throw Error(t('open_pdf_failed'))
         const {count,ratio}=await response.json()
         return {count,ratio,load:index=>'/pdf/page/'+index+query}
     }
@@ -16,7 +17,7 @@ export async function imageBook(file,type,entry) {
             const page=await doc.getPage(index+1), data=page.getImageData()
             const canvas=document.createElement('canvas');canvas.width=data.width;canvas.height=data.height
             canvas.getContext('2d').putImageData(data,0,0)
-            return URL.createObjectURL(await new Promise((ok,fail)=>canvas.toBlob(blob=>blob?ok(blob):fail(Error('Не удалось прочитать страницу')))))
+            return URL.createObjectURL(await new Promise((ok,fail)=>canvas.toBlob(blob=>blob?ok(blob):fail(Error(t('read_page_failed'))))))
         }}
     }
     if(type==='cbz'){
@@ -31,20 +32,20 @@ export async function imageBook(file,type,entry) {
         const images=entries.filter(e=>imageType(e.name)).sort((a,b)=>byName(a.name,b.name))
         return {count:images.length,ratio:1.45,load:async index=>URL.createObjectURL(await images[index].load())}
     }
-    throw Error('Неизвестный формат страниц')
+    throw Error(t('unknown_page_format'))
 }
 
 export async function readRar(file){
         const bytes=await file.arrayBuffer()
-        if(new Uint8Array(bytes)[6]===1)throw Error('Архивы RAR5 пока не поддерживаются.')
+        if(new Uint8Array(bytes)[6]===1)throw Error(t('rar5_unsupported'))
         const worker=new Worker('./rar-worker.js',{type:'module'}), channel=new MessageChannel(), entries=[]
         const done=new Promise((resolve,reject)=>{
-            const timeout=setTimeout(()=>reject(Error('Архив CBR не распакован')),30000)
+            const timeout=setTimeout(()=>reject(Error(t('cbr_timeout'))),30000)
             const finish=(callback,value)=>{clearTimeout(timeout);callback(value)}
-            worker.onerror=()=>finish(reject,Error('Повреждённый или неподдерживаемый архив CBR'))
+            worker.onerror=()=>finish(reject,Error(t('cbr_damaged')))
             channel.port1.onmessage=({data})=>{
                 if(data.type==='finish')finish(resolve)
-                if(data.type==='error')finish(reject,Error('Не удалось распаковать CBR'))
+                if(data.type==='error')finish(reject,Error(t('cbr_extract_failed')))
                 if(data.type==='extract'){
                     const {filename,fileData}=data.unarchivedFile
                     const image=imageType(filename),blob=new File([fileData],filename,{type:image?'image/'+image:''})

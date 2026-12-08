@@ -5,6 +5,7 @@ import android.database.Cursor;
 import android.net.Uri;
 import android.os.Environment;
 import android.provider.OpenableColumns;
+import android.webkit.MimeTypeMap;
 import org.json.JSONArray;
 import org.json.JSONException;
 import java.io.File;
@@ -19,7 +20,7 @@ class Book {
     final String name, location, title, author, series;
     final double volume;
     final String identity, fingerprint, seriesKeyOverride;
-    final long modified, size, addedAt;
+    final long modified, size, addedAt, openedAt;
     Book(String name, String location) { this(name, location, "", "", -1, -1); }
     Book(String name, String location, String title, String author, long modified, long size) {
         this(name,location,title,author,modified,size,"","",0);
@@ -33,8 +34,12 @@ class Book {
     }
     Book(String name,String location,String title,String author,long modified,long size,String fingerprint,
          String series,double volume,String seriesKeyOverride,long addedAt){
+        this(name,location,title,author,modified,size,fingerprint,series,volume,seriesKeyOverride,addedAt,-1);
+    }
+    private Book(String name,String location,String title,String author,long modified,long size,String fingerprint,
+                 String series,double volume,String seriesKeyOverride,long addedAt,long openedAt){
         this.name=name; this.location=location; this.title=title; this.author=author;
-        this.modified=modified; this.size=size;this.addedAt=addedAt;
+        this.modified=modified; this.size=size;this.addedAt=addedAt;this.openedAt=openedAt;
         this.fingerprint=fingerprint;
         this.series=series;this.volume=volume;this.seriesKeyOverride=seriesKeyOverride;
         this.identity=physicalIdentity(location);
@@ -45,7 +50,7 @@ class Book {
         int suffix=name.toLowerCase(Locale.ROOT).endsWith(".fb2.zip")?8:ext.length()+1;
         return !ext.isEmpty() && name.length()>suffix?name.substring(0,name.length()-suffix):name;
     }
-    String searchText() { return CatalogRules.normalize(displayTitle()+" "+author+" "+series+" "+name+" "+subtitle()+" "+location); }
+    String searchText(Context context) { return CatalogRules.normalize(displayTitle()+" "+author+" "+series+" "+name+" "+subtitle(context)+" "+location); }
     String seriesKey() {
         return seriesKeyOverride.isEmpty()?seriesKey(series,author):seriesKeyOverride;
     }
@@ -61,28 +66,66 @@ class Book {
         int dot=lower.lastIndexOf('.');
         return dot<0 ? "" : lower.substring(dot+1);
     }
-    static Book selected(Context ctx, Uri uri) {
+    static Book selected(Context ctx, Uri uri,String mime) {
+        if("file".equals(uri.getScheme())){
+            String path=uri.getPath();
+            if(path==null||!path.startsWith("/"))return null;
+            return new Book(new File(path).getName(),path);
+        }
         String name=null;
         try(Cursor c=ctx.getContentResolver().query(uri,new String[]{OpenableColumns.DISPLAY_NAME},null,null,null)) {
             if(c!=null && c.moveToFirst()) name=c.getString(0);
         } catch(RuntimeException ignored) {}
-        return new Book(name!=null?name:String.valueOf(uri.getLastPathSegment()),uri.toString());
+        if(name==null||name.isEmpty())name=uri.getLastPathSegment();
+        if(name==null||name.isEmpty())name="book";
+        if(!FORMATS.contains(extension(name))){
+            if(mime==null){
+                try{mime=ctx.getContentResolver().getType(uri);}
+                catch(RuntimeException ignored){}
+            }
+            String type=extensionForMime(mime);
+            if(type!=null)name+="."+type;
+        }
+        return new Book(name,uri.toString());
+    }
+    private static String extensionForMime(String mime){
+        if(mime==null)return null;
+        switch(mime){
+            case "application/epub":case "application/epub+zip":return "epub";
+            case "application/x-fictionbook+xml":case "application/x-fb2":case "application/fb2":return "fb2";
+            case "application/x-mobipocket-ebook":return "mobi";
+            case "application/vnd.amazon.ebook":return "azw";
+            case "application/x-mobi8-ebook":return "azw3";
+            case "image/vnd.djvu":case "image/x-djvu":return "djvu";
+            case "application/vnd.comicbook+zip":case "application/x-cbz":return "cbz";
+            case "application/vnd.comicbook-rar":case "application/x-cbr":return "cbr";
+            case "application/vnd.ms-htmlhelp":return "chm";
+            case "application/vnd.rar":case "application/x-rar-compressed":return "rar";
+            default:return MimeTypeMap.getSingleton().getExtensionFromMimeType(mime);
+        }
     }
     boolean isDocument() { return location.startsWith("content://"); }
     Book withIndexMetadata(Book indexed) {
         if(indexed==null)return withFingerprint("");
         return new Book(name,location,indexed.title.isEmpty()?title:indexed.title,
             indexed.author.isEmpty()?author:indexed.author,indexed.modified,indexed.size,indexed.fingerprint,indexed.series,
-            indexed.volume,indexed.seriesKeyOverride,indexed.addedAt>0?indexed.addedAt:addedAt);
+            indexed.volume,indexed.seriesKeyOverride,indexed.addedAt>0?indexed.addedAt:addedAt,openedAt);
     }
     Book withFingerprint(String value) {
         if(fingerprint.equals(value))return this;
-        return new Book(name,location,title,author,modified,size,value,series,volume,seriesKeyOverride,addedAt);
+        return new Book(name,location,title,author,modified,size,value,series,volume,seriesKeyOverride,addedAt,openedAt);
     }
     Book withAddedAt(long value){
-        return value==addedAt?this:new Book(name,location,title,author,modified,size,fingerprint,series,volume,seriesKeyOverride,value);
+        return value==addedAt?this:new Book(name,location,title,author,modified,size,fingerprint,series,volume,seriesKeyOverride,value,openedAt);
+    }
+    Book withOpenedAt(long value){
+        return new Book(name,location,title,author,modified,size,fingerprint,series,volume,seriesKeyOverride,addedAt,value);
     }
     long recentDate(){return addedAt>0?addedAt:modified;}
+    static String storagePath(Uri uri){
+        String identity=physicalIdentity(uri.toString());
+        return identity.startsWith("/")?identity:null;
+    }
     private static String physicalIdentity(String location) {
         String root=Environment.getExternalStorageDirectory().getAbsolutePath();
         String path=location;
@@ -109,10 +152,12 @@ class Book {
         try{return new File(path).toPath().normalize().toString();}
         catch(java.nio.file.InvalidPathException e){return location;}
     }
-    String subtitle() { return isDocument() ? "Из файлового менеджера" : new File(location).getParent(); }
-    JSONArray json() { return new JSONArray().put(name).put(location).put(title).put(author).put(modified).put(size).put(fingerprint).put(series).put((Object)volume).put(addedAt); }
+    String subtitle(Context context) {
+        return isDocument()||BookImport.isLocalCopy(context,this)?context.getString(R.string.from_file_manager):new File(location).getParent();
+    }
+    JSONArray json() { return new JSONArray().put(name).put(location).put(title).put(author).put(modified).put(size).put(fingerprint).put(series).put((Object)volume).put(addedAt).put(openedAt); }
     static Book read(JSONArray a) throws JSONException {
         return new Book(a.getString(0),a.getString(1),a.optString(2),a.optString(3),a.optLong(4,-1),a.optLong(5,-1),
-            a.optString(6,""),a.optString(7,""),a.optDouble(8,0),"",a.optLong(9,-1));
+            a.optString(6,""),a.optString(7,""),a.optDouble(8,0),"",a.optLong(9,-1),a.optLong(10,-1));
     }
 }

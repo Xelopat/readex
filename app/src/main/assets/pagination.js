@@ -1,3 +1,4 @@
+import {t} from './i18n.js'
 export class PageNumbers {
     constructor(sections, fixed) {
         this.counts = sections.map(section => section.linear === 'no' && !fixed ? 0 : fixed ? 1 : null)
@@ -33,7 +34,8 @@ export class PageNumbers {
 const maxTextWidth = 780
 
 export function configurePaginator(renderer, style, width, insets) {
-    renderer.setAttribute('margin', insets.block+'px')
+    renderer.setAttribute('margin', Math.max(0,insets.block-4)+'px')
+    renderer.style.setProperty('--readex-page-bottom-margin',Math.max(0,insets.block-9)+'px')
     renderer.setAttribute('gap', (100*insets.inline/Math.max(160,width))+'%')
     renderer.setAttribute('max-column-count', '1')
     renderer.setStyles(style)
@@ -43,11 +45,11 @@ const nextFrame = () => new Promise(resolve => requestAnimationFrame(resolve))
 const timeout = (promise, ms) => {
     let timer
     return Promise.race([promise, new Promise((_, reject) => {
-        timer = setTimeout(() => reject(new Error('Не удалось рассчитать страницу')), ms)
+        timer = setTimeout(() => reject(new Error(t('pagination_failed'))), ms)
     })]).finally(() => clearTimeout(timer))
 }
 
-export async function measurePages({ numbers, mode, createBook, style, width, height, insets, prepare, changed, signal, chapterTargets=new Map() }) {
+export async function measurePages({ numbers, createBook, style, width, height, insets, prepare, changed, signal, chapterTargets=new Map() }) {
     const host = document.createElement('div')
     host.className = 'measurement'
     host.inert = true
@@ -55,12 +57,13 @@ export async function measurePages({ numbers, mode, createBook, style, width, he
     const pageWidth=Math.min(maxTextWidth,width)
     Object.assign(host.style, { width: pageWidth + 'px', height: height + 'px' })
     document.body.append(host)
-    let book, renderer, measuring = false
+    let book, renderer
     try {
         book = await createBook()
         if (signal.aborted) return
-        if (mode === 'pages') {
+        if (insets) {
             await import('./vendor/fol/paginator.js')
+            if (signal.aborted) return
             renderer = document.createElement('foliate-paginator')
             renderer.open(book)
             configurePaginator(renderer,style,pageWidth,insets)
@@ -72,34 +75,31 @@ export async function measurePages({ numbers, mode, createBook, style, width, he
             const targets = chapterTargets.get(index) ?? []
             const needsCount = numbers.counts[index] == null
             if (numbers.counts[index] === 0 || !needsCount && !targets.some(a => typeof a === 'function')) continue
-            let count, sectionHeight, chapterPages
-            if (renderer) {
-                measuring = true
-                await timeout(renderer.goTo({ index }), 8000)
-                measuring = false
-                if (signal.aborted) break
-                const content = renderer.getContents()[0]
-                if (content?.index !== index) throw Error('Раздел недоступен')
-                await timeout(content.doc.fonts.ready, 1500).catch(() => {})
-                await nextFrame()
-                count = renderer.textPages
-                chapterPages = measureChapterAnchors(targets, content.doc, anchor => renderer.pageForAnchor(anchor))
-            } else {
-                ({sectionHeight,chapterPages}=await measureScrollChapter(host, book.sections[index], style, width, height, prepare, targets))
-                count = Math.max(1, Math.ceil(sectionHeight / height))
-            }
+            const measured=renderer?await measurePaginatedChapter(renderer,index,targets):
+                await measureScrollChapter(host,book.sections[index],style,width,height,prepare,targets)
             if (signal.aborted) break
-            if (!count) throw Error('Пустой раздел')
-            if (needsCount) numbers.update(index, count)
+            const {sectionHeight,chapterPages}=measured
+            if (needsCount) numbers.update(index, measured.count??Math.max(1, Math.ceil(sectionHeight / height)))
             changed(index, needsCount ? sectionHeight : undefined, chapterPages)
         }
     } finally {
+        renderer?.destroy()
         host.remove()
-        if (!measuring) renderer?.destroy()
         book?.destroy?.()
     }
 }
 
+async function measurePaginatedChapter(renderer,index,targets){
+    await timeout(renderer.goTo({index}),8000)
+    const content=renderer.getContents()[0]
+    if(content?.index!==index)throw Error(t('section_unavailable'))
+    await timeout(content.doc.fonts.ready,1500).catch(()=>{})
+    await nextFrame()
+    const count=renderer.textPages
+    if(!count)throw Error(t('empty_section'))
+    const chapterPages=measureChapterAnchors(targets,content.doc,anchor=>renderer.pageForAnchor(anchor))
+    return {count,chapterPages}
+}
 function measureChapterAnchors(targets, doc, locate) {
     return targets.flatMap(resolve=>{
         if(typeof resolve!=='function')return [0]
@@ -121,7 +121,7 @@ async function measureScrollChapter(host, section, style, width, height, prepare
         host.append(frame)
         await timeout(loaded, 8000)
         const doc = frame.contentDocument
-        if (!doc?.body) throw Error('Раздел недоступен')
+        if (!doc?.body) throw Error(t('section_unavailable'))
         prepare(doc)
         const css = doc.createElement('style')
         css.textContent = style

@@ -1,0 +1,22 @@
+{
+  "light": {
+    "white": ["theme_white", "#ffffff", "#242a2e"],
+    "cream": ["theme_cream", "#fff3d9", "#30261c"],
+    "sepia": ["theme_sepia", "#e9cfad", "#312318"],
+    "gray": ["theme_gray", "#e3e6e7", "#242a2e"],
+    "paper": ["theme_paper", "#f9e7c9", "#27231d", "paper"],
+    "linen": ["theme_linen", "#f0ecde", "#27231d", "linen"],
+    "sage": ["theme_sage", "#dee9db", "#222e25"],
+    "mist": ["theme_mist", "#e1ebf3", "#243340"]
+  },
+  "dark": {
+    "night": ["theme_night", "#1b2023", "#e9e2d6", "night"],
+    "dusk": ["theme_dusk", "#332822", "#f2e3cf"],
+    "black": ["theme_black", "#111315", "#e4e4e4"],
+    "console": ["theme_console", "#16251b", "#d6e9ce"]
+  },
+  "custom": {
+    "light": ["#f9e7c9", "#27231d", "#fff8e5b8"],
+    "dark": ["#1b2023", "#f2ece1", "#14191cbb"]
+  }
+}

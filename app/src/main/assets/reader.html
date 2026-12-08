@@ -1,54 +1,64 @@
 <!doctype html>
-<html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="default-src 'self' blob: data:; script-src 'self'; style-src 'self' 'unsafe-inline'; object-src 'none'; base-uri 'none'; form-action 'none';">
-<title>Readex</title><link rel="stylesheet" href="./reader.css"></head>
+<title>pochitay</title><link rel="stylesheet" href="./reader.css"><style id="interface-font"></style></head>
 <body class="reading">
-<main id="stage" aria-label="Текст книги"><p id="loading" role="status">Открываем книгу…</p></main>
-<nav class="reader-panel top-menu" aria-label="Меню чтения">
-<a href="/back" aria-label="Назад в библиотеку">‹</a>
+<main id="stage" data-i18n-aria-label="book_text"><p id="loading" role="status" data-i18n="opening_book"></p></main>
+<nav class="reader-panel top-menu" data-i18n-aria-label="reading_menu">
+<a href="/back" data-i18n-aria-label="back_to_library">‹</a>
 <div class="book-heading"><div id="title"></div><div id="author" hidden></div></div>
 <div class="top-actions">
-<button id="night" aria-pressed="false"><span class="sr-only">Ночной режим</span>
+<button id="night" aria-pressed="false"><span class="sr-only" data-i18n="night_mode"></span>
 <svg class="theme-icon" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
 <g class="sun"><circle cx="12" cy="12" r="4"/><path d="M12 2v3m0 14v3M2 12h3m14 0h3M5 5l2 2m10 10 2 2M5 19l2-2M17 7l2-2"/></g>
 <path class="moon" d="M20.8 14.6A9 9 0 0 1 9.4 3.2a9 9 0 1 0 11.4 11.4Z"/>
 </svg></button>
-<button id="find" aria-controls="navigation" aria-expanded="false" aria-label="Поиск и навигация"><span class="search-icon" aria-hidden="true"></span></button>
-<button id="more" aria-controls="options-menu" aria-expanded="false" aria-label="Дополнительные действия"><span aria-hidden="true">⋮</span></button>
+<button id="find" aria-controls="navigation" aria-expanded="false" data-i18n-aria-label="search_and_navigation"><span class="search-icon" aria-hidden="true"></span></button>
+<button id="more" aria-controls="options-menu" aria-expanded="false" data-i18n-aria-label="more_actions"><span aria-hidden="true">⋮</span></button>
 </div>
 </nav>
 <footer class="reader-panel">
-<div class="compact-progress"><progress id="compact-track" max="1" value="0" aria-label="Прогресс чтения"></progress><button id="last-page-next" hidden>Следующий том <span aria-hidden="true">→</span></button><span id="compact-page"></span></div>
+<div class="compact-progress"><progress id="compact-track" max="1" value="0" data-i18n-aria-label="reading_progress"></progress><button id="last-page-next" hidden><span data-i18n="next_volume"></span> <span aria-hidden="true">→</span></button><span id="compact-page"></span></div>
+<button id="return-to-reading" type="button" data-i18n-aria-label="return_to_reading" data-i18n-aria-description="hold_to_hide" data-i18n-title="return_to_reading" hidden>
+<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m9 5-5 5 5 5M4 10h10a4.5 4.5 0 0 1 0 9h-2"/></svg></button>
 <div id="reading-time" hidden></div>
-<div class="page-line"><button id="previous" aria-label="Предыдущая страница">‹</button><div class="page-slider-wrap"><div id="chapter-marks" aria-hidden="true"></div><input type="range" id="page-slider" min="1" max="1" value="1" aria-label="Номер страницы" disabled></div><button id="position" aria-label="Перейти к странице" disabled>…</button><button id="next" aria-label="Следующая страница">›</button></div>
+<div class="page-line"><button id="previous" data-i18n-aria-label="previous_page">‹</button><div class="page-slider-wrap"><div id="chapter-marks" aria-hidden="true"></div><input type="range" id="page-slider" min="1" max="1" value="1" data-i18n-aria-label="page_number_label" disabled></div><button id="position" data-i18n-aria-label="go_to_page" disabled>…</button><button id="next" data-i18n-aria-label="next_page">›</button></div>
 </footer>
-<section id="navigation" class="reader-dropdown" aria-label="Поиск и навигация" hidden>
-<div class="menu-items"><button id="return-to-reading" hidden>Вернуться к месту чтения</button><button id="chapters">Оглавление</button><button id="jump-menu">Перейти к странице</button></div>
-<form id="word-form"><input id="word-query" type="search" enterkeyhint="search" maxlength="128" required aria-label="Слово или фраза" placeholder="Слово или фраза"><button type="submit">Найти</button></form>
+<section id="navigation" class="reader-dropdown" data-i18n-aria-label="search_and_navigation" hidden>
+<div class="menu-items"><button id="chapters" data-i18n="table_of_contents"></button><button id="jump-menu" data-i18n="go_to_page"></button></div>
+<form id="word-form"><input id="word-query" type="search" enterkeyhint="search" maxlength="128" data-i18n-aria-label="search_phrase" data-i18n-placeholder="search_phrase"><button id="word-submit" type="submit" data-i18n-aria-label="find" disabled><span class="search-icon" aria-hidden="true"></span></button></form>
 <p id="word-status" role="status"></p>
 <div id="word-results" class="menu-items"></div>
 </section>
-<section id="options-menu" class="reader-dropdown" aria-label="Действия" hidden>
-<div class="menu-items"><button id="bookmarks-menu" disabled>Закладки</button><button id="read-mark" disabled>Отметить прочитанной</button><button id="next-volume" hidden>Следующий том</button><button id="share-book">Поделиться файлом</button><button id="settings">Настройки чтения</button><button id="help-menu">Справка</button><button id="orientation-menu">Ориентация экрана</button></div>
+<section id="options-menu" class="reader-dropdown" data-i18n-aria-label="actions" hidden>
+<div class="menu-items"><button id="settings" data-i18n="reading_settings"></button><button id="read-aloud" disabled data-i18n="read_aloud"></button><button id="bookmarks-menu" disabled data-i18n="bookmarks"></button><button id="read-mark" disabled data-i18n="mark_finished"></button><button id="next-volume" hidden data-i18n="next_volume"></button><button id="share-book" data-i18n="share_file"></button><button id="help-menu" data-i18n="help"></button><button id="orientation-menu" data-i18n="screen_orientation"></button></div>
 </section>
-<dialog id="bookmarks"><div class="dialog-title"><strong>Закладки</strong><button type="button" data-close aria-label="Закрыть закладки">×</button></div>
-<form id="bookmark-form"><input id="bookmark-note" maxlength="160" placeholder="Заметка (необязательно)" aria-label="Заметка к закладке"><button type="submit">Добавить</button></form>
-<p id="bookmarks-empty">Пока нет закладок</p><div id="bookmark-entries"></div></dialog>
-<dialog id="series-end"><div class="dialog-title"><strong id="series-end-title"></strong><button type="button" data-close aria-label="Закрыть">×</button></div>
+<dialog id="bookmarks"><div class="dialog-title"><strong data-i18n="bookmarks"></strong><button type="button" data-close data-i18n-aria-label="close_bookmarks">×</button></div>
+<form id="bookmark-form"><input id="bookmark-note" maxlength="160" data-i18n-placeholder="note_optional" data-i18n-aria-label="bookmark_note"><button type="submit" data-i18n="add"></button></form>
+<div id="bookmark-feedback" hidden><span id="bookmark-feedback-text" role="status"></span><button id="bookmark-undo" type="button" data-i18n="undo"></button></div>
+<p id="bookmarks-empty" data-i18n="bookmarks_empty"></p><div id="bookmark-entries"></div></dialog>
+<dialog id="series-end"><div class="dialog-title"><strong id="series-end-title"></strong><button type="button" data-close data-i18n-aria-label="close">×</button></div>
 <p id="series-end-book" hidden></p><button id="series-end-action"></button></dialog>
-<dialog id="orientation"><div class="dialog-title"><strong>Ориентация экрана</strong><button type="button" data-close aria-label="Закрыть">×</button></div>
-<div class="menu-items"><button data-orientation="system">Системная</button><button data-orientation="portrait">Книжная</button><button data-orientation="landscape">Альбомная</button></div>
+<dialog id="orientation"><div class="dialog-title"><strong data-i18n="screen_orientation"></strong><button type="button" data-close data-i18n-aria-label="close">×</button></div>
+<div class="menu-items"><button data-orientation="system" data-i18n="system_orientation"></button><button data-orientation="portrait" data-i18n="portrait"></button><button data-orientation="landscape" data-i18n="landscape"></button></div>
 </dialog>
-<dialog id="help"><div class="dialog-title"><strong>Справка</strong><button type="button" data-close aria-label="Закрыть">×</button></div>
-<p>Касание центра открывает и закрывает меню чтения.</p>
-<p>В режиме страниц касания слева и справа листают книгу. Вертикальный свайп у левого края меняет яркость.</p>
-<p>В схеме для одной руки касание у выбранного края листает вперёд, а чуть ближе к центру — назад.</p>
-<p>Через лупу можно открыть оглавление, перейти к странице или найти слово в тексте.</p>
-<p>Чтобы сохранить цитату, выделите текст и выберите «В закладки».</p>
-<p>После перехода или быстрого пролистывания лупа открывает действие «Вернуться к месту чтения».</p>
+<dialog id="help"><div class="dialog-title"><strong data-i18n="help"></strong><button type="button" data-close data-i18n-aria-label="close">×</button></div>
+<p data-i18n="help_menu"></p>
+<p data-i18n="help_page_turns"></p>
+<p data-i18n="help_one_hand"></p>
+<p data-i18n="help_search"></p>
+<p data-i18n="help_quote"></p>
+<p data-i18n="help_return"></p>
 </dialog>
-<dialog id="toc"><div class="dialog-title"><strong>Оглавление</strong><button type="button" data-close aria-label="Закрыть оглавление">×</button></div><div id="entries"></div></dialog>
-<dialog id="jump"><div class="dialog-title"><strong>Перейти к странице</strong><button type="button" data-close aria-label="Закрыть">×</button></div>
-<form id="jump-form"><label for="page-number" id="page-description">Номер страницы</label><input id="page-number" type="text" inputmode="numeric" pattern="[0-9]+" required aria-label="Номер страницы"><button type="submit">Перейти</button><div id="page-error" role="status"></div></form></dialog>
-<dialog id="preview"><div class="dialog-title"><strong id="preview-title">Ссылка</strong><button type="button" data-close aria-label="Закрыть ссылку">×</button></div><div id="preview-content"></div></dialog>
+<dialog id="toc"><div class="dialog-title"><strong data-i18n="table_of_contents"></strong><button type="button" data-close data-i18n-aria-label="close_contents">×</button></div><div id="entries"></div></dialog>
+<dialog id="jump"><div class="dialog-title"><strong data-i18n="go_to_page"></strong><button type="button" data-close data-i18n-aria-label="close">×</button></div>
+<form id="jump-form"><label for="page-number" id="page-description" data-i18n="page_number_label"></label><input id="page-number" type="text" inputmode="numeric" pattern="[0-9]+" required data-i18n-aria-label="page_number_label"><button type="submit" data-i18n="go"></button><div id="page-error" role="status"></div></form></dialog>
+<dialog id="preview"><div class="dialog-title"><strong id="preview-title" data-i18n="link"></strong><button type="button" data-close data-i18n-aria-label="close_link">×</button></div><div id="preview-content"></div></dialog>
+<dialog id="image-viewer" data-i18n-aria-label="illustration">
+<div class="image-viewport" tabindex="-1" autofocus><img alt="" hidden draggable="false"><p role="status" hidden></p></div>
+<div class="image-actions">
+<button type="button" data-image-zoom data-i18n-aria-label="zoom_in"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10" cy="10" r="6"/><path d="m14.5 14.5 5 5M7.5 10h5"/><path class="zoom-plus" d="M10 7.5v5"/></svg></button>
+<button type="button" data-close data-i18n-aria-label="close"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg></button>
+</div>
+</dialog>
 <script src="./reader.js" type="module"></script></body></html>

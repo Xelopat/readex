@@ -1,20 +1,212 @@
 package ru.readex.reader;
 
 import android.app.Activity;
+import android.app.AlertDialog;
+import android.content.BroadcastReceiver;
+import android.content.Context;
+import android.content.Intent;
+import android.content.IntentFilter;
+import android.content.res.ColorStateList;
 import android.graphics.Color;
+import android.graphics.Typeface;
+import android.graphics.drawable.GradientDrawable;
 import android.os.Build;
+import android.os.Bundle;
+import android.os.SystemClock;
+import android.text.SpannableString;
+import android.text.Spanned;
+import android.text.style.TypefaceSpan;
+import android.view.ContextThemeWrapper;
+import android.view.Gravity;
 import android.view.View;
+import android.view.ViewGroup;
+import android.view.ViewTreeObserver;
 import android.view.WindowInsets;
+import android.view.WindowInsetsController;
+import android.widget.AbsListView;
+import android.widget.CheckedTextView;
+import android.widget.Switch;
+import android.widget.TextView;
+
+import org.json.JSONException;
+import org.json.JSONObject;
+import java.util.function.Consumer;
 
 class Surface extends Activity {
     static final int PAPER = Color.rgb(245,248,249), INK = Color.rgb(25,36,44),
         MUTED = Color.rgb(77,92,102), GREEN = Color.rgb(36,86,113);
+    ReadingAppearance appearance;
+    private View surfaceRoot;
+    private static int resumedSurfaces;
+    private static long accumulatedForeground=-1,foregroundStarted;
+    private final BroadcastReceiver themeClock=new BroadcastReceiver(){
+        @Override public void onReceive(Context context,Intent intent){onThemeClockChanged();}
+    };
+
+    @Override protected void onCreate(Bundle state){
+        refreshAppearance();
+        setTheme(appearance.dark?android.R.style.Theme_Material_NoActionBar:android.R.style.Theme_Material_Light_NoActionBar);
+        super.onCreate(state);
+    }
+
+    long activeAppMillis(){
+        if(accumulatedForeground<0)accumulatedForeground=getSharedPreferences("app-foreground",MODE_PRIVATE).getLong("active-millis",0);
+        return accumulatedForeground+(resumedSurfaces==0?0:SystemClock.elapsedRealtime()-foregroundStarted);
+    }
+
+    @Override protected void onResume(){
+        super.onResume();
+        activeAppMillis();
+        if(resumedSurfaces++==0)foregroundStarted=SystemClock.elapsedRealtime();
+        IntentFilter clock=new IntentFilter(Intent.ACTION_TIME_TICK);
+        clock.addAction(Intent.ACTION_TIME_CHANGED);
+        clock.addAction(Intent.ACTION_TIMEZONE_CHANGED);
+        if(Build.VERSION.SDK_INT>=33)registerReceiver(themeClock,clock,Context.RECEIVER_NOT_EXPORTED);
+        else registerReceiver(themeClock,clock);
+    }
+
+    @Override protected void onPause(){
+        unregisterReceiver(themeClock);
+        if(resumedSurfaces==1){
+            accumulatedForeground=activeAppMillis();
+            getSharedPreferences("app-foreground",MODE_PRIVATE).edit().putLong("active-millis",accumulatedForeground).apply();
+        }
+        resumedSurfaces--;
+        super.onPause();
+    }
+
+    void refreshAppearance(){
+        String saved=ReadingSettingsActivity.activeOptions(this);
+        try{applyAppearance(new JSONObject(saved.isEmpty()?"{}":saved));}
+        catch(JSONException e){applyAppearance(new JSONObject());}
+    }
+
+    void onThemeClockChanged(){refreshAppearance();}
+
+    void applyAppearance(JSONObject options){
+        ReadingAppearance next=ReadingAppearance.read(this,options,appearance);
+        if(next==appearance)return;
+        appearance=next;
+        if(surfaceRoot!=null){
+            paintSurface();
+            paintTree(surfaceRoot,false);
+        }
+    }
+
+    @SuppressWarnings("unchecked")
+    void bindAppearance(View view,Consumer<ReadingAppearance> update){
+        Consumer<ReadingAppearance> old=(Consumer<ReadingAppearance>)view.getTag(R.id.reading_appearance_binding);
+        view.setTag(R.id.reading_appearance_binding,old==null?update:old.andThen(update));
+        update.accept(appearance);
+    }
+
+    void themedText(TextView text,int role,int weight){
+        bindAppearance(text,a->{
+            text.setTypeface(a.typeface,weight);
+            text.setTextColor(role==MUTED?a.muted:role==GREEN?a.accent:a.ink);
+            text.setHintTextColor(a.muted);
+        });
+    }
+
+    ReadingStartupView openingBookScreen(){
+        ReadingStartupView loading=new ReadingStartupView(this);
+        loading.setText(R.string.opening_book);
+        loading.setTextSize(16);
+        loading.setGravity(Gravity.CENTER);
+        loading.setPadding(dp(24),dp(24),dp(24),dp(24));
+        loading.setClickable(true);
+        themedText(loading,MUTED,Typeface.NORMAL);
+        bindAppearance(loading,a->loading.setBackgroundColor(a.paper));
+        return loading;
+    }
+
+    void themedSwitch(Switch toggle){
+        themedText(toggle,INK,Typeface.NORMAL);
+        bindAppearance(toggle,a->{
+            int[][] states={new int[]{android.R.attr.state_checked},new int[]{}};
+            toggle.setThumbTintList(new ColorStateList(states,new int[]{a.accent,a.muted}));
+            toggle.setTrackTintList(new ColorStateList(states,new int[]{a.pressed,a.line}));
+        });
+    }
+
+    void repaint(View view){paintTree(view,false);}
+
+    @SuppressWarnings("unchecked")
+    private void paintTree(View view,boolean dialog){
+        Consumer<ReadingAppearance> bind=(Consumer<ReadingAppearance>)view.getTag(R.id.reading_appearance_binding);
+        if(bind!=null)bind.accept(appearance);
+        else if(dialog&&view instanceof TextView){
+            TextView text=(TextView)view;
+            Typeface face=text.getTypeface();
+            text.setTypeface(appearance.typeface,face==null?Typeface.NORMAL:face.getStyle());
+            text.setTextColor(text.isEnabled()?appearance.ink:appearance.muted);
+            text.setHintTextColor(appearance.muted);
+        }
+        if(dialog&&view instanceof CheckedTextView)
+            ((CheckedTextView)view).setCheckMarkTintList(ColorStateList.valueOf(appearance.accent));
+        if(view instanceof ViewGroup){
+            ViewGroup group=(ViewGroup)view;
+            for(int i=0;i<group.getChildCount();i++)paintTree(group.getChildAt(i),dialog);
+        }
+    }
+
+    Context menuContext(){
+        return new ContextThemeWrapper(this,appearance.dark?android.R.style.Theme_Material:android.R.style.Theme_Material_Light);
+    }
+
+    CharSequence menuLabel(String title){
+        if(Build.VERSION.SDK_INT<28||title.isEmpty())return title;
+        SpannableString label=new SpannableString(title);
+        label.setSpan(new TypefaceSpan(appearance.typeface),0,label.length(),Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+        return label;
+    }
+
+    AlertDialog.Builder dialog(){
+        return new AlertDialog.Builder(this,appearance.dark?android.R.style.Theme_Material_Dialog_Alert:
+                android.R.style.Theme_Material_Light_Dialog_Alert){
+            @Override public AlertDialog create(){
+                AlertDialog alert=super.create();
+                if(alert.getWindow()==null)return alert;
+                GradientDrawable panel=new GradientDrawable();
+                panel.setColor(appearance.paper);
+                panel.setCornerRadius(dp(12));
+                alert.getWindow().setBackgroundDrawable(panel);
+                View decor=alert.getWindow().getDecorView();
+                decor.getViewTreeObserver().addOnPreDrawListener(new ViewTreeObserver.OnPreDrawListener(){
+                    @Override public boolean onPreDraw(){
+                        decor.getViewTreeObserver().removeOnPreDrawListener(this);
+                        paintDialog(alert,decor);
+                        return false;
+                    }
+                });
+                return alert;
+            }
+        };
+    }
+
+    private void paintDialog(AlertDialog alert,View decor){
+        paintTree(decor,true);
+        if(alert.getListView()!=null)alert.getListView().setOnScrollListener(new AbsListView.OnScrollListener(){
+            @Override public void onScrollStateChanged(AbsListView view,int state){}
+            @Override public void onScroll(AbsListView view,int first,int visible,int total){paintTree(view,true);}
+        });
+    }
+
+    private void paintSurface(){
+        surfaceRoot.setBackground(appearance.background(getResources()));
+        getWindow().setStatusBarColor(Build.VERSION.SDK_INT>=30?Color.TRANSPARENT:appearance.paper);
+        getWindow().setNavigationBarColor(appearance.paper);
+        if(Build.VERSION.SDK_INT>=30){
+            WindowInsetsController bars=getWindow().getInsetsController();
+            int flags=WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS|WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS;
+            if(bars!=null)bars.setSystemBarsAppearance(appearance.dark?0:flags,flags);
+        }else getWindow().getDecorView().setSystemUiVisibility(appearance.dark?0:
+            View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR|View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR);
+    }
+
     int dp(int value) { return Math.round(value * getResources().getDisplayMetrics().density); }
     void mount(View root) { mount(root,true); }
     void mount(View root,boolean keyboardInsets) {
-        getWindow().setStatusBarColor(PAPER);
-        getWindow().setNavigationBarColor(PAPER);
-        getWindow().getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR | View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR);
         if (Build.VERSION.SDK_INT >= 30) {
             getWindow().setDecorFitsSystemWindows(false);
             root.setOnApplyWindowInsetsListener((v, insets) -> {
@@ -25,7 +217,7 @@ class Surface extends Activity {
                 return insets;
             });
         }
-        root.setBackgroundColor(PAPER);
         setContentView(root);
+        if(keyboardInsets){surfaceRoot=root;paintSurface();}
     }
 }

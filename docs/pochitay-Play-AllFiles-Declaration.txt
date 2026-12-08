@@ -1,0 +1,38 @@
+pochitay для Google Play
+
+Пакет ru.readex.reader · Разрешение MANAGE_EXTERNAL_STORAGE · Категория «Управление документами» (Document management)
+
+Основная функция
+
+pochitay — читалка и библиотека локальных книг и документов. После выдачи доступа приложение автоматически находит поддерживаемые файлы в общей памяти, включая «Загрузки» и доступные съёмные накопители, и добавляет их в библиотеку. Пользователь может открыть найденный файл, поделиться им или удалить его с устройства по явной команде. Поиск и индексация выполняются на устройстве.
+
+Почему нужен доступ ко всем файлам
+
+Системный выбор файлов даёт доступ к выбранным документам или папкам. На Android 11+ он исключает «Загрузки» из папок, к которым можно выдать доступ целиком. Для чужих загрузок MediaStore требует использовать системный выбор. Эти API подходят для открытия выбранной книги. Для автоматического обнаружения новых EPUB, FB2 и других поддерживаемых файлов в разных папках нужен доступ к общей памяти.
+
+Как пользователь выдаёт доступ
+
+В пустой библиотеке пользователь нажимает «Найти книги». pochitay объясняет назначение доступа и открывает системный экран «Доступ ко всем файлам». Пользователь сам включает разрешение. Функция «Открыть файл» через системное окно доступна и без этого разрешения.
+
+English text for Play Console
+
+Core functionality
+
+pochitay is an offline reader and library for local books and documents. With permission, it automatically finds supported files in shared storage, including Downloads and readable removable storage. Users can open discovered files and explicitly choose to share or delete them. Discovery and indexing run on the device.
+
+Why All files access is needed
+
+The system picker grants access to selected documents or folders. On Android 11 and later, it excludes Downloads from whole-folder grants. MediaStore requires the system picker for downloads created by other apps. These APIs can open a selected book. All files access supports automatic discovery of new EPUB, FB2, and other supported files across shared storage.
+
+User consent
+
+In the empty library, the user taps Find Books. pochitay explains the purpose of the permission and opens Android's All files access settings. The user chooses whether to grant access. The system file picker remains available to open individual files without this permission.
+
+Что показать в видео для проверки
+
+1. Положить тестовую книгу EPUB в «Загрузки» и открыть pochitay с пустой библиотекой.
+2. Нажать «Найти книги», показать пояснение внутри pochitay и включить разрешение на системном экране.
+3. Вернуться в pochitay и открыть книгу, автоматически найденную в «Загрузках».
+4. Добавить другой тестовый файл в «Загрузки» через файловый менеджер. Вернуться в библиотеку и показать, что новая книга появилась при обновлении библиотеки.
+
+Правила Google Play о доступе ко всем файлам — https://support.google.com/googleplay/android-developer/answer/10467955?hl=ru · Декларация разрешений — https://support.google.com/googleplay/android-developer/answer/9214102?hl=ru · Ограничения системного выбора папок — https://developer.android.com/training/data-storage/shared/documents-files#directory-access-restrictions · Доступ к чужим загрузкам через MediaStore — https://developer.android.com/training/data-storage/shared/media

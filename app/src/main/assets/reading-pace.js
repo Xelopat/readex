@@ -1,3 +1,5 @@
+import {t} from './i18n.js'
+
 const minimumSeconds=3
 const idleSeconds=90
 const sampleLimit=12
@@ -37,9 +39,11 @@ export class ReadingPace {
 }
 
 export function readingTimeLabel(seconds){
-    if(seconds==null)return 'До конца · нужна пара прочитанных страниц'
+    if(seconds==null)return t('reading_time_pending')
     const minutes=Math.ceil(seconds/60)
-    if(seconds<60)return 'До конца · меньше минуты'
+    if(seconds<60)return t('reading_under_minute')
     const hours=Math.floor(minutes/60)
-    return 'До конца · ≈ '+(hours?hours+' ч'+(minutes%60?' '+minutes%60+' мин':''):minutes+' мин')
+    const remaining=minutes%60
+    const duration=hours?(remaining?t('reading_hours_minutes',hours,remaining):t('reading_hours',hours)):t('reading_minutes',minutes)
+    return t('reading_time_remaining',duration)
 }

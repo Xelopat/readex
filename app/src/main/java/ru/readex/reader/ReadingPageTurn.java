@@ -30,16 +30,12 @@ final class ReadingPageTurn extends View {
         root.addView(this,new FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT,0));
     }
 
-    void setTopInset(int topInset){
-        clear();
-        this.topInset=topInset;
-    }
-
-    void start(int direction,int edge,float portion){
-        if(active!=0||web.getWidth()<=0||web.getHeight()<=topInset)return;
-        int height=Math.min(web.getHeight()-topInset,Math.round(web.getHeight()*Math.max(.15f,Math.min(.99f,portion))));
+    void start(int direction,int edge,float top,float bottom){
+        if(active!=0||web.getWidth()<=0||web.getHeight()<=0)return;
+        topInset=Math.round(web.getHeight()*Math.max(0f,Math.min(1f,top)));
+        int height=Math.round(web.getHeight()*Math.max(0f,Math.min(1f,bottom)))-topInset;
         int token=++sequence;
-        previous=snapshot(height);
+        previous=height>0?snapshot(height):null;
         if(previous==null){
             web.evaluateJavascript("globalThis.completePageTurn?.("+direction+",0)",null);
             return;
@@ -77,6 +73,9 @@ final class ReadingPageTurn extends View {
     }
 
     private Bitmap snapshot(int height){
+        return capture(web,topInset,height);
+    }
+    static Bitmap capture(WebView web,int topInset,int height){
         try{
             Bitmap bitmap=Bitmap.createBitmap(web.getWidth(),height,Bitmap.Config.ARGB_8888);
             Canvas canvas=new Canvas(bitmap);
@@ -91,15 +90,13 @@ final class ReadingPageTurn extends View {
         if(previous==null)return;
         float width=previous.getWidth(),height=previous.getHeight();
         float position=edge*(1f-progress)*width;
-        if(incoming==null&&animation!=null){
-            canvas.save();
+        canvas.save();
+        if(animation!=null){
             if(edge>0)canvas.clipRect(0,0,position,height);
             else canvas.clipRect(width+position,0,width,height);
-            canvas.drawBitmap(previous,0,0,paint);
-            canvas.restore();
-            return;
         }
         canvas.drawBitmap(previous,0,0,paint);
+        canvas.restore();
         if(incoming==null)return;
         float boundary=edge>0?position:width+position;
         float shadow=edge>0?boundary-9:boundary+9;

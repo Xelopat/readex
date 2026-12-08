@@ -1,6 +1,8 @@
 package ru.readex.reader;
 
 import android.graphics.drawable.GradientDrawable;
+import android.content.res.ColorStateList;
+import android.graphics.Typeface;
 import android.view.Gravity;
 import android.view.HapticFeedbackConstants;
 import android.view.MotionEvent;
@@ -41,15 +43,16 @@ final class LibraryRefreshLayout extends FrameLayout {
         indicator.setGravity(Gravity.CENTER);
         indicator.setPadding(host.dp(12),0,host.dp(12),0);
         GradientDrawable background=new GradientDrawable();
-        background.setColor(0xffe9eff3);
         background.setCornerRadius(host.dp(18));
         indicator.setBackground(background);
+        host.bindAppearance(indicator,a->background.setColor(a.control));
         spinner=new ProgressBar(host);
+        host.bindAppearance(spinner,a->spinner.setIndeterminateTintList(ColorStateList.valueOf(a.accent)));
         LinearLayout.LayoutParams spinBox=new LinearLayout.LayoutParams(host.dp(17),host.dp(17));
         spinBox.rightMargin=host.dp(8);
         indicator.addView(spinner,spinBox);
         label=new TextView(host);
-        label.setTextColor(Surface.GREEN);
+        host.themedText(label,Surface.GREEN,Typeface.NORMAL);
         label.setTextSize(13);
         indicator.addView(label);
         addView(indicator,new FrameLayout.LayoutParams(-2,indicatorHeight,Gravity.TOP|Gravity.CENTER_HORIZONTAL));
@@ -136,6 +139,6 @@ final class LibraryRefreshLayout extends FrameLayout {
     }
 
     private void updateLabel(){
-        label.setText(refreshing?"Обновляем…":pull>=trigger?"Отпустите для обновления":"Потяните для обновления");
+        label.setText(refreshing?getContext().getString(R.string.refreshing):pull>=trigger?getContext().getString(R.string.release_to_refresh):getContext().getString(R.string.pull_to_refresh));
     }
 }

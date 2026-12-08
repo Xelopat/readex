@@ -1,40 +1,64 @@
 param(
     [string]$Sdk = $env:ANDROID_HOME,
-    [string]$Jdk = $env:JAVA_HOME
+    [string]$Jdk = $env:JAVA_HOME,
+    [string]$Kotlin
 )
 $ErrorActionPreference = 'Stop'
 $PSNativeCommandUseErrorActionPreference = $true
 if (!$Sdk) { $Sdk = Join-Path $env:USERPROFILE 'AppData/Local/Android/sdk' }
 if (!$Jdk) { $Jdk = 'C:/Program Files/Android/Android Studio/jbr' }
+if (!$Kotlin) { $Kotlin = 'C:/Program Files/Android/Android Studio/plugins/Kotlin/kotlinc' }
+$kotlinRuntime = Join-Path $Kotlin 'lib/kotlin-stdlib.jar'
+if (!(Test-Path -LiteralPath "$Kotlin/lib/kotlin-compiler.jar") -or !(Test-Path -LiteralPath $kotlinRuntime)) {
+    throw 'Use -Kotlin to specify the Kotlin compiler directory from Android Studio.'
+}
 $env:JAVA_HOME = $Jdk
 $env:Path = (Join-Path $Jdk 'bin') + ';' + $env:Path
 $tools = Join-Path $Sdk 'build-tools/36.0.0'
 $android = Join-Path $Sdk 'platforms/android-36/android.jar'
 $src = Join-Path $PSScriptRoot 'app/src/main'
-$work = Join-Path $PSScriptRoot 'build/sdk'
+$pen = Join-Path $PSScriptRoot 'third_party/spen-remote-open'
+$signing = Join-Path $PSScriptRoot 'build/sdk'
+$work = Join-Path $PSScriptRoot 'build/sdk-open-spen'
 $out = Join-Path $PSScriptRoot 'build/outputs'
+$apkName = 'pochitay.apk'
+$versionName = '0.18.33'
 $classes = Join-Path $work 'classes'
 $generated = Join-Path $work 'generated'
-New-Item -ItemType Directory -Force $classes,$out,$generated | Out-Null
+$aidlGenerated = Join-Path $work 'aidl'
+New-Item -ItemType Directory -Force $classes,$out,$generated,$aidlGenerated,$signing | Out-Null
 & "$tools/aapt2.exe" compile --dir "$src/res" -o "$work/resources.zip"
-(Get-Content "$src/AndroidManifest.xml" -Raw).Replace('<manifest ', '<manifest package="ru.readex.reader" ') | Set-Content "$work/AndroidManifest.xml" -Encoding utf8
-& "$tools/aapt2.exe" link -I $android --manifest "$work/AndroidManifest.xml" --java $generated --min-sdk-version 26 --target-sdk-version 35 --version-code 21 --version-name 0.14 -o "$work/resources.apk" "$work/resources.zip"
+[xml]$manifest = Get-Content "$src/AndroidManifest.xml" -Raw
+$manifest.DocumentElement.SetAttribute('package', 'ru.readex.reader')
+$manifest.Save("$work/AndroidManifest.xml")
+& "$tools/aapt2.exe" link -I $android --manifest "$work/AndroidManifest.xml" --java $generated --min-sdk-version 26 --target-sdk-version 36 --version-code 64 --version-name $versionName -o "$work/resources.apk" "$work/resources.zip"
 Add-Type -AssemblyName System.IO.Compression.FileSystem
 $apk = [System.IO.Compression.ZipFile]::Open("$work/resources.apk", 'Update')
 try {
-    $assetRoot = (Resolve-Path "$src/assets").Path
-    foreach ($asset in Get-ChildItem -LiteralPath $assetRoot -Recurse -File) {
-        # APK entries consistently use forward slashes, including on Windows.
-        $relative = $asset.FullName.Substring($assetRoot.Length + 1).Replace('\', '/')
-        [void][System.IO.Compression.ZipFileExtensions]::CreateEntryFromFile($apk, $asset.FullName, "assets/$relative")
+    foreach ($assetDir in @("$src/assets", "$pen/assets")) {
+        $assetRoot = (Resolve-Path $assetDir).Path
+        foreach ($asset in Get-ChildItem -LiteralPath $assetRoot -Recurse -File) {
+            # APK entries consistently use forward slashes, including on Windows.
+            $relative = $asset.FullName.Substring($assetRoot.Length + 1).Replace('\', '/')
+            [void][System.IO.Compression.ZipFileExtensions]::CreateEntryFromFile($apk, $asset.FullName, "assets/$relative")
+        }
     }
 } finally {
     $apk.Dispose()
 }
-$sources = (Get-ChildItem "$src/java",$generated -Recurse -Filter '*.java').FullName
-& "$Jdk/bin/javac.exe" --release 11 -encoding UTF-8 -classpath $android -d $classes @sources
-$bytecode = (Get-ChildItem $classes -Recurse -Filter '*.class').FullName
-& "$tools/d8.bat" --min-api 26 --lib $android --output $work @bytecode
+$aidlRoot = (Resolve-Path "$pen/aidl").Path
+$aidlSources = (Get-ChildItem $aidlRoot -Recurse -Filter '*.aidl').FullName
+& "$tools/aidl.exe" --lang=java --min_sdk_version=26 "--include=$aidlRoot" "--out=$aidlGenerated" @aidlSources
+$aidlJava = (Get-ChildItem $aidlGenerated -Recurse -Filter '*.java').FullName
+$kotlinSources = (Get-ChildItem "$pen/java" -Recurse -Filter '*.kt').FullName
+$kotlinClasspath = @($android, $kotlinRuntime) -join [IO.Path]::PathSeparator
+& "$Jdk/bin/java.exe" -cp "$Kotlin/lib/*" org.jetbrains.kotlin.cli.jvm.K2JVMCompiler -no-stdlib -no-reflect `
+    -jvm-target 11 -classpath $kotlinClasspath -d $classes @kotlinSources @aidlJava
+$sources = (Get-ChildItem @("$src/java", $generated) -Recurse -Filter '*.java').FullName + $aidlJava
+$javaClasspath = @($kotlinClasspath, $classes) -join [IO.Path]::PathSeparator
+& "$Jdk/bin/javac.exe" --release 11 -encoding UTF-8 -classpath $javaClasspath -d $classes @sources
+& "$Jdk/bin/jar.exe" cf "$work/classes.jar" -C $classes .
+& "$tools/d8.bat" --min-api 26 --lib $android --output $work "$work/classes.jar" $kotlinRuntime
 & "$Jdk/bin/jar.exe" uf "$work/resources.apk" -C $work classes.dex
 $ndk = Join-Path $Sdk 'ndk/28.2.13676358/toolchains/llvm/prebuilt/windows-x86_64'
 $abis = [ordered]@{'arm64-v8a'='aarch64';'armeabi-v7a'='armv7a';'x86_64'='x86_64';'x86'='i686'}
@@ -44,10 +68,10 @@ foreach ($abi in $abis.Keys) {
 }
 & "$Jdk/bin/jar.exe" uf "$work/resources.apk" -C $work lib
 & "$tools/zipalign.exe" -f 4 "$work/resources.apk" "$work/aligned.apk"
-$keystore = "$work/readex-debug.jks"
+$keystore = "$signing/readex-debug.jks"
 if (!(Test-Path -LiteralPath $keystore)) {
     & "$Jdk/bin/keytool.exe" -genkeypair -keystore $keystore -storepass android -keypass android -alias readex -dname 'CN=Readex Debug' -keyalg RSA -keysize 2048 -validity 3650
 }
-& "$tools/apksigner.bat" sign --ks $keystore --ks-pass pass:android --key-pass pass:android --out "$out/Readex.apk" "$work/aligned.apk"
-& "$tools/apksigner.bat" verify "$out/Readex.apk"
-Write-Output "$out/Readex.apk"
+& "$tools/apksigner.bat" sign --ks $keystore --ks-pass pass:android --key-pass pass:android --out "$out/$apkName" "$work/aligned.apk"
+& "$tools/apksigner.bat" verify "$out/$apkName"
+Write-Output "$out/$apkName"

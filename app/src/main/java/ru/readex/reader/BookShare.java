@@ -21,9 +21,22 @@ import org.json.JSONException;
 
 import java.io.File;
 import java.io.FileNotFoundException;
+import java.io.FileOutputStream;
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.InterruptedIOException;
+import java.text.Normalizer;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.HashSet;
+import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
+import java.util.zip.Deflater;
+import java.util.zip.ZipEntry;
+import java.util.zip.ZipOutputStream;
 
 public final class BookShare extends ContentProvider {
     private static final String AUTHORITY="ru.readex.reader.share";
@@ -34,37 +47,144 @@ public final class BookShare extends ContentProvider {
     }
 
     static void openChooser(Activity activity,Book book){
-        long size=book.size;
-        if(!book.isDocument()){
-            File file=new File(book.location);
-            if(!file.isFile()||!file.canRead()){
-                Toast.makeText(activity,"Файл книги недоступен",Toast.LENGTH_SHORT).show();
-                return;
-            }
-            size=file.length();
+        try{prepare(activity,Collections.singletonList(book),false).choose(activity);}
+        catch(IOException|SecurityException failure){
+            Toast.makeText(activity,failureMessage(failure),Toast.LENGTH_SHORT).show();
         }
-        String token=UUID.randomUUID().toString();
-        String mime=mimeType(book.name);
+    }
+
+    static int failureMessage(Exception failure){
+        return failure instanceof FileNotFoundException||failure instanceof SecurityException?
+            R.string.book_file_unavailable:R.string.prepare_share_failed;
+    }
+
+    static Transfer prepare(Context context,List<Book> books,boolean archive) throws IOException {
+        if(books.isEmpty())throw new FileNotFoundException();
+        File packed=archive?pack(context,books):null;
+        try{
+            List<Book> files=archive?Collections.singletonList(new Book("pochitay-books.zip",packed.getAbsolutePath())):books;
+            return register(context,files,packed);
+        }catch(IOException|RuntimeException failure){
+            if(packed!=null)packed.delete();
+            throw failure;
+        }
+    }
+
+    private static synchronized Transfer register(Context context,List<Book> files,File packed) throws IOException {
         long now=System.currentTimeMillis();
-        SharedPreferences prefs=shares(activity);
+        SharedPreferences prefs=shares(context);
         SharedPreferences.Editor edit=prefs.edit();
         for(Map.Entry<String,?> entry:prefs.getAll().entrySet()){
             JSONArray saved=parse(entry.getValue());
-            if(saved==null||saved.optLong(4)<=now)edit.remove(entry.getKey());
+            if(saved==null||saved.optLong(4)<=now){
+                edit.remove(entry.getKey());
+                if(saved!=null)deleteArchivedShare(context,saved.optString(1));
+            }
         }
-        JSONArray saved=new JSONArray().put(book.name).put(book.location).put(size).put(mime).put(now+TOKEN_LIFETIME);
-        if(!edit.putString(token,saved.toString()).commit()){
-            Toast.makeText(activity,"Не удалось подготовить файл",Toast.LENGTH_SHORT).show();
-            return;
+        List<String> tokens=new ArrayList<>(files.size());
+        ArrayList<Uri> uris=new ArrayList<>(files.size());
+        ClipData clips=null;
+        String mime=mimeType(files.get(0).name);
+        for(Book book:files){
+            long size=book.size;
+            if(!book.isDocument()){
+                File file=new File(book.location);
+                if(!file.isFile()||!file.canRead())throw new FileNotFoundException(book.name);
+                size=file.length();
+            }
+            String type=mimeType(book.name);
+            mime=commonType(mime,type);
+            String token=UUID.randomUUID().toString();
+            JSONArray saved=new JSONArray().put(book.name).put(book.location).put(size).put(type).put(now+TOKEN_LIFETIME);
+            edit.putString(token,saved.toString());
+            Uri uri=new Uri.Builder().scheme("content").authority(AUTHORITY).appendPath("book").appendPath(token).build();
+            if(clips==null)clips=ClipData.newRawUri(book.name,uri);else clips.addItem(new ClipData.Item(uri));
+            uris.add(uri);
+            tokens.add(token);
         }
-        Uri uri=new Uri.Builder().scheme("content").authority(AUTHORITY).appendPath("book").appendPath(token).build();
-        Intent send=new Intent(Intent.ACTION_SEND).setType(mime).putExtra(Intent.EXTRA_STREAM,uri)
+        if(!edit.commit())throw new IOException("Could not register shared files");
+        boolean multiple=uris.size()>1;
+        Intent send=new Intent(multiple?Intent.ACTION_SEND_MULTIPLE:Intent.ACTION_SEND).setType(mime)
             .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
-        send.setClipData(ClipData.newRawUri(book.name,uri));
-        try{activity.startActivity(Intent.createChooser(send,"Поделиться файлом книги"));}
-        catch(ActivityNotFoundException e){
-            prefs.edit().remove(token).apply();
-            Toast.makeText(activity,"Нет приложения для отправки файла",Toast.LENGTH_SHORT).show();
+        if(multiple)send.putParcelableArrayListExtra(Intent.EXTRA_STREAM,uris);else send.putExtra(Intent.EXTRA_STREAM,uris.get(0));
+        send.setClipData(clips);
+        return new Transfer(send,tokens,packed,multiple);
+    }
+
+    private static String commonType(String first,String second){
+        if(first.equals(second))return first;
+        String family=first.substring(0,first.indexOf('/'));
+        return second.startsWith(family+"/")?family+"/*":"*/*";
+    }
+
+    private static File archiveDirectory(Context context){return new File(context.getCacheDir(),"shared-book-archives");}
+
+    private static void deleteArchivedShare(Context context,String path){
+        File file=new File(path);
+        if(archiveDirectory(context).equals(file.getParentFile()))file.delete();
+    }
+
+    private static File pack(Context context,List<Book> books) throws IOException {
+        File directory=archiveDirectory(context);
+        if(!directory.isDirectory()&&!directory.mkdirs()&&!directory.isDirectory())throw new IOException("No share cache directory");
+        File archive=File.createTempFile("readex-",".zip",directory);
+        byte[] buffer=new byte[64*1024];
+        Set<String> names=new HashSet<>();
+        try(ZipOutputStream zip=new ZipOutputStream(new FileOutputStream(archive))){
+            zip.setLevel(Deflater.BEST_SPEED);
+            for(Book book:books){
+                try(InputStream input=BookMetadata.open(context,book)){
+                    zip.putNextEntry(new ZipEntry(entryName(book.name,names)));
+                    for(int size;(size=input.read(buffer))!=-1;){
+                        if(Thread.currentThread().isInterrupted())throw new InterruptedIOException();
+                        zip.write(buffer,0,size);
+                    }
+                    zip.closeEntry();
+                }
+            }
+        }catch(IOException|RuntimeException failure){
+            archive.delete();
+            throw failure;
+        }
+        return archive;
+    }
+
+    private static String entryName(String original,Set<String> names){
+        String path=original.replace('\\','/');
+        String name=path.substring(path.lastIndexOf('/')+1).replace('\u0000','_');
+        if(name.isEmpty()||name.equals(".")||name.equals(".."))name="book";
+        int dot=Book.extension(name).equals("fbz")&&name.toLowerCase(Locale.ROOT).endsWith(".fb2.zip")?
+            name.length()-8:name.lastIndexOf('.');
+        String base=dot>0?name.substring(0,dot):name;
+        String extension=dot>0?name.substring(dot):"";
+        for(int i=2;!names.add(Normalizer.normalize(name,Normalizer.Form.NFC).toLowerCase(Locale.ROOT));i++)
+            name=base+" ("+i+")"+extension;
+        return name;
+    }
+
+    static final class Transfer {
+        final Intent send;
+        private final List<String> tokens;
+        private final File archive;
+        private final boolean multiple;
+
+        Transfer(Intent send,List<String> tokens,File archive,boolean multiple){
+            this.send=send;this.tokens=tokens;this.archive=archive;this.multiple=multiple;
+        }
+
+        void choose(Activity activity){
+            try{activity.startActivity(Intent.createChooser(send,activity.getString(multiple?R.string.share_selection:R.string.share_book)));}
+            catch(ActivityNotFoundException e){
+                discard(activity);
+                Toast.makeText(activity,R.string.no_sharing_app,Toast.LENGTH_SHORT).show();
+            }
+        }
+
+        void discard(Context context){
+            SharedPreferences.Editor edit=shares(context).edit();
+            for(String token:tokens)edit.remove(token);
+            edit.apply();
+            if(archive!=null)archive.delete();
         }
     }
 
@@ -73,6 +193,7 @@ public final class BookShare extends ContentProvider {
         switch(extension){
             case "epub":return "application/epub+zip";
             case "fb2":return "application/x-fictionbook+xml";
+            case "zip":return "application/zip";
             case "mobi":case "azw":case "azw3":return "application/x-mobipocket-ebook";
             default:
                 String type=MimeTypeMap.getSingleton().getMimeTypeFromExtension(extension);

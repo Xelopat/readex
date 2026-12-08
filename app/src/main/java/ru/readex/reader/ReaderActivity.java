@@ -15,12 +15,15 @@ import android.view.Menu;
 import android.view.MenuItem;
 import android.view.View;
 import android.view.MotionEvent;
+import android.view.ViewConfiguration;
 import android.view.WindowInsets;
 import android.view.WindowInsetsController;
 import android.view.WindowManager;
 import android.webkit.*;
 import android.widget.FrameLayout;
 import android.widget.Toast;
+import org.json.JSONArray;
+import org.json.JSONException;
 import org.json.JSONObject;
 import java.io.*;
 import java.nio.charset.StandardCharsets;
@@ -29,10 +32,15 @@ import java.util.*;
 public class ReaderActivity extends Surface {
     static final String NEXT_VOLUME_ID="next-volume-id",NEXT_VOLUME_TITLE="next-volume-title";
     static final int NEXT_VOLUME_RESULT=RESULT_FIRST_USER;
-    private static final String HOST="appassets.androidplatform.net";
+    static final String HOST="appassets.androidplatform.net";
     static final String ROOT="https://"+HOST;
     private Book book;
     private WebView web;
+    private View readerSurface;
+    private ReadingStartupView openingBook;
+    private long openingGeneration;
+    private final Runnable openingTimeout=this::showOpeningError;
+    private ReadAloudBridge readAloud;
     private PdfRenderer pdf;
     private File pdfCopy, chmCopy;
     private String pdfEntry;
@@ -41,23 +49,28 @@ public class ReaderActivity extends Surface {
     private boolean dialogOpen;
     private boolean openingSettings;
     private ReadingBrightness brightness;
+    private ReadingPen readingPen;
+    private ReadingButtons readingButtons;
     private ReadingStatus readingStatus;
     private ReadingPageTurn pageTurn;
     private static final int PANEL_COLOR=0xff20272e;
     private static final int BOOKMARK_SELECTION_ACTION=0x52444558;
     private int pageTone=PAPER,coverColor=PANEL_COLOR,statusInset;
-    private boolean menuExpanded,readerLaunched,readerReady,leaving;
-    private String volumeKeyMode="system";
-    private final Set<Integer> handledVolumeKeys=new HashSet<>();
+    private boolean menuExpanded,readerLaunched,readerReady,readerCanScroll,hideSystemBars,leaving;
     private ActionMode readingSelection;
+    private boolean readerForeground;
+    private ActionMode selectionOnTouchDown;
+    private float selectionStartX,selectionStartY;
+    private int selectionSlop;
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
+        pageTone=appearance.paper;
         Intent intent=getIntent();
         book=new Book(intent.getStringExtra("name"),intent.getStringExtra("location"),"","",
             intent.getLongExtra("modified",-1),intent.getLongExtra("size",-1));
         readingStatus=new ReadingStatus(this);
         getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_NOTHING);
-        FrameLayout root=new FrameLayout(this); mount(root,false);
+        FrameLayout root=new FrameLayout(this);readerSurface=root;mount(root,false);
         web=new WebView(this){
             @Override public ActionMode startActionMode(ActionMode.Callback callback,int type){
                 HitTestResult hit=getHitTestResult();
@@ -65,9 +78,19 @@ public class ReaderActivity extends Surface {
                 return super.startActionMode(readerSelection?withBookmarkAction(callback):callback,type);
             }
         };
-        web.setBackgroundColor(PAPER);root.addView(web);
+        web.setBackgroundColor(pageTone);root.addView(web);
+        web.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
+        openingBook=openingBookScreen();
+        root.addView(openingBook,new FrameLayout.LayoutParams(-1,-1));
+        showOpeningBook(state!=null||intent.getBooleanExtra("resume",false));
+        readAloud=new ReadAloudBridge(this,web,book.identity,intent.getStringExtra("title"));
         brightness=new ReadingBrightness(this,root,web);
+        readingPen=new ReadingPen(this,web,()->readerReady&&readerCanScroll&&!leaving&&!dialogOpen&&readingSelection==null&&hasWindowFocus());
+        readingButtons=new ReadingButtons(web,()->readerReady&&readerForeground&&hasWindowFocus()&&
+            !leaving&&!openingSettings&&!dialogOpen&&readingSelection==null,()->readerCanScroll,
+            ()->!ReadAloudService.reads(book.identity));
         pageTurn=new ReadingPageTurn(this,root,web);
+        selectionSlop=ViewConfiguration.get(this).getScaledTouchSlop();
         loadCoverColor();
         String orientation=savedOrientation();
         if(Build.VERSION.SDK_INT>=33)getOnBackInvokedDispatcher().registerOnBackInvokedCallback(
@@ -79,39 +102,63 @@ public class ReaderActivity extends Surface {
             @Override public boolean shouldOverrideUrlLoading(WebView w,WebResourceRequest r) {
                 Uri uri=r.getUrl();
                 if(r.isForMainFrame() && "https".equals(uri.getScheme()) && HOST.equals(uri.getHost())){
-                    if("/reader-ready".equals(uri.getPath()))readerReady=true;
+                    if("/reader-ready".equals(uri.getPath())){
+                        readerCanScroll="1".equals(uri.getQueryParameter("scrollable"));
+                        readerReady=true;
+                        readAloud.refresh();
+                        syncReadingClock();
+                        showBookFrame();
+                    }
+                    if("/reader-display".equals(uri.getPath()))showBookFrame();
+                    if("/reader-opening".equals(uri.getPath())&&r.hasGesture())showOpeningBook(false);
+                    if("/reader-cache-page".equals(uri.getPath()))cacheReadingPage(uri.getQueryParameter("at"));
                     if("/back".equals(uri.getPath()))exitToLibrary();
                     if("/reader-read".equals(uri.getPath())&&r.hasGesture()){
                         dialogOpen=false;
-                        readingStatus.setRead(Collections.singleton(book.identity),"1".equals(uri.getQueryParameter("read")));
+                        readingStatus.markFinished(Collections.singleton(book.identity));
                     }
                     if("/reader-next-volume".equals(uri.getPath())&&r.hasGesture()){
                         String next=getIntent().getStringExtra(NEXT_VOLUME_ID);
                         if(next!=null){
-                            if("1".equals(uri.getQueryParameter("finished")))readingStatus.setRead(Collections.singleton(book.identity),true);
+                            if("1".equals(uri.getQueryParameter("finished")))readingStatus.markFinished(Collections.singleton(book.identity));
                             leaveReader(next);
                         }
                     }
                     if("/reader-bars".equals(uri.getPath())){
                         String paper=uri.getQueryParameter("paper");
                         if(paper!=null&&paper.matches("#[0-9a-f]{6}"))pageTone=Color.parseColor(paper);
-                        menuExpanded="1".equals(uri.getQueryParameter("menu"));
+                        boolean expanded="1".equals(uri.getQueryParameter("menu"));
+                        if(menuExpanded!=expanded){
+                            menuExpanded=expanded;
+                            pageTurn.clear();
+                        }
                         paintStatusIcons();
                         if("1".equals(uri.getQueryParameter("save"))&&r.hasGesture())saveReadingOptions();
                     }
-                    if("/reader-overlay".equals(uri.getPath()))dialogOpen="1".equals(uri.getQueryParameter("open"));
+                    if("/reader-overlay".equals(uri.getPath())){
+                        dialogOpen="1".equals(uri.getQueryParameter("open"));
+                        if(dialogOpen){
+                            readingButtons.cancel();
+                            if("1".equals(uri.getQueryParameter("image")))pageTurn.clear();
+                        }
+                    }
                     if("/reader-settings".equals(uri.getPath())&&r.hasGesture()){
                         dialogOpen=false;
                         openReadingSettings();
                     }
                     if("/reader-share".equals(uri.getPath())&&r.hasGesture())BookShare.openChooser(ReaderActivity.this,book);
+                    if("/reader-tts".equals(uri.getPath())&&r.hasGesture()&&readerReady)readAloud.toggle();
                     if("/reader-orientation".equals(uri.getPath())&&r.hasGesture())chooseOrientation(uri.getQueryParameter("mode"));
                     if("/reader-turn".equals(uri.getPath()))beginPageTurn(uri);
+                    if("/reader-turn-interrupt".equals(uri.getPath()))pageTurn.clear();
                     if("/reader-turn-ready".equals(uri.getPath()))finishPageTurn(uri);
                     if("/open-external".equals(uri.getPath())&&r.hasGesture())openExternal(uri.getQueryParameter("url"));
                 }
                 if(!r.isForMainFrame() && uri.toString().startsWith("blob:"+ROOT+"/")) return false;
                 return true;
+            }
+            @Override public void onReceivedError(WebView view,WebResourceRequest request,WebResourceError error){
+                if(request.isForMainFrame())showOpeningError();
             }
             @Override public void onPageFinished(WebView view,String url){
                 if(url.startsWith(ROOT+"/reader.html")){
@@ -135,32 +182,76 @@ public class ReaderActivity extends Surface {
                     WebResourceResponse media=ReadingMedia.response(ReaderActivity.this,path);
                     if(media!=null)return media;
                     String mime=path.endsWith(".js")?"application/javascript":path.endsWith(".css")?"text/css":
-                        path.endsWith(".html")?"text/html":path.endsWith(".png")?"image/png":"text/plain";
+                        path.endsWith(".html")?"text/html":path.endsWith(".png")?"image/png":
+                        path.endsWith(".json")?"application/json":"text/plain";
                     return response(mime,getAssets().open(path.substring(1)));
                 } catch(Exception e){android.util.Log.w("Readex","Cannot read book resource",e);return fail(404);}
             }
         });
-        configureReaderInsets(root,state!=null,orientation);
         applyOrientation(orientation);
+        configureReaderInsets(root,state!=null,orientation);
+    }
+    private void showOpeningBook(boolean resume){
+        openingGeneration++;
+        openingBook.showPreview(resume?book:null);
+        openingBook.setText(R.string.opening_book);
+        openingBook.setOnClickListener(null);
+        openingBook.setClickable(true);
+        openingBook.setVisibility(View.VISIBLE);
+        web.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
+        openingBook.removeCallbacks(openingTimeout);
+        openingBook.postDelayed(openingTimeout,45000);
+    }
+    private void showBookFrame(){
+        if(openingBook.getVisibility()!=View.VISIBLE)return;
+        long generation=openingGeneration;
+        web.postVisualStateCallback(generation,new WebView.VisualStateCallback(){
+            @Override public void onComplete(long requestId){
+                if(isDestroyed()||isFinishing()||openingGeneration!=requestId)return;
+                openingBook.removeCallbacks(openingTimeout);
+                openingBook.setVisibility(View.GONE);
+                openingBook.showPreview(null);
+                web.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_AUTO);
+                web.postInvalidateOnAnimation();
+            }
+        });
+    }
+    private void showOpeningError(){
+        if(isDestroyed()||isFinishing()||openingBook.getVisibility()!=View.VISIBLE)return;
+        openingBook.showPreview(null);
+        openingBook.setText(R.string.reader_start_failed);
+        openingBook.setOnClickListener(v->exitToLibrary());
     }
     private ActionMode.Callback2 withBookmarkAction(ActionMode.Callback original){
         return new ActionMode.Callback2(){
+            private MenuItem promotedCopy;
+
+            private boolean arrangeActions(Menu menu){
+                MenuItem copy=menu.findItem(android.R.id.copy);
+                boolean promoted=copy!=null&&copy!=promotedCopy;
+                if(promoted){
+                    copy.setShowAsAction(MenuItem.SHOW_AS_ACTION_ALWAYS);
+                    promotedCopy=copy;
+                }
+                return addBookmarkItem(menu)||promoted;
+            }
             @Override public boolean onCreateActionMode(ActionMode mode,Menu menu){
                 if(!original.onCreateActionMode(mode,menu))return false;
                 readingSelection=mode;
-                addBookmarkItem(menu);
+                readingButtons.cancel();
+                arrangeActions(menu);
                 return true;
             }
             @Override public boolean onPrepareActionMode(ActionMode mode,Menu menu){
                 boolean changed=original.onPrepareActionMode(mode,menu);
-                return addBookmarkItem(menu)||changed;
+                return arrangeActions(menu)||changed;
             }
             @Override public boolean onActionItemClicked(ActionMode mode,MenuItem item){
                 if(item.getItemId()!=BOOKMARK_SELECTION_ACTION)return original.onActionItemClicked(mode,item);
                 web.evaluateJavascript("globalThis.bookmarkSelectedText?.() ?? false",saved->{
                     if("true".equals(saved)){
                         mode.finish();
-                        Toast.makeText(ReaderActivity.this,"Цитата добавлена в закладки",Toast.LENGTH_SHORT).show();
+                        Toast.makeText(ReaderActivity.this,getString(R.string.quote_bookmarked),Toast.LENGTH_SHORT).show();
                     }
                 });
                 return true;
@@ -176,53 +267,66 @@ public class ReaderActivity extends Surface {
             }
         };
     }
-    private static boolean addBookmarkItem(Menu menu){
+    private boolean addBookmarkItem(Menu menu){
         if(menu.findItem(BOOKMARK_SELECTION_ACTION)!=null)return false;
-        menu.add(Menu.NONE,BOOKMARK_SELECTION_ACTION,Menu.NONE,"В закладки")
-            .setShowAsAction(MenuItem.SHOW_AS_ACTION_IF_ROOM);
+        menu.add(Menu.NONE,BOOKMARK_SELECTION_ACTION,Menu.NONE,getString(R.string.add_bookmark))
+            .setShowAsAction(MenuItem.SHOW_AS_ACTION_NEVER);
         return true;
     }
     private void configureReaderInsets(View root,boolean recreated,String orientation){
-        root.setBackgroundColor(PANEL_COLOR);
+        root.setBackgroundColor(pageTone);
         getWindow().setStatusBarColor(Color.TRANSPARENT);
-        getWindow().setNavigationBarColor(PANEL_COLOR);
+        getWindow().setNavigationBarColor(pageTone);
         if(Build.VERSION.SDK_INT>=29)getWindow().setStatusBarContrastEnforced(false);
+        applySystemBars();
         paintStatusIcons();
         root.setOnApplyWindowInsetsListener((view,insets)->{
             int top;
             if(Build.VERSION.SDK_INT>=30){
                 int cutout=WindowInsets.Type.displayCutout();
-                Insets padding=insets.getInsets(WindowInsets.Type.navigationBars()|cutout);
+                Insets padding=insets.getInsetsIgnoringVisibility(hideSystemBars?cutout:cutout|WindowInsets.Type.navigationBars());
                 view.setPadding(padding.left,0,padding.right,padding.bottom);
-                top=insets.getInsetsIgnoringVisibility(WindowInsets.Type.statusBars()|cutout).top;
+                top=insets.getInsetsIgnoringVisibility(hideSystemBars?cutout:cutout|WindowInsets.Type.statusBars()).top;
             }else{
-                view.setPadding(insets.getSystemWindowInsetLeft(),0,insets.getSystemWindowInsetRight(),0);
-                top=insets.getStableInsetTop();
+                android.view.DisplayCutout cutout=Build.VERSION.SDK_INT>=28?insets.getDisplayCutout():null;
+                view.setPadding(hideSystemBars?(cutout==null?0:cutout.getSafeInsetLeft()):insets.getStableInsetLeft(),0,
+                    hideSystemBars?(cutout==null?0:cutout.getSafeInsetRight()):insets.getStableInsetRight(),
+                    hideSystemBars?(cutout==null?0:cutout.getSafeInsetBottom()):insets.getStableInsetBottom());
+                top=hideSystemBars?(cutout==null?0:cutout.getSafeInsetTop()):insets.getStableInsetTop();
             }
             if(top!=statusInset){
                 statusInset=top;
-                pageTurn.setTopInset(top);
+                openingBook.setPreviewInset(top);
+                pageTurn.clear();
                 if(readerLaunched)syncStatusInset();
             }
-            if(!readerLaunched){
-                readerLaunched=true;
-                loadReader(recreated,orientation);
-                paintStatusIcons();
-            }
+            startReader(recreated,orientation);
             return insets;
         });
+        root.addOnLayoutChangeListener(new View.OnLayoutChangeListener(){
+            @Override public void onLayoutChange(View view,int l,int t,int r,int b,int oldL,int oldT,int oldR,int oldB){
+                if(r<=l||b<=t)return;
+                view.removeOnLayoutChangeListener(this);
+                startReader(recreated,orientation);
+            }
+        });
         root.requestApplyInsets();
+    }
+    private void startReader(boolean recreated,String orientation){
+        if(readerLaunched)return;
+        readerLaunched=true;
+        loadReader(recreated,orientation);
     }
     private void syncStatusInset(){
         web.evaluateJavascript("globalThis.setReadingInset?.("+statusInset+")",null);
     }
     private void loadReader(boolean recreated,String orientation){
         String id=UUID.nameUUIDFromBytes(book.location.getBytes(StandardCharsets.UTF_8)).toString();
-        web.loadUrl(ROOT+"/reader.html#"+Uri.encode(book.name)+"&"+id+"&"+
+        web.loadUrl(ROOT+"/reader.html?lang="+getString(R.string.ui_language_tag)+"#"+Uri.encode(book.name)+"&"+id+"&"+
             Uri.encode(getIntent().getStringExtra("title")==null?book.name:getIntent().getStringExtra("title"))+"&"+
             Uri.encode(getIntent().getStringExtra("author")==null?"":getIntent().getStringExtra("author"))+"&"+
             (recreated||getIntent().getBooleanExtra("resume",false)?"1":"0")+"&"+
-            Uri.encode(ReadingSettingsActivity.savedOptions(this))+"&"+Uri.encode(orientation)+"&"+statusInset+"&"+
+            Uri.encode(ReadingSettingsActivity.activeOptions(this))+"&"+Uri.encode(orientation)+"&"+statusInset+"&"+
             (getIntent().getBooleanExtra("metadataEdited",false)?"1":"0")+"&"+
             Uri.encode(getIntent().getStringExtra(NEXT_VOLUME_TITLE)==null?"":getIntent().getStringExtra(NEXT_VOLUME_TITLE))+"&"+
             (readingStatus.isRead(book.identity)?"1":"0"));
@@ -230,10 +334,16 @@ public class ReaderActivity extends Surface {
     private void chooseOrientation(String mode){
         dialogOpen=false;
         if(!"portrait".equals(mode)&&!"landscape".equals(mode)&&!"system".equals(mode))return;
-        getPreferences(MODE_PRIVATE).edit().putString("orientation",mode).apply();
+        storeOrientation(this,mode);
         applyOrientation(mode);
     }
-    private String savedOrientation(){return getPreferences(MODE_PRIVATE).getString("orientation","system");}
+    private String savedOrientation(){return savedOrientation(this);}
+    static String savedOrientation(Context context){
+        return context.getSharedPreferences("ReaderActivity",MODE_PRIVATE).getString("orientation","system");
+    }
+    static void storeOrientation(Context context,String mode){
+        context.getSharedPreferences("ReaderActivity",MODE_PRIVATE).edit().putString("orientation",mode).apply();
+    }
     static void resetOrientation(Context context){
         context.getSharedPreferences("ReaderActivity",MODE_PRIVATE).edit().remove("orientation").apply();
     }
@@ -247,7 +357,9 @@ public class ReaderActivity extends Surface {
             if(result==null)return;
             try{
                 JSONObject options=new JSONObject(result);
+                ReadingThemeSchedule.override(this,options,options.optString("theme").equals(options.optString("nightTheme","night")));
                 ReadingSettingsActivity.storeOptions(this,options);
+                applyAppearance(options);
                 applyDeviceOptions(options);
             }
             catch(org.json.JSONException ignored){}
@@ -256,6 +368,7 @@ public class ReaderActivity extends Surface {
     private void openReadingSettings(){
         if(openingSettings)return;
         openingSettings=true;
+        readingButtons.cancel();
         web.evaluateJavascript("globalThis.readingOptions?.()",result->{
             if(isFinishing()||isDestroyed())return;
             try{
@@ -264,48 +377,46 @@ public class ReaderActivity extends Surface {
                     .putExtra("options",request.getJSONObject("options").toString())
                     .putExtra("defaults",request.getJSONObject("defaults").toString())
                     .putExtra("catalog",request.getJSONObject("catalog").toString())
-                    .putExtra("flow",request.optBoolean("flow"))
+                    .putExtra("scrollable",readerCanScroll)
+                    .putExtra("penScroll",readerCanScroll&&readingPen.isAvailable())
                     .putExtra("typography",request.optBoolean("typography")));
             }catch(org.json.JSONException e){openingSettings=false;}
         });
     }
     private void syncReadingOptions(){
-        String options=ReadingSettingsActivity.savedOptions(this);
+        String options=ReadingSettingsActivity.activeOptions(this);
         try{applyDeviceOptions(new JSONObject(options.isEmpty()?"{}":options));}
         catch(org.json.JSONException ignored){applyDeviceOptions(new JSONObject());}
         if(!options.isEmpty())web.evaluateJavascript(
             "globalThis.applyReadingOptions?.(JSON.parse("+JSONObject.quote(options)+"))",null);
     }
     private void applyDeviceOptions(JSONObject options){
-        volumeKeyMode=options.optString("volumeKeys","system");
+        readingButtons.configure(options);
         web.setKeepScreenOn(options.optBoolean("keepScreenOn"));
+        boolean hide=options.optBoolean("hideSystemBars");
+        if(hide!=hideSystemBars){
+            hideSystemBars=hide;
+            pageTurn.clear();
+            applySystemBars();
+            readerSurface.requestApplyInsets();
+        }
+        readingPen.configure(options.optString("penScroll"),
+            options.optInt("penHoldSpeed",ReadingPen.DEFAULT_HOLD_SPEED),
+            options.optInt("penMotionSensitivity",ReadingPen.DEFAULT_MOTION_SENSITIVITY));
     }
     @Override public boolean dispatchKeyEvent(KeyEvent event){
-        int code=event.getKeyCode(),action=event.getAction();
-        if(code==KeyEvent.KEYCODE_VOLUME_UP||code==KeyEvent.KEYCODE_VOLUME_DOWN){
-            if(action==KeyEvent.ACTION_UP&&handledVolumeKeys.remove(code))return true;
-            if(action==KeyEvent.ACTION_DOWN){
-                if(handledVolumeKeys.contains(code))return true;
-                if(readerReady&&!leaving&&!dialogOpen&&readingSelection==null&&event.getRepeatCount()==0
-                        &&("up-next".equals(volumeKeyMode)||"down-next".equals(volumeKeyMode))){
-                    handledVolumeKeys.add(code);
-                    boolean forward=(code==KeyEvent.KEYCODE_VOLUME_UP)=="up-next".equals(volumeKeyMode);
-                    web.evaluateJavascript("globalThis.turnWithVolumeKey?.("+(forward?1:-1)+")",null);
-                    return true;
-                }
-            }
-        }
+        if(readingButtons!=null&&readingButtons.dispatch(event))return true;
         return super.dispatchKeyEvent(event);
     }
     private void beginPageTurn(Uri uri){
         try{
             int direction=Integer.parseInt(uri.getQueryParameter("step"));
             int edge=Integer.parseInt(uri.getQueryParameter("edge"));
-            String value=uri.getQueryParameter("height");
-            if(value==null)return;
-            float portion=Float.parseFloat(value);
-            if(Math.abs(direction)==1&&Math.abs(edge)==1&&Float.isFinite(portion))
-                pageTurn.start(direction,edge,portion);
+            String first=uri.getQueryParameter("top"), last=uri.getQueryParameter("bottom");
+            if(first==null||last==null)return;
+            float top=Float.parseFloat(first),bottom=Float.parseFloat(last);
+            if(Math.abs(direction)==1&&Math.abs(edge)==1&&Float.isFinite(top)&&Float.isFinite(bottom))
+                pageTurn.start(direction,edge,top,bottom);
         }catch(NumberFormatException ignored){}
     }
     private void finishPageTurn(Uri uri){
@@ -336,21 +447,36 @@ public class ReaderActivity extends Surface {
         },"readex-cover-color").start();
     }
     private static boolean darkIcons(int color){return Color.luminance(color)>.179f;}
+    private void applySystemBars(){
+        if(Build.VERSION.SDK_INT<30){paintStatusIcons();return;}
+        WindowInsetsController controller=getWindow().getInsetsController();
+        if(controller==null)return;
+        controller.setSystemBarsBehavior(WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE);
+        if(hideSystemBars)controller.hide(WindowInsets.Type.systemBars());
+        else controller.show(WindowInsets.Type.systemBars());
+    }
     private void paintCoverTheme(){
+        if(coverColor==PANEL_COLOR)return;
         String rgb=String.format(Locale.ROOT,"#%06x",coverColor&0xffffff);
-        String ink=darkIcons(coverColor)?"#000000":"#ffffff";
         web.evaluateJavascript("(()=>{const toolbar=document.querySelector('.top-menu');if(!toolbar)return;"+
-            "toolbar.style.setProperty('--cover','"+rgb+"');toolbar.style.setProperty('--cover-ink','"+ink+"')})()",null);
+            "toolbar.style.setProperty('--cover','"+rgb+"')})()",null);
     }
     private void paintStatusIcons(){
-        boolean light=darkIcons(menuExpanded?coverColor:pageTone);
+        int bar=menuExpanded&&coverColor!=PANEL_COLOR?ReadingAppearance.mix(pageTone,coverColor,.12f):pageTone;
+        boolean light=darkIcons(bar),lightNavigation=darkIcons(pageTone);
+        readerSurface.setBackgroundColor(pageTone);
+        getWindow().setNavigationBarColor(pageTone);
         if(Build.VERSION.SDK_INT>=30){
             WindowInsetsController insets=getWindow().getInsetsController();
             int mask=WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS|WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS;
-            if(insets!=null)insets.setSystemBarsAppearance(light?WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS:0,mask);
+            int flags=(light?WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS:0)|
+                (lightNavigation?WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS:0);
+            if(insets!=null)insets.setSystemBarsAppearance(flags,mask);
         } else {
+            int immersive=hideSystemBars?View.SYSTEM_UI_FLAG_FULLSCREEN|View.SYSTEM_UI_FLAG_HIDE_NAVIGATION|View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY:0;
             getWindow().getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_LAYOUT_STABLE|View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN|
-                (light?View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR:0));
+                View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION|immersive|
+                (light?View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR:0)|(lightNavigation?View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR:0));
         }
     }
     private void openExternal(String address){
@@ -358,7 +484,7 @@ public class ReaderActivity extends Surface {
         Uri uri=Uri.parse(address);
         if(uri.getHost()==null||!("https".equalsIgnoreCase(uri.getScheme())||"http".equalsIgnoreCase(uri.getScheme())))return;
         Intent intent=new Intent(Intent.ACTION_VIEW,uri).addCategory(Intent.CATEGORY_BROWSABLE);
-        try{startActivity(intent);}catch(ActivityNotFoundException e){Toast.makeText(this,"Браузер не найден",Toast.LENGTH_SHORT).show();}
+        try{startActivity(intent);}catch(ActivityNotFoundException e){Toast.makeText(this,getString(R.string.no_browser),Toast.LENGTH_SHORT).show();}
     }
     private void backFromReader(){
         if(leaving)return;
@@ -372,35 +498,95 @@ public class ReaderActivity extends Surface {
     private void leaveReader(String next){
         if(leaving)return;
         leaving=true;
+        readingPen.setActive(false);
+        readingButtons.cancel();
         captureProgress(false,()->{
-            new ReadingSession(this).leave(book.location);
             if(next!=null)setResult(NEXT_VOLUME_RESULT,new Intent().putExtra(NEXT_VOLUME_ID,next));
             finish();
         });
     }
     private void captureProgress(boolean paused,Runnable done){
+        String signature=readerReady?ReadingStartupView.signature(this,book):null;
         String pause=paused?"globalThis.setReaderForeground?.(false);":"";
-        web.evaluateJavascript("(()=>{"+pause+"globalThis.persistReadingPosition?.();return globalThis.readingProgress?.()??null})()",result->{
-            if(result!=null&&result.matches("[0-9]{1,2}"))readingStatus.saveProgress(book.identity,Integer.parseInt(result));
+        web.evaluateJavascript("(()=>{"+pause+"globalThis.checkpointReadingPosition?.();return [globalThis.readingProgress?.(),globalThis.readingPagePosition?.()]})()",result->{
+            try{
+                JSONArray state=new JSONArray(result==null?"[]":result);
+                int progress=state.optInt(0,-1);
+                if(progress>=0&&progress<=100)readingStatus.saveProgress(book.identity,progress);
+                String position=state.optString(1,"");
+                if(!position.isEmpty())ReadingStartupView.discardIfMoved(this,signature,position);
+            }catch(JSONException ignored){}
             if(done!=null)done.run();
         });
     }
+    private boolean canCaptureReadingPage(){
+        int height=web.getHeight()-statusInset;
+        long pixels=(long)web.getWidth()*height;
+        return readerReady&&openingBook.getVisibility()!=View.VISIBLE&&!menuExpanded&&!dialogOpen&&readingSelection==null
+            &&pageTurn.getVisibility()!=View.VISIBLE&&pixels>0&&pixels<=6000000;
+    }
+    private void cacheReadingPage(String position){
+        if(position==null||position.isEmpty()||position.length()>4096||!readerForeground||leaving||!canCaptureReadingPage())return;
+        web.postVisualStateCallback(0,new WebView.VisualStateCallback(){
+            @Override public void onComplete(long requestId){
+                if(isDestroyed()||!readerForeground||leaving||!canCaptureReadingPage())return;
+                String stillCurrent="globalThis.canCacheReadingPage?.()&&globalThis.readingPagePosition?.()==="+JSONObject.quote(position);
+                web.evaluateJavascript(stillCurrent,result->{
+                    if(!"true".equals(result)||isDestroyed()||!readerForeground||leaving||!canCaptureReadingPage())return;
+                    String signature=ReadingStartupView.signature(ReaderActivity.this,book);
+                    if(signature!=null)ReadingStartupView.save(ReaderActivity.this,signature,position,
+                        ReadingPageTurn.capture(web,statusInset,web.getHeight()-statusInset));
+                });
+            }
+        });
+    }
     @Override public void onBackPressed(){backFromReader();}
+    private void syncReadingClock(){
+        if(web!=null)web.evaluateJavascript("globalThis.setReadingClock?.("+activeAppMillis()+","+readerForeground+")",null);
+    }
     @Override public boolean dispatchTouchEvent(MotionEvent event) {
+        ActionMode selection=selectionTap(event);
+        if(selection!=null){
+            MotionEvent cancel=MotionEvent.obtain(event);
+            cancel.setAction(MotionEvent.ACTION_CANCEL);
+            dispatchTouchEvent(cancel);
+            cancel.recycle();
+            if(readingSelection==selection)selection.finish();
+            return true;
+        }
         if(brightness!=null&&brightness.handle(event,dialogOpen,statusInset,cancel->super.dispatchTouchEvent(cancel)))return true;
         return super.dispatchTouchEvent(event);
+    }
+    private ActionMode selectionTap(MotionEvent event){
+        int action=event.getActionMasked();
+        if(action==MotionEvent.ACTION_DOWN){
+            selectionOnTouchDown=dialogOpen?null:readingSelection;
+            selectionStartX=event.getX();
+            selectionStartY=event.getY();
+        }else if(selectionOnTouchDown!=null){
+            float dx=event.getX()-selectionStartX,dy=event.getY()-selectionStartY;
+            boolean moved=dx*dx+dy*dy>selectionSlop*selectionSlop;
+            if(action==MotionEvent.ACTION_UP){
+                ActionMode selection=selectionOnTouchDown;
+                selectionOnTouchDown=null;
+                if(!moved&&event.getEventTime()-event.getDownTime()<ViewConfiguration.getLongPressTimeout())return selection;
+            }else if(moved||action==MotionEvent.ACTION_CANCEL||action==MotionEvent.ACTION_POINTER_DOWN){
+                selectionOnTouchDown=null;
+            }
+        }
+        return null;
     }
     private InputStream stream() throws IOException {
         if(!book.isDocument())return new FileInputStream(book.location);
         InputStream input=getContentResolver().openInputStream(Uri.parse(book.location));
-        if(input==null)throw new IOException("Файл недоступен");return input;
+        if(input==null)throw new IOException(getString(R.string.file_unavailable));return input;
     }
     private File cache(InputStream source,String suffix) throws IOException {
         File file=File.createTempFile("readex-",suffix,getCacheDir());
         try (InputStream in=source;OutputStream out=new FileOutputStream(file)) {
             byte[] buf=new byte[65536]; int n; long size=0;
             while((n=in.read(buf))!=-1){
-                if((size+=n)>512L*1024*1024)throw new IOException("Файл слишком большой");
+                if((size+=n)>512L*1024*1024)throw new IOException(getString(R.string.file_too_large));
                 out.write(buf,0,n);
             }
         } catch(IOException e){file.delete();throw e;}
@@ -419,7 +605,7 @@ public class ReaderActivity extends Surface {
                     if(!member.isDirectory() && member.getName().equals(entry)){
                         pdfCopy=cache(zip,".pdf");break;
                     }
-                if(pdfCopy==null)throw new IOException("PDF в архиве не найден");
+                if(pdfCopy==null)throw new IOException(getString(R.string.archive_pdf_missing));
             }
             file=pdfCopy;
         }else if(book.isDocument())file=pdfCopy=cache(stream(),".pdf");
@@ -453,12 +639,12 @@ public class ReaderActivity extends Surface {
         if(chmCopy!=null)chmCopy.delete();
         File file=chmCopy=cache(stream(),".chm");
         chm=ChmArchive.open(file.getAbsolutePath());
-        if(chm==0)throw new IOException("CHM повреждён");
+        if(chm==0)throw new IOException(getString(R.string.chm_corrupt));
     }
     private synchronized WebResourceResponse chmIndex() throws IOException {
         prepareChm();
         List<String> files=ChmArchive.entries(chm);
-        if(files==null)throw new IOException("Список разделов CHM недоступен");
+        if(files==null)throw new IOException(getString(R.string.chm_sections_unavailable));
         return response("application/json",new ByteArrayInputStream(new org.json.JSONArray(files).toString().getBytes(StandardCharsets.UTF_8)));
     }
     private synchronized WebResourceResponse chmFile(String entry) throws IOException {
@@ -472,12 +658,18 @@ public class ReaderActivity extends Surface {
     }
     private WebResourceResponse fail(int code){return new WebResourceResponse("text/plain","utf-8",code,"Unavailable",Collections.emptyMap(),new ByteArrayInputStream(new byte[0]));}
     @Override protected void onPause(){
-        handledVolumeKeys.clear();
+        readerForeground=false;
+        syncReadingClock();
+        readingPen.setActive(false);
+        readingButtons.pause();
         if(!leaving)captureProgress(true,null);
         super.onPause();
     }
     @Override protected void onResume(){
         super.onResume();
+        refreshAppearance();
+        readerForeground=true;
+        syncReadingClock();
         openingSettings=false;
         if(brightness!=null)brightness.restore();
         if(web!=null){
@@ -485,11 +677,27 @@ public class ReaderActivity extends Surface {
             applyOrientation(orientation);
             web.evaluateJavascript("globalThis.setReaderForeground?.(true);globalThis.setReadingOrientation?.("+JSONObject.quote(orientation)+")",null);
             syncReadingOptions();
+            readingPen.setActive(true);
+            readingButtons.resume();
         }
     }
+    @Override void onThemeClockChanged(){
+        ReadingAppearance previous=appearance;
+        super.onThemeClockChanged();
+        if(web!=null&&previous!=appearance)syncReadingOptions();
+    }
+    @Override public void onWindowFocusChanged(boolean hasFocus){
+        super.onWindowFocusChanged(hasFocus);
+        if(!hasFocus){
+            if(readingPen!=null)readingPen.stopScroll();
+            if(readingButtons!=null)readingButtons.loseFocus();
+        }else if(readerReady)web.postInvalidateOnAnimation();
+    }
     @Override protected void onDestroy(){
+        openingBook.removeCallbacks(openingTimeout);
         pageTurn.clear();
         brightness.close();
+        readAloud.close();
         web.destroy();
         synchronized(this){
             closed=true;

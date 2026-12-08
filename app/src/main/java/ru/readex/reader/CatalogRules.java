@@ -20,14 +20,20 @@ final class CatalogRules {
     CatalogRules(String extensions, String folders) {
         this.extensions = extensions.trim();
         this.folders = folders.trim();
-        for (String item : this.extensions.split("[\\s,;]+")) {
-            String ext = normalize(item).replaceFirst("^\\.+", "");
-            if (!ext.isEmpty()) blockedExtensions.add(ext);
-        }
+        blockedExtensions.addAll(extensionTokens(this.extensions));
         for (String item : this.folders.split("\\R")) {
-            String path = path(item);
+            String path = folderKey(item);
             if (!path.isEmpty()) blockedFolders.add(path);
         }
+    }
+
+    static LinkedHashSet<String> extensionTokens(String value) {
+        LinkedHashSet<String> tokens=new LinkedHashSet<>();
+        for(String item:value.split("[\\s,;]+")){
+            String ext=normalize(item).replaceFirst("^\\.+", "");
+            if(!ext.isEmpty())tokens.add(ext);
+        }
+        return tokens;
     }
 
     static CatalogRules load(Context context) {
@@ -41,10 +47,14 @@ final class CatalogRules {
             .putString("extensions", extensions).putString("folders", folders).apply();
     }
 
+    boolean sameExclusions(CatalogRules other) {
+        return blockedExtensions.equals(other.blockedExtensions)&&blockedFolders.equals(other.blockedFolders);
+    }
+
     boolean allowsExtension(String filename) {
         String ext = Book.extension(filename);
-        String lower = normalize(filename);
         if (!Book.FORMATS.contains(ext) || blockedExtensions.contains(ext)) return false;
+        String lower = normalize(filename);
         int dot = lower.indexOf('.');
         while (dot >= 0) {
             if (blockedExtensions.contains(lower.substring(dot + 1))) return false;
@@ -58,7 +68,7 @@ final class CatalogRules {
     }
 
     boolean blocksFolder(String absolutePath) {
-        String directory = path(absolutePath);
+        String directory = folderKey(absolutePath);
         String withBoundaries = "/" + directory + "/";
         for (String rule : blockedFolders) {
             if (rule.startsWith("/")) {
@@ -72,7 +82,7 @@ final class CatalogRules {
         return Normalizer.normalize(text, Normalizer.Form.NFC).trim().toLowerCase(Locale.ROOT).replace('ё', 'е');
     }
 
-    private static String path(String value) {
+    static String folderKey(String value) {
         return normalize(value).replace('\\', '/').replaceAll("/+", "/").replaceFirst("/+$", "");
     }
 

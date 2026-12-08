@@ -1,14 +1,15 @@
+import {t} from './i18n.js'
 import {searchMatcher} from './vendor/fol/search.js'
 import {textWalker} from './vendor/fol/text-walker.js'
 
 const matcher=searchMatcher(textWalker,{})
 
-async function sectionDocument(section,signal){
+export async function sectionDocument(section,signal){
     if(section.createDocument)return section.createDocument()
     const url=await section.load()
     try{
         const response=await fetch(url,{signal})
-        if(!response.ok)throw Error('Раздел недоступен')
+        if(!response.ok)throw Error(t('section_unavailable'))
         const mime=response.headers.get('content-type')?.includes('xhtml')?'application/xhtml+xml':'text/html'
         return new DOMParser().parseFromString(await response.text(),mime)
     }finally{section.unload?.()}

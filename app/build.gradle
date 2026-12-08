@@ -1,4 +1,7 @@
 plugins { id 'com.android.application' version '9.2.1' }
+
+def spen = rootProject.file('third_party/spen-remote-open')
+
 android {
     namespace 'ru.readex.reader'
     compileSdk 36
@@ -7,8 +10,15 @@ android {
     defaultConfig {
         applicationId 'ru.readex.reader'
         minSdk 26
-        targetSdk 35
-        versionCode 21
-        versionName '0.14'
+        targetSdk 36
+        versionCode 64
+        versionName '0.18.33'
+    }
+    buildFeatures { aidl true }
+    bundle { language { enableSplit = false } }
+    sourceSets.main {
+        kotlin.directories.add(new File(spen, 'java').path)
+        aidl.srcDir(new File(spen, 'aidl'))
+        assets.srcDir(new File(spen, 'assets'))
     }
 }

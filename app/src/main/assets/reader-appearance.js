@@ -1,22 +1,12 @@
-const palette={
-    white:['Белый','#ffffff','#242a2e'],
-    cream:['Кремовый','#fff3d9','#30261c'],
-    sepia:['Сепия','#e9cfad','#312318'],
-    gray:['Серый','#e3e6e7','#242a2e'],
-    paper:['Бумага','#f9e7c9','#27231d','paper'],
-    linen:['Полотно','#f0ecde','#27231d','linen'],
-    sage:['Шалфей','#dee9db','#222e25'],
-    mist:['Голубой','#e1ebf3','#243340'],
-    night:['Графит','#1b2023','#e9e2d6','night'],
-    dusk:['Тёмная сепия','#332822','#f2e3cf'],
-    black:['Чёрный','#111315','#e4e4e4'],
-    console:['Консоль','#16251b','#d6e9ce'],
-}
-export const defaults={flow:'pages',theme:'paper',dayTheme:'paper',nightTheme:'night',face:'sans',font:18,leading:1.4,indent:1.25,align:'justify',inline:12,block:9,guard:false,guardConfigured:true,volumeKeys:'system',tapZones:'standard',keepScreenOn:false}
+import {t} from './i18n.js'
+
+const themeData=await (await fetch(new URL('./reading-palette.json',import.meta.url))).json()
+const palette={...themeData.light,...themeData.dark}
+export const defaults={theme:'paper',dayTheme:'paper',nightTheme:'night',themeScheduleEnabled:false,themeDarkAt:1320,themeLightAt:420,textColorDay:null,textColorNight:null,face:'sans',font:18,leading:1.4,indent:1.25,align:'justify',hyphenation:true,inline:12,block:9,guard:false,guardConfigured:true,volumeKeys:'system',volumeHoldScroll:true,remoteForwardKey:null,remoteBackKey:null,tapZones:'standard',tapZoneLeftWidth:32,tapZoneRightWidth:32,keepScreenOn:false,hideSystemBars:false,progressDisplay:'pages',chapterMarks:true,returnSeconds:90,penScroll:'off',penHoldSpeed:160,penMotionSensitivity:100}
 const fonts={
-    sans:['Системный без засечек','system-ui,sans-serif'],
-    serif:['Системный с засечками','"Noto Serif",serif'],
-    mono:['Системный моноширинный','monospace'],
+    sans:[t('system_sans'),'system-ui,sans-serif'],
+    serif:[t('system_serif'),'"Noto Serif",serif'],
+    mono:[t('system_mono'),'monospace'],
     literata:['Literata','serif',true],
     lora:['Lora','serif',true],
     alegreya:['Alegreya','serif',true],
@@ -26,10 +16,11 @@ const fonts={
 }
 const customFont=/^custom-[a-f0-9]{32}$/
 const customBackground=/^custom-(?:dark-)?[a-f0-9]{32}$/
-const hasTheme=value=>Object.hasOwn(palette,value)||customBackground.test(value)
-export const darkTheme=value=>['night','dusk','black','console'].includes(value)||String(value).startsWith('custom-dark-')
+const solidBackground=/^color-(day|night)-([a-f0-9]{6})$/
+const hasTheme=value=>Object.hasOwn(palette,value)||customBackground.test(value)||solidBackground.test(value)
+export const darkTheme=value=>Object.hasOwn(themeData.dark,value)||String(value).startsWith('custom-dark-')||String(value).startsWith('color-night-')
 export const appearanceCatalog={
-    themes:Object.entries(palette).map(([id,[name,color]])=>({id,name,color,dark:darkTheme(id)})),
+    themes:Object.entries(palette).map(([id,[name,color,,texture]])=>({id,name:t(name),color,texture,dark:darkTheme(id)})),
     fonts:Object.entries(fonts).map(([id,[name,family]])=>({
         id,name,group:family==='monospace'?'mono':family.endsWith('sans-serif')?'sans':'serif',
     })),
@@ -39,12 +30,37 @@ export const layoutSettings=Object.keys(ranges)
 
 export function normalizeOptions(values){
     const options={...defaults,...values}
+    delete options.flow
     if(values.guardConfigured!==true)options.guard=false
     if(!['system','up-next','down-next'].includes(options.volumeKeys))options.volumeKeys=defaults.volumeKeys
+    options.volumeHoldScroll=options.volumeHoldScroll===true
     if(!['standard','left','right'].includes(options.tapZones))options.tapZones=defaults.tapZones
+    for(const key of ['tapZoneLeftWidth','tapZoneRightWidth']){
+        const width=Number(values[key]??values.tapZoneWidth??defaults[key])
+        options[key]=Number.isFinite(width)?Math.min(40,Math.max(15,Math.round(width))):defaults[key]
+    }
+    delete options.tapZoneWidth
+    if(!['off','hold','motion'].includes(options.penScroll))options.penScroll=defaults.penScroll
+    const holdSpeed=Number(options.penHoldSpeed??defaults.penHoldSpeed)
+    options.penHoldSpeed=Number.isFinite(holdSpeed)?Math.min(480,Math.max(40,Math.round(holdSpeed/10)*10)):defaults.penHoldSpeed
+    const motionSensitivity=Number(options.penMotionSensitivity??defaults.penMotionSensitivity)
+    options.penMotionSensitivity=Number.isFinite(motionSensitivity)?Math.min(250,Math.max(50,Math.round(motionSensitivity/25)*25)):defaults.penMotionSensitivity
     options.keepScreenOn=options.keepScreenOn===true
-    for(const field of layoutSettings){
-        const [min,max]=ranges[field]
+    options.hideSystemBars=options.hideSystemBars===true
+    options.hyphenation=options.hyphenation===true
+    options.chapterMarks=options.chapterMarks===true
+    if(!['pages','percent','hidden'].includes(options.progressDisplay))options.progressDisplay=defaults.progressDisplay
+    for(const key of ['textColorDay','textColorNight']){
+        if(!/^#[\da-f]{6}$/i.test(options[key]))options[key]=null
+    }
+    for(const key of ['themeDarkAt','themeLightAt']){
+        const time=options[key]
+        if(!Number.isInteger(time)||time<0||time>=1440)options[key]=defaults[key]
+    }
+    options.themeScheduleEnabled=options.themeScheduleEnabled===true&&options.themeDarkAt!==options.themeLightAt
+    const returnSeconds=Number(options.returnSeconds??defaults.returnSeconds)
+    options.returnSeconds=Number.isFinite(returnSeconds)?Math.min(300,Math.max(0,Math.round(returnSeconds/15)*15)):defaults.returnSeconds
+    for(const [field,[min,max]] of Object.entries(ranges)){
         const value=Number(options[field]??defaults[field])
         options[field]=Number.isFinite(value)?Math.min(max,Math.max(min,value)):defaults[field]
     }
@@ -58,42 +74,60 @@ export function normalizeOptions(values){
 }
 const mediaUrl=(path)=>'url("'+location.origin+'/'+path+'")'
 export function backgroundStyle(theme){
+    const solid=solidBackground.exec(theme)
+    if(solid){
+        const channels=solid[2].match(/../g).map(hex=>parseInt(hex,16)/255)
+        const luminance=channels.map(v=>v<=.04045?v/12.92:((v+.055)/1.055)**2.4)
+        const dark=luminance[0]*.2126+luminance[1]*.7152+luminance[2]*.0722<.179
+        return {paper:'#'+solid[2],ink:dark?'#ffffff':'#000000',image:'none',repeat:'repeat',size:'auto',dark}
+    }
     const dark=darkTheme(theme)
     if(customBackground.test(theme)){
-        const paper=dark?'#1b2023':'#f9e7c9',ink=dark?'#f2ece1':'#27231d'
-        const tint=dark?'#14191cbb':'#fff8e5b8'
+        const [paper,ink,tint]=themeData.custom[dark?'dark':'light']
         const image='linear-gradient('+tint+','+tint+'),'+mediaUrl('reading-media/background-'+theme)
         return {paper,ink,image,repeat:'no-repeat',size:'cover',dark}
     }
     const [,paper,ink,texture]=palette[theme]||palette.paper
     return {paper,ink,image:texture?mediaUrl('textures/'+texture+'.png'):'none',repeat:'repeat',size:'auto',dark}
 }
-function fontStyle(face){
+export function fontStyle(face){
     const builtin=fonts[face]
     if(builtin?.length===2)return {family:builtin[1],rule:''}
     const path=builtin?'fonts/'+face+'.ttf':'reading-media/font-'+face
     return {
-        family:'"Readex Book",'+(builtin?.[1]||'serif'),
-        rule:'@font-face{font-family:"Readex Book";src:'+mediaUrl(path)+';font-display:swap;'+
+        family:'"pochitay Book",'+(builtin?.[1]||'serif'),
+        rule:'@font-face{font-family:"pochitay Book";src:'+mediaUrl(path)+';font-display:swap;'+
             (builtin?.[2]?'font-weight:400 800;':'')+'}',
     }
 }
-const prose='p:not(:is(.poem p,.stanza p,.verse p,.epigraph p,.cite p,.title p,.subtitle,.text-author,.date,blockquote p,li p,td p,th p,figcaption p))'
+const prose='p:not(:is(.readex-illustration-line,.poem p,.stanza p,.verse p,.epigraph p,.cite p,.title p,.subtitle,.text-author,.date,blockquote p,li p,td p,th p,figcaption p))'
 export function readerCss(settings,scroll,stageBackground=false){
     const {paper,ink,image,repeat,size,dark}=backgroundStyle(settings.theme)
+    const textColor=settings[darkTheme(settings.theme)?'textColorNight':'textColorDay']
     const {family,rule}=fontStyle(settings.face)
+    const paragraphLines=scroll?2:1
+    const hyphens=settings.hyphenation?'auto':'manual'
     const backdrop=stageBackground?'background:transparent!important;':
         'background-color:'+paper+'!important;background-image:'+image+'!important;background-size:'+size+
         '!important;background-position:center!important;background-repeat:'+repeat+'!important;'
-    return rule+'html,body{-webkit-text-size-adjust:none!important;text-size-adjust:none!important} html{background:transparent!important;color-scheme:'+(dark?'dark':'light')+'} body{'+backdrop+'color:'+ink+'!important}'+
-        (dark?'body :is(p,div,section,article,main,h1,h2,h3,h4,h5,h6,li,dt,dd,td,th,blockquote,pre,span,em,strong,b,i,small,sup,sub,code,figcaption,label):not(:is(svg *,math *)){color:inherit!important} body a:link,body a:visited{color:#a9d1e5!important}':'')+
+    return rule+'html,body{-webkit-text-size-adjust:none!important;text-size-adjust:none!important} html{background:transparent!important;color-scheme:'+(dark?'dark':'light')+'} body{'+backdrop+'color:'+(textColor||ink)+'!important}'+
+        (dark||textColor?'body :is(p,div,section,article,main,h1,h2,h3,h4,h5,h6,li,dt,dd,td,th,blockquote,pre,span,em,strong,b,i,small,sup,sub,code,figcaption,label):not(:is(svg *,math *)){color:inherit!important}':'')+
+        (dark?'body a:link,body a:visited{color:#a9d1e5!important}':'')+
         'body{font-family:'+family+'!important;font-size:'+settings.font+'px!important;line-height:'+settings.leading+'!important;overflow-wrap:anywhere;'+
         (scroll?'box-sizing:border-box!important;position:static!important;min-width:0!important;width:auto!important;max-width:100%!important;min-height:0!important;height:auto!important;margin:0!important;padding:'+settings.block+'px '+settings.inline+'px!important;':'')+'}'+
         (rule?'body :is(p,li,blockquote,h1,h2,h3,h4,h5,h6,td,th):not(:is(pre *,code *)){font-family:'+family+'!important}':'')+
-        'p,li,blockquote,pre{orphans:2;widows:2;break-inside:auto!important}'+
+        'p,li,blockquote,pre{orphans:'+paragraphLines+';widows:'+paragraphLines+';break-inside:auto!important}'+
         prose+'{text-indent:'+settings.indent+'em!important;margin-block:0 .28em!important;'+
         'text-align:'+(settings.align==='start'?'start':'justify')+'!important;text-align-last:start!important;'+
-        'word-spacing:normal!important;white-space:normal!important;hyphens:auto!important;-webkit-hyphens:auto!important;hyphenate-limit-chars:6 3 3;}'+
+        'word-spacing:normal!important;white-space:normal!important;hyphens:'+hyphens+'!important;-webkit-hyphens:'+hyphens+'!important;hyphenate-limit-chars:6 3 3;}'+
+        // Give WebView a leading text fragment for the selection handle while keeping the paragraph indent.
+        `:where(${prose}:not(:empty,:has(> :is(img,svg,video,picture):only-child)))::before{content:"\\2002\\2002";white-space:pre;margin-inline-start:-1em;letter-spacing:0;word-spacing:0}`+
         'img,svg,video,table{max-inline-size:100%!important} img{height:auto}'+
+        '.readex-illustration-line{box-sizing:border-box!important;text-indent:0!important;text-align:center!important;'+
+        'margin-inline:auto!important;max-inline-size:100%!important;break-inside:avoid}'+
+        'p.readex-illustration-line{margin-block:0 .28em!important}'+
+        '.readex-illustration-line::before{content:none!important}'+
+        '.readex-illustration{display:block!important;float:none!important;position:static!important;box-sizing:border-box!important;'+
+        'margin-inline:auto!important;max-inline-size:100%!important;height:auto!important;break-inside:avoid}'+
         'pre{white-space:pre-wrap!important;overflow-wrap:anywhere} td,th{overflow-wrap:anywhere;word-break:normal}'
 }

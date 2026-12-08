@@ -1,16 +1,27 @@
 package ru.readex.reader;
 
-import android.app.AlertDialog;
+import android.app.TimePickerDialog;
 import android.content.ActivityNotFoundException;
 import android.content.Context;
 import android.content.Intent;
+import android.content.res.ColorStateList;
+import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
 import android.graphics.Color;
 import android.graphics.drawable.GradientDrawable;
+import android.graphics.drawable.Drawable;
+import android.graphics.drawable.RippleDrawable;
 import android.graphics.Typeface;
 import android.net.Uri;
+import android.os.Build;
 import android.os.Bundle;
+import android.text.Editable;
+import android.text.InputFilter;
+import android.text.InputType;
+import android.text.TextWatcher;
+import android.text.format.DateFormat;
 import android.view.Gravity;
+import android.view.KeyEvent;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.*;
@@ -31,22 +42,73 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
+import java.util.TimeZone;
+import java.util.function.Consumer;
+import java.util.function.IntConsumer;
+import java.util.function.IntFunction;
 
 public final class ReadingSettingsActivity extends Surface {
     private static final String OPTIONS="options";
-    private static final int PICK_FONT=1,PICK_BACKGROUND=2;
+    private static final String SETTINGS_TAB="settings-section";
+    private static final int BACKGROUND_TAB=0,TEXT_TAB=1,CONTROLS_TAB=2;
+    private static final int PICK_FONT=1,PICK_DAY_BACKGROUND=2,PICK_NIGHT_BACKGROUND=3,EXPORT_PROFILE=4,IMPORT_PROFILE=5;
+    private enum Page {
+        PARAGRAPHS(R.string.paragraphs_and_margins), TAPS(R.string.page_tap_zones),
+        RETURN(R.string.return_to_reading_settings), VOLUME(R.string.volume_keys), REMOTE(R.string.reading_remote),
+        PEN(R.string.s_pen_controls), DISPLAY(R.string.reading_display_settings), PROGRESS(R.string.reading_progress_settings),
+        PROFILE(R.string.reading_profile_settings), THEME_SCHEDULE(R.string.theme_schedule);
+        final int title;
+        Page(int title){this.title=title;}
+    }
     private JSONObject settings,defaults,catalog;
     private LinearLayout list;
+    private LinearLayout tabs,sections,previewPanel,detail;
+    private FrameLayout screen;
+    private ScrollView scroll;
+    private final int[] tabScroll=new int[3];
+    private int selectedSection;
+    private boolean typography,scrollable;
+    private Page page;
+    private TextView title,back;
     private TextView fontName,dayBackground,nightBackground;
+    private ImageView daySwatch,nightSwatch;
     private final Map<String,Typeface> fontFaces=new HashMap<>();
+    private final Map<String,Bitmap> backgroundThumbnails=new HashMap<>();
     private boolean importing;
-    private Switch guard;
+    private Switch nightMode;
+    private boolean syncingNightMode;
+    private TextView scheduleSummary;
+    private LinearLayout scheduleTimes;
+    private Switch volumeHold;
+    private TextView tapSummary,returnSummary,volumeSummary,remoteSummary,penSummary,displaySummary,progressSummary;
+    private LinearLayout penSpeedRow,penSensitivityRow;
     private WebView preview;
+    private TapZoneEditor tapZoneEditor;
+    private static final String[] REMOTE_KEYS={ReadingButtons.FORWARD_KEY,ReadingButtons.BACK_KEY};
+    private static final int[] REMOTE_ACTIONS={R.string.reading_remote_forward,R.string.reading_remote_back};
+    private static final String[] TAP_MODES={"standard","left","right"}, VOLUME_MODES={"system","up-next","down-next"},
+        PEN_MODES={"off","hold","motion"},PROGRESS_MODES={"pages","percent","hidden"};
+    private static final int[] TAP_LABELS={R.string.standard,R.string.left_hand,R.string.right_hand},
+        VOLUME_LABELS={R.string.system_volume,R.string.volume_up_next,R.string.volume_down_next},
+        PEN_LABELS={R.string.pen_scrolling_off,R.string.pen_hold_mode,R.string.pen_motion_mode},
+        PROGRESS_LABELS={R.string.progress_pages,R.string.progress_percent,R.string.progress_hidden};
+    private final TextView[] remoteValues=new TextView[2];
+    private final Button[] remoteActions=new Button[2];
+    private int waitingForKey=-1;
     private static final Set<String> PREVIEW_ASSETS=new HashSet<>(Arrays.asList("reading-preview.html","reading-preview.js",
-        "reader-appearance.js","textures/paper.png","textures/linen.png","textures/night.png"));
+        "reader-appearance.js","i18n.js","i18n/en.js","i18n/ru.js",ReadingAppearance.PALETTE,
+        "textures/paper.png","textures/linen.png","textures/night.png"));
 
     static String savedOptions(Context context){
         return context.getSharedPreferences("reading-options",Context.MODE_PRIVATE).getString(OPTIONS,"");
+    }
+    static String activeOptions(Context context){
+        String saved=savedOptions(context);
+        if(saved.isEmpty())return saved;
+        try{
+            JSONObject options=new JSONObject(saved);
+            return ReadingThemeSchedule.resolve(context,options)?options.toString():saved;
+        }catch(JSONException invalid){return saved;}
     }
     static void storeOptions(Context context,JSONObject options){
         context.getSharedPreferences("reading-options",Context.MODE_PRIVATE).edit().putString(OPTIONS,options.toString()).apply();
@@ -61,114 +123,159 @@ public final class ReadingSettingsActivity extends Surface {
             catalog=new JSONObject(getIntent().getStringExtra("catalog"));
         }
         catch(JSONException e){finish();return;}
+        ReadingThemeSchedule.resolve(this,settings);
+        applyAppearance(settings);
+        typography=getIntent().getBooleanExtra("typography",false);
+        scrollable=getIntent().getBooleanExtra("scrollable",false);
 
         LinearLayout root=new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
         LinearLayout toolbar=new LinearLayout(this);
         toolbar.setGravity(Gravity.CENTER_VERTICAL);
-        root.addView(toolbar,new LinearLayout.LayoutParams(-1,dp(56)));
-        TextView back=text("‹",32,INK);
+        toolbar.setMinimumHeight(dp(56));
+        root.addView(toolbar,new LinearLayout.LayoutParams(-1,-2));
+        back=text("‹",32,INK);
         back.setGravity(Gravity.CENTER);
-        back.setContentDescription("Назад к книге");
-        back.setOnClickListener(v->finish());
-        toolbar.addView(back,new LinearLayout.LayoutParams(dp(52),-1));
-        TextView title=text("Настройки чтения",21,INK);
-        title.setTypeface(null,Typeface.BOLD);
-        toolbar.addView(title);
-        addPreview(root);
+        back.setOnClickListener(v->navigateBack());
+        toolbar.addView(back,new LinearLayout.LayoutParams(dp(52),dp(56)));
+        title=text(getString(R.string.reading_settings),21,INK);
+        themedText(title,INK,Typeface.BOLD);
+        if(Build.VERSION.SDK_INT>=28)title.setAccessibilityHeading(true);
+        title.setPaddingRelative(0,dp(6),dp(12),dp(6));
+        toolbar.addView(title,new LinearLayout.LayoutParams(0,-2,1));
 
-        ScrollView scroll=new ScrollView(this);
+        tabs=new LinearLayout(this);
+        tabs.setPadding(dp(18),dp(2),dp(18),dp(4));
+        root.addView(tabs,new LinearLayout.LayoutParams(-1,-2));
+        boolean compact=getResources().getConfiguration().screenHeightDp<420;
+        if(typography){
+            previewPanel=new LinearLayout(this);
+            previewPanel.setOrientation(LinearLayout.VERTICAL);
+            if(!compact)root.addView(previewPanel,new LinearLayout.LayoutParams(-1,-2));
+            addPreview(previewPanel);
+        }
+        scroll=new ScrollView(this);
         scroll.setFillViewport(true);
         root.addView(scroll,new LinearLayout.LayoutParams(-1,0,1));
-        list=new LinearLayout(this);
-        list.setOrientation(LinearLayout.VERTICAL);
-        list.setPadding(dp(18),0,dp(18),dp(20));
-        scroll.addView(list);
+        sections=new LinearLayout(this);
+        sections.setOrientation(LinearLayout.VERTICAL);
+        LinearLayout content=new LinearLayout(this);
+        content.setOrientation(LinearLayout.VERTICAL);
+        if(compact&&previewPanel!=null)content.addView(previewPanel);
+        content.addView(sections);
+        detail=newSettingsList();
+        detail.setVisibility(View.GONE);
+        content.addView(detail);
+        scroll.addView(content);
 
-        section("Страница");
-        if(getIntent().getBooleanExtra("flow",false))
-            choice("Режим","flow",new String[]{"Страницы","Прокрутка"},new String[]{"pages","scroll"});
-        dayBackground=backgroundRow(false);
-        nightBackground=backgroundRow(true);
-        TextView nightHint=text("Тёмный фон применяется в ночном режиме. Переключатель есть здесь и в меню книги.",12,MUTED);
-        list.addView(nightHint);
-        Switch night=new Switch(this);
-        night.setText("Ночной режим");
-        night.setTextColor(INK);
-        night.setMinHeight(dp(48));
-        night.setChecked(darkTheme(settings.optString("theme")));
-        night.setOnCheckedChangeListener((v,checked)->update("theme",settings.optString(themeKey(checked))));
-        list.addView(night,new LinearLayout.LayoutParams(-1,-2));
-        action("Загрузить фон…",()->pick(PICK_BACKGROUND));
-        if(getIntent().getBooleanExtra("typography",false)){
-            section("Текст");
-            LinearLayout fontRow=choiceRow("Шрифт");
-            fontName=text(fontLabel(),13,MUTED);
-            fontRow.addView(fontName);
-            fontRow.setOnClickListener(v->showFonts());
-            action("Загрузить шрифт…",()->pick(PICK_FONT));
-            slider("Размер текста","font",14,40,1," px");
-            slider("Межстрочный интервал","leading",24,40,20,"");
-            slider("Отступ первой строки","indent",0,40,20," em");
-            choice("Выравнивание","align",new String[]{"По ширине","По началу строки"},new String[]{"justify","start"});
-            slider("Поля по бокам","inline",0,36,1," px");
-            slider("Поля сверху и снизу","block",0,32,1," px");
+        addBackgroundTab();
+        addTextTab();
+        addControlsTab();
+        screen=new FrameLayout(this);
+        screen.addView(root,new FrameLayout.LayoutParams(-1,-1));
+        mount(screen);
+        if(Build.VERSION.SDK_INT>=33)getOnBackInvokedDispatcher().registerOnBackInvokedCallback(
+            android.window.OnBackInvokedDispatcher.PRIORITY_DEFAULT,this::navigateBack);
+        int initial=getPreferences(MODE_PRIVATE).getInt(SETTINGS_TAB,typography?TEXT_TAB:BACKGROUND_TAB);
+        if(state!=null){
+            initial=state.getInt(SETTINGS_TAB,initial);
+            int[] offsets=state.getIntArray("settings-scroll");
+            if(offsets!=null&&offsets.length==tabScroll.length)System.arraycopy(offsets,0,tabScroll,0,tabScroll.length);
         }
-        section("Управление");
-        choice("Клавиши громкости","volumeKeys",
-            new String[]{"Системная громкость","Громче — вперёд","Тише — вперёд"},
-            new String[]{"system","up-next","down-next"});
-        choice("Зоны касания в режиме страниц","tapZones",
-            new String[]{"Обычные","Для левой руки","Для правой руки"},
-            new String[]{"standard","left","right"});
-        Switch stayAwake=new Switch(this);
-        stayAwake.setText("Не гасить экран во время чтения");
-        stayAwake.setTextColor(INK);
-        stayAwake.setMinHeight(dp(48));
-        stayAwake.setChecked(settings.optBoolean("keepScreenOn"));
-        stayAwake.setOnCheckedChangeListener((v,checked)->update("keepScreenOn",checked));
-        list.addView(stayAwake,new LinearLayout.LayoutParams(-1,-2));
-        guard=new Switch(this);
-        guard.setText("Защита от резкого свайпа");
-        guard.setTextColor(INK);
-        guard.setMinHeight(dp(48));
-        guard.setChecked(settings.optBoolean("guard",false));
-        guard.setOnCheckedChangeListener((v,checked)->update("guard",checked));
-        list.addView(guard,new LinearLayout.LayoutParams(-1,-2));
-        updateGuardVisibility();
-        action("Вернуть системную яркость",()->{
-            ReadingBrightness.useSystemBrightness(this);
-            Toast.makeText(this,"Используется системная яркость",Toast.LENGTH_SHORT).show();
+        showTab(initial);
+        if(state!=null&&state.containsKey("settings-page")){
+            showPage(Page.valueOf(state.getString("settings-page")));
+            restoreScroll(state.getInt("settings-page-scroll"));
+        }
+    }
+
+    private void addBackgroundTab(){
+        section(getString(R.string.background));
+        nightMode=new Switch(this);
+        nightMode.setText(getString(R.string.night_mode));
+        themedSwitch(nightMode);
+        nightMode.setMinHeight(dp(48));
+        nightMode.setChecked(darkTheme(settings.optString("theme")));
+        nightMode.setOnCheckedChangeListener((v,checked)->{
+            if(syncingNightMode)return;
+            ReadingThemeSchedule.override(this,settings,checked);
+            String key=themeKey(checked);
+            update("theme",settings.optString(key,defaults.optString(key)));
         });
-        action("Восстановить по умолчанию",()->new AlertDialog.Builder(this)
-            .setTitle("Восстановить настройки чтения?")
-            .setMessage("Вернутся исходные параметры оформления, управления, яркости и ориентации. Загруженные шрифты, фоны и позиции чтения сохранятся.")
-            .setNegativeButton("Отмена",null).setPositiveButton("Восстановить",(dialog,which)->restoreDefaults()).show());
-        mount(root);
+        list.addView(nightMode,new LinearLayout.LayoutParams(-1,-2));
+        scheduleSummary=navigationRow(R.string.theme_schedule,scheduleLabel(),()->openPage(Page.THEME_SCHEDULE));
+        divider(list);
+        backgroundRow(false);
+        backgroundRow(true);
+        if(typography){
+            divider(list);
+            textColorRow(false);
+            textColorRow(true);
+        }
+    }
+
+    private void addTextTab(){
+        section(getString(R.string.text));
+        if(!typography){tabs.getChildAt(TEXT_TAB).setVisibility(View.GONE);return;}
+        fontName=navigationRow(R.string.font,fontLabel(),this::showFonts);
+        slider(getString(R.string.font_size),"font",14,40,1," px");
+        slider(getString(R.string.line_spacing),"leading",24,40,20,"");
+        divider(list);
+        navigationRow(R.string.paragraphs_and_margins,null,()->openPage(Page.PARAGRAPHS));
+    }
+
+    private void addControlsTab(){
+        section(getString(R.string.controls));
+        heading(R.string.touch_and_gestures);
+        tapSummary=pageRow(Page.TAPS);
+        returnSummary=pageRow(Page.RETURN);
+        divider(list);
+        heading(R.string.buttons_and_remotes);
+        volumeSummary=pageRow(Page.VOLUME);
+        remoteSummary=pageRow(Page.REMOTE);
+        if(getIntent().getBooleanExtra("penScroll",false))penSummary=pageRow(Page.PEN);
+        divider(list);
+        heading(R.string.reading_screen);
+        toggle(R.string.keep_screen_on,"keepScreenOn",false);
+        progressSummary=pageRow(Page.PROGRESS);
+        displaySummary=pageRow(Page.DISPLAY);
+        divider(list);
+        navigationRow(Page.PROFILE.title,null,()->openPage(Page.PROFILE));
+        action(getString(R.string.reset_reading_settings),()->dialog()
+            .setTitle(getString(R.string.reset_reading_settings_question))
+            .setMessage(getString(R.string.reset_reading_settings_detail))
+            .setNegativeButton(getString(R.string.cancel),null).setPositiveButton(getString(R.string.restore_defaults_action),(dialog,which)->restoreDefaults()).show());
+        refreshSummaries();
     }
     private void addPreview(LinearLayout root){
-        TextView label=text("Предпросмотр",13,GREEN);
-        label.setTypeface(null,Typeface.BOLD);
+        TextView label=text(getString(R.string.preview),13,GREEN);
+        themedText(label,GREEN,Typeface.BOLD);
         label.setPadding(dp(18),dp(3),dp(18),dp(5));
         root.addView(label);
         preview=new WebView(this);
-        preview.setContentDescription("Предпросмотр текста");
+        preview.setContentDescription(getString(R.string.text_preview));
         preview.getSettings().setJavaScriptEnabled(true);
         preview.getSettings().setAllowFileAccess(false);
         preview.getSettings().setAllowContentAccess(false);
         preview.getSettings().setTextZoom(100);
-        preview.setBackgroundColor(PAPER);
+        preview.setBackgroundColor(Color.TRANSPARENT);
         preview.setWebViewClient(new WebViewClient(){
-            @Override public boolean shouldOverrideUrlLoading(WebView web,WebResourceRequest request){return true;}
+            @Override public boolean shouldOverrideUrlLoading(WebView web,WebResourceRequest request){
+                if(request.isForMainFrame()&&request.getUrl().toString().equals(ReaderActivity.ROOT+"/reading-preview-ready"))updatePreview();
+                return true;
+            }
             @Override public void onPageFinished(WebView web,String url){updatePreview();}
             @Override public WebResourceResponse shouldInterceptRequest(WebView web,WebResourceRequest request){
-                String url=request.getUrl().toString(),prefix=ReaderActivity.ROOT+"/";
-                if("GET".equals(request.getMethod())&&url.startsWith(prefix)){
-                    String asset=url.substring(prefix.length());
-                    WebResourceResponse media=ReadingMedia.response(ReadingSettingsActivity.this,request.getUrl().getPath());
+                Uri uri=request.getUrl();
+                String path=uri.getPath();
+                if("GET".equals(request.getMethod())&&"https".equals(uri.getScheme())
+                    &&ReaderActivity.HOST.equals(uri.getAuthority())&&path!=null&&path.startsWith("/")){
+                    String asset=path.substring(1);
+                    WebResourceResponse media=ReadingMedia.response(ReadingSettingsActivity.this,path);
                     if(media!=null)return media;
                     if(PREVIEW_ASSETS.contains(asset)){
-                        String mime=asset.endsWith(".png")?"image/png":asset.endsWith(".js")?"application/javascript":"text/html";
+                        String mime=asset.endsWith(".png")?"image/png":asset.endsWith(".js")?"application/javascript":
+                            asset.endsWith(".json")?"application/json":"text/html";
                         try{return new WebResourceResponse(mime,mime.equals("image/png")?null:"UTF-8",getAssets().open(asset));}
                         catch(IOException ignored){}
                     }
@@ -176,10 +283,21 @@ public final class ReadingSettingsActivity extends Surface {
                 return new WebResourceResponse("text/plain","UTF-8",new ByteArrayInputStream(new byte[0]));
             }
         });
+        FrameLayout frame=new FrameLayout(this);
+        bindAppearance(frame,a->{
+            GradientDrawable border=new GradientDrawable();
+            border.setColor(Color.TRANSPARENT);
+            border.setStroke(dp(1),a.line);
+            border.setCornerRadius(dp(12));
+            frame.setForeground(border);
+        });
+        FrameLayout.LayoutParams sample=new FrameLayout.LayoutParams(-1,-1);
+        sample.setMargins(dp(4),dp(4),dp(4),dp(4));
+        frame.addView(preview,sample);
         LinearLayout.LayoutParams panel=new LinearLayout.LayoutParams(-1,dp(137));
         panel.setMargins(dp(18),0,dp(18),dp(6));
-        root.addView(preview,panel);
-        preview.loadUrl(ReaderActivity.ROOT+"/reading-preview.html");
+        root.addView(frame,panel);
+        preview.loadUrl(ReaderActivity.ROOT+"/reading-preview.html?lang="+getString(R.string.ui_language_tag)+"#"+Uri.encode(settings.toString()));
     }
     private void updatePreview(){
         if(preview!=null)preview.evaluateJavascript(
@@ -190,42 +308,387 @@ public final class ReadingSettingsActivity extends Surface {
         TextView label=new TextView(this);
         label.setText(value);
         label.setTextSize(size);
-        label.setTextColor(color);
+        themedText(label,color,Typeface.NORMAL);
         return label;
     }
     private void section(String name){
-        TextView label=text(name,13,GREEN);
-        label.setTypeface(null,Typeface.BOLD);
-        label.setPadding(0,dp(18),0,dp(5));
-        list.addView(label);
+        int index=tabs.getChildCount();
+        TextView tab=text(name,14,INK);
+        tab.setGravity(Gravity.CENTER);
+        tab.setMinimumHeight(dp(48));
+        bindAppearance(tab,a->{
+            GradientDrawable background=new GradientDrawable();
+            background.setCornerRadius(dp(10));
+            background.setColor(tab.isSelected()?a.control:Color.TRANSPARENT);
+            tab.setBackground(background);
+            tab.setTextColor(tab.isSelected()?a.accent:a.muted);
+        });
+        tab.setFocusable(true);
+        tab.setOnClickListener(v->{
+            if(selectedSection==index)return;
+            tabScroll[selectedSection]=scroll.getScrollY();
+            showTab(index);
+            getPreferences(MODE_PRIVATE).edit().putInt(SETTINGS_TAB,index).apply();
+        });
+        tabs.addView(tab,new LinearLayout.LayoutParams(0,-2,1));
+        list=newSettingsList();
+        sections.addView(list,new LinearLayout.LayoutParams(-1,-2));
     }
-    private LinearLayout choiceRow(String label){
+    private LinearLayout newSettingsList(){
+        LinearLayout rows=new LinearLayout(this);
+        rows.setOrientation(LinearLayout.VERTICAL);
+        rows.setPadding(dp(18),dp(4),dp(18),dp(20));
+        return rows;
+    }
+    private void showTab(int index){
+        selectedSection=Math.max(0,Math.min(index,tabs.getChildCount()-1));
+        if(!typography&&selectedSection==TEXT_TAB)selectedSection=BACKGROUND_TAB;
+        sections.setVisibility(View.VISIBLE);
+        detail.setVisibility(View.GONE);
+        tabs.setVisibility(View.VISIBLE);
+        title.setText(R.string.reading_settings);
+        back.setContentDescription(getString(R.string.back_to_book));
+        for(int i=0;i<tabs.getChildCount();i++){
+            View tab=tabs.getChildAt(i);
+            boolean selected=i==selectedSection;
+            tab.setSelected(selected);
+            repaint(tab);
+            sections.getChildAt(i).setVisibility(selected?View.VISIBLE:View.GONE);
+        }
+        if(previewPanel!=null)previewPanel.setVisibility(selectedSection==TEXT_TAB?View.VISIBLE:View.GONE);
+        restoreScroll(tabScroll[selectedSection]);
+    }
+    private void restoreScroll(int y){scroll.post(()->scroll.scrollTo(0,y));}
+
+    private void openPage(Page next){
+        tabScroll[selectedSection]=scroll.getScrollY();
+        showPage(next);
+    }
+    private void showPage(Page next){
+        page=next;
+        tabs.setVisibility(View.GONE);
+        sections.setVisibility(View.GONE);
+        detail.setVisibility(View.VISIBLE);
+        title.setText(next.title);
+        back.setContentDescription(getString(R.string.back_to_reading_settings));
+        if(previewPanel!=null)previewPanel.setVisibility(next==Page.PARAGRAPHS?View.VISIBLE:View.GONE);
+        list=detail;
+        switch(next){
+            case PARAGRAPHS:
+                choice(R.string.alignment,"align",new int[]{R.string.justify,R.string.align_start},new String[]{"justify","start"});
+                slider(getString(R.string.first_line_indent),"indent",0,40,20," em");
+                slider(getString(R.string.side_margins),"inline",0,36,1," px");
+                slider(getString(R.string.vertical_margins),"block",0,32,1," px");
+                toggle(R.string.automatic_hyphenation,"hyphenation",true);
+                break;
+            case TAPS:addTapSettings();break;
+            case RETURN:
+                hint(R.string.return_to_reading_settings_hint);
+                int step=15;
+                slider(getString(R.string.return_button_duration),0,300/step,settings.optInt("returnSeconds",defaults.optInt("returnSeconds"))/step,
+                    progress->returnTimeLabel(progress*step),progress->update("returnSeconds",progress*step));
+                break;
+            case VOLUME:
+                choice(R.string.volume_button_action,"volumeKeys",VOLUME_LABELS,VOLUME_MODES);
+                if(scrollable)volumeHold=toggle(R.string.volume_hold_scroll,"volumeHoldScroll",true);
+                updateControlVisibility();
+                break;
+            case REMOTE:addRemoteSettings();break;
+            case PEN:addPenSettings();break;
+            case PROGRESS:
+                choice(R.string.reading_progress_display,"progressDisplay",PROGRESS_LABELS,PROGRESS_MODES);
+                toggle(R.string.reading_chapter_marks,"chapterMarks",true);
+                break;
+            case DISPLAY:
+                toggle(R.string.hide_system_bars,"hideSystemBars",false);
+                action(getString(R.string.restore_system_brightness),()->{
+                    ReadingBrightness.useSystemBrightness(this);
+                    Toast.makeText(this,getString(R.string.using_system_brightness),Toast.LENGTH_SHORT).show();
+                });
+                break;
+            case PROFILE:
+                hint(R.string.reading_profile_detail);
+                navigationRow(R.string.reading_profile_export,null,()->pickProfile(EXPORT_PROFILE));
+                navigationRow(R.string.reading_profile_import,null,()->pickProfile(IMPORT_PROFILE));
+                break;
+            case THEME_SCHEDULE:addThemeSchedule();break;
+        }
+        restoreScroll(0);
+    }
+    @Override public void onBackPressed(){navigateBack();}
+    private void navigateBack(){
+        if(page==null){finish();return;}
+        if(waitingForKey>=0){waitForRemoteKey(-1);return;}
+        if(tapZoneEditor!=null){
+            screen.removeView(tapZoneEditor.overlay());
+            tapZoneEditor=null;
+        }
+        page=null;
+        detail.removeAllViews();
+        volumeHold=null;
+        penSpeedRow=null;
+        penSensitivityRow=null;
+        scheduleTimes=null;
+        Arrays.fill(remoteValues,null);
+        Arrays.fill(remoteActions,null);
+        refreshSummaries();
+        showTab(selectedSection);
+    }
+
+    private void addTapSettings(){
+        choice(R.string.tap_zone_layout,"tapZones",TAP_LABELS,TAP_MODES);
+        divider(list);
+        list.addView(text(getString(R.string.tap_zone_width),16,INK));
+        tapZoneEditor=new TapZoneEditor(this,settings.optString("tapZones"),settings.optInt("tapZoneLeftWidth",32),
+            settings.optInt("tapZoneRightWidth",32),catalog.optJSONObject("tapZoneScale"),
+            width->update("tapZoneLeftWidth",width),width->update("tapZoneRightWidth",width));
+        list.addView(tapZoneEditor,new LinearLayout.LayoutParams(-1,-2));
+        screen.addView(tapZoneEditor.overlay(),new FrameLayout.LayoutParams(-1,-1));
+        if(scrollable)toggle(R.string.fast_swipe_protection,"guard",false);
+    }
+    private void addThemeSchedule(){
+        toggle(R.string.theme_schedule_enabled,ReadingThemeSchedule.ENABLED,false);
+        scheduleTimes=new LinearLayout(this);
+        scheduleTimes.setOrientation(LinearLayout.VERTICAL);
+        list.addView(scheduleTimes,new LinearLayout.LayoutParams(-1,-2));
+        LinearLayout parent=list;
+        list=scheduleTimes;
+        addTimeRow(true);
+        addTimeRow(false);
+        hint(R.string.theme_schedule_hint);
+        list=parent;
+        updateScheduleRows();
+    }
+    private void addTimeRow(boolean dark){
+        int label=dark?R.string.theme_dark_at:R.string.theme_light_at;
+        TextView value=text(timeLabel(themeTime(dark)),13,MUTED);
+        settingsRow(label,value,null,true,()->{
+            int current=themeTime(dark);
+            TimePickerDialog picker=new TimePickerDialog(menuContext(),(view,hour,minute)->{
+                int time=hour*60+minute;
+                if(time==themeTime(!dark)){
+                    Toast.makeText(this,R.string.theme_schedule_different_times,Toast.LENGTH_SHORT).show();
+                    return;
+                }
+                update(dark?ReadingThemeSchedule.DARK_AT:ReadingThemeSchedule.LIGHT_AT,time);
+                value.setText(timeLabel(time));
+            },current/60,current%60,DateFormat.is24HourFormat(this));
+            picker.setTitle(label);
+            picker.show();
+        });
+    }
+    private int themeTime(boolean dark){
+        return dark?ReadingThemeSchedule.darkAt(settings):ReadingThemeSchedule.lightAt(settings);
+    }
+    private String timeLabel(int minutes){
+        java.text.DateFormat format=DateFormat.getTimeFormat(this);
+        format.setTimeZone(TimeZone.getTimeZone("UTC"));
+        return format.format(new java.util.Date(minutes*60_000L));
+    }
+    private String scheduleLabel(){
+        return ReadingThemeSchedule.enabled(settings)?getString(R.string.theme_schedule_range,timeLabel(themeTime(true)),
+            timeLabel(themeTime(false))):getString(R.string.theme_schedule_off);
+    }
+    private void updateScheduleRows(){
+        scheduleSummary.setText(scheduleLabel());
+        if(scheduleTimes!=null)scheduleTimes.setVisibility(ReadingThemeSchedule.enabled(settings)?View.VISIBLE:View.GONE);
+    }
+    private boolean refreshScheduledTheme(){
+        if(settings==null||!ReadingThemeSchedule.resolve(this,settings))return false;
+        applyAppearance(settings);
+        if(nightMode!=null){
+            syncingNightMode=true;
+            nightMode.setChecked(darkTheme(settings.optString("theme")));
+            syncingNightMode=false;
+        }
+        return true;
+    }
+    @Override void onThemeClockChanged(){if(refreshScheduledTheme())updatePreview();}
+
+    private void addPenSettings(){
+        choice(R.string.pen_scrolling,"penScroll",PEN_LABELS,PEN_MODES);
+        penSpeedRow=newSettingsList();
+        penSpeedRow.setPadding(0,0,0,0);
+        list.addView(penSpeedRow);
+        int step=ReadingPen.HOLD_SPEED_STEP;
+        slider(penSpeedRow,getString(R.string.pen_hold_speed),ReadingPen.MIN_HOLD_SPEED/step,ReadingPen.MAX_HOLD_SPEED/step,
+            settings.optInt("penHoldSpeed",ReadingPen.DEFAULT_HOLD_SPEED)/step,
+            progress->getString(R.string.pixels_per_second,progress*step),progress->update("penHoldSpeed",progress*step));
+        penSpeedRow.addView(text(getString(R.string.pen_hold_reverse_hint),13,MUTED));
+        penSensitivityRow=newSettingsList();
+        penSensitivityRow.setPadding(0,0,0,0);
+        list.addView(penSensitivityRow);
+        int motionStep=ReadingPen.MOTION_SENSITIVITY_STEP;
+        slider(penSensitivityRow,getString(R.string.pen_motion_sensitivity),ReadingPen.MIN_MOTION_SENSITIVITY/motionStep,
+            ReadingPen.MAX_MOTION_SENSITIVITY/motionStep,settings.optInt("penMotionSensitivity",ReadingPen.DEFAULT_MOTION_SENSITIVITY)/motionStep,
+            progress->progress*motionStep+"%",progress->update("penMotionSensitivity",progress*motionStep));
+        updateControlVisibility();
+    }
+
+    private void heading(int label){
+        TextView heading=text(getString(label),13,GREEN);
+        themedText(heading,GREEN,Typeface.BOLD);
+        heading.setPadding(0,dp(12),0,dp(2));
+        if(Build.VERSION.SDK_INT>=28)heading.setAccessibilityHeading(true);
+        list.addView(heading);
+    }
+    private void divider(LinearLayout parent){
+        View line=new View(this);
+        bindAppearance(line,a->line.setBackgroundColor(a.line));
+        LinearLayout.LayoutParams params=new LinearLayout.LayoutParams(-1,dp(1));
+        params.setMargins(0,dp(5),0,dp(5));
+        parent.addView(line,params);
+    }
+    private void hint(int label){
+        TextView hint=text(getString(label),14,MUTED);
+        hint.setPadding(0,dp(10),0,dp(12));
+        list.addView(hint);
+    }
+    private Switch toggle(int label,String key,boolean fallback){
+        Switch control=new Switch(this);
+        control.setText(label);
+        themedSwitch(control);
+        control.setMinHeight(dp(48));
+        control.setChecked(settings.optBoolean(key,fallback));
+        control.setOnCheckedChangeListener((v,checked)->update(key,checked));
+        list.addView(control,new LinearLayout.LayoutParams(-1,-2));
+        return control;
+    }
+    private void ripple(View target){
+        bindAppearance(target,a->target.setBackground(new RippleDrawable(ColorStateList.valueOf(a.pressed),null,
+            new android.graphics.drawable.ColorDrawable(Color.WHITE))));
+    }
+    private void settingsRow(int label,TextView value,View leading,boolean chevron,Runnable click){
+        list.addView(makeSettingsRow(label,value,leading,chevron,click),new LinearLayout.LayoutParams(-1,-2));
+    }
+    private LinearLayout makeSettingsRow(int label,TextView value,View leading,boolean chevron,Runnable click){
         LinearLayout row=new LinearLayout(this);
-        row.setOrientation(LinearLayout.VERTICAL);
-        row.setPadding(0,dp(8),0,dp(8));
-        row.setMinimumHeight(dp(52));
-        row.addView(text(label,16,INK));
-        list.addView(row,new LinearLayout.LayoutParams(-1,-2));
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setPadding(0,dp(7),0,dp(7));
+        row.setMinimumHeight(dp(50));
+        if(leading!=null){
+            LinearLayout.LayoutParams swatch=new LinearLayout.LayoutParams(dp(36),dp(32));
+            swatch.setMarginEnd(dp(12));
+            row.addView(leading,swatch);
+        }
+        LinearLayout body=new LinearLayout(this);
+        body.setOrientation(LinearLayout.VERTICAL);
+        body.addView(text(getString(label),16,INK));
+        if(value!=null)body.addView(value);
+        row.addView(body,new LinearLayout.LayoutParams(0,-2,1));
+        if(chevron){
+            TextView arrow=text("›",23,MUTED);
+            arrow.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+            arrow.setGravity(Gravity.END|Gravity.CENTER_VERTICAL);
+            row.addView(arrow,new LinearLayout.LayoutParams(dp(22),-2));
+        }
+        row.setOnClickListener(v->click.run());
+        row.setFocusable(true);
+        if(Build.VERSION.SDK_INT>=28)row.setScreenReaderFocusable(true);
+        ripple(row);
         return row;
     }
-    private void choice(String label,String key,String[] captions,String[] values){
-        LinearLayout row=choiceRow(label);
-        TextView value=text(captions[indexOf(values,settings.optString(key))],13,MUTED);
-        row.addView(value);
-        row.setOnClickListener(v->{
-            new AlertDialog.Builder(this).setTitle(label)
-                .setSingleChoiceItems(captions,indexOf(values,settings.optString(key)),(dialog,which)->{
+    private TextView navigationRow(int label,String current,Runnable click){
+        TextView value=current==null?null:text(current,13,MUTED);
+        settingsRow(label,value,null,true,click);
+        return value;
+    }
+    private TextView pageRow(Page target){return navigationRow(target.title,"",()->openPage(target));}
+    private String optionLabel(String key,int[] captions,String[] values){
+        return getString(captions[indexOf(values,settings.optString(key))]);
+    }
+    private void choice(int label,String key,int[] captions,String[] values){
+        String[] names=new String[captions.length];
+        for(int i=0;i<names.length;i++)names[i]=getString(captions[i]);
+        TextView value=text(optionLabel(key,captions,values),13,MUTED);
+        settingsRow(label,value,null,true,()->{
+            dialog().setTitle(label)
+                .setSingleChoiceItems(names,indexOf(values,settings.optString(key)),(dialog,which)->{
                     update(key,values[which]);
-                    value.setText(captions[which]);
-                    if("flow".equals(key))updateGuardVisibility();
+                    value.setText(names[which]);
+                    if("penScroll".equals(key)||"volumeKeys".equals(key))updateControlVisibility();
                     dialog.dismiss();
                 }).show();
         });
+    }
+    private void refreshSummaries(){
+        tapSummary.setText(optionLabel("tapZones",TAP_LABELS,TAP_MODES));
+        returnSummary.setText(returnTimeLabel(settings.optInt("returnSeconds",defaults.optInt("returnSeconds"))));
+        volumeSummary.setText(optionLabel("volumeKeys",VOLUME_LABELS,VOLUME_MODES));
+        int assigned=0;
+        for(String key:REMOTE_KEYS)if(ReadingButtons.Binding.read(settings,key)!=null)assigned++;
+        remoteSummary.setText(assigned==0?getString(R.string.reading_remote_unassigned):
+            getString(R.string.reading_remote_assigned,assigned));
+        if(penSummary!=null)penSummary.setText(optionLabel("penScroll",PEN_LABELS,PEN_MODES));
+        progressSummary.setText(optionLabel("progressDisplay",PROGRESS_LABELS,PROGRESS_MODES));
+        displaySummary.setText(settings.optBoolean("hideSystemBars")?R.string.reading_bars_hidden:R.string.reading_bars_visible);
+    }
+    private void addRemoteSettings(){
+        hint(R.string.reading_remote_setup);
+        for(int i=0;i<REMOTE_KEYS.length;i++){
+            int index=i;
+            TextView value=remoteValues[i]=text("",13,MUTED);
+            value.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
+            bindAppearance(value,a->value.setTextColor(waitingForKey==index?a.accent:a.muted));
+            LinearLayout row=new LinearLayout(this);
+            row.setGravity(Gravity.CENTER_VERTICAL);
+            row.addView(makeSettingsRow(REMOTE_ACTIONS[i],value,null,false,()->waitForRemoteKey(index)),
+                new LinearLayout.LayoutParams(0,-2,1));
+            Button action=remoteActions[i]=new Button(this,null,android.R.attr.borderlessButtonStyle);
+            action.setAllCaps(false);
+            action.setMinimumHeight(dp(48));
+            themedText(action,GREEN,Typeface.NORMAL);
+            action.setOnClickListener(v->{
+                if(waitingForKey==index){waitForRemoteKey(-1);return;}
+                update(REMOTE_KEYS[index],JSONObject.NULL);
+                waitForRemoteKey(-1);
+            });
+            row.addView(action,new LinearLayout.LayoutParams(-2,-2));
+            list.addView(row,new LinearLayout.LayoutParams(-1,-2));
+            divider(list);
+        }
+        hint(scrollable?R.string.reading_remote_usage:R.string.reading_remote_page_usage);
+        waitForRemoteKey(-1);
+    }
+    private void waitForRemoteKey(int index){
+        waitingForKey=index;
+        back.setContentDescription(getString(index>=0?R.string.cancel:R.string.back_to_reading_settings));
+        for(int i=0;i<REMOTE_KEYS.length;i++){
+            ReadingButtons.Binding binding=ReadingButtons.Binding.read(settings,REMOTE_KEYS[i]);
+            TextView value=remoteValues[i];
+            Button action=remoteActions[i];
+            boolean waiting=i==waitingForKey;
+            value.setText(waiting?getString(R.string.reading_remote_waiting):
+                binding==null?getString(R.string.reading_remote_unassigned):binding.label());
+            repaint(value);
+            action.setVisibility(waiting||binding!=null?View.VISIBLE:View.GONE);
+            action.setText(waiting?R.string.cancel:R.string.reading_remote_clear_short);
+            action.setContentDescription(waiting?getString(R.string.cancel):
+                getString(R.string.reading_remote_clear_direction,getString(REMOTE_ACTIONS[i])));
+        }
+    }
+    @Override public boolean dispatchKeyEvent(KeyEvent event){
+        if(waitingForKey<0)return super.dispatchKeyEvent(event);
+        ReadingButtons.Binding binding=ReadingButtons.Binding.from(event);
+        if(binding==null)return super.dispatchKeyEvent(event);
+        // Android can consume the initial key down to move focus out of touch mode.
+        if(event.getAction()==KeyEvent.ACTION_UP&&!event.isCanceled()){
+            int other=1-waitingForKey;
+            if(binding.same(ReadingButtons.Binding.read(settings,REMOTE_KEYS[other]))){
+                remoteValues[waitingForKey].setText(getString(R.string.reading_remote_already_assigned,getString(REMOTE_ACTIONS[other])));
+            }else{
+                update(REMOTE_KEYS[waitingForKey],binding.options());
+                waitForRemoteKey(-1);
+            }
+        }
+        return true;
     }
     private void action(String title,Runnable run){
         Button button=new Button(this);
         button.setAllCaps(false);
         button.setText(title);
+        themedText(button,INK,Typeface.NORMAL);
+        bindAppearance(button,a->button.setBackgroundTintList(ColorStateList.valueOf(a.control)));
         button.setOnClickListener(v->run.run());
         list.addView(button,new LinearLayout.LayoutParams(-1,dp(48)));
     }
@@ -235,11 +698,15 @@ public final class ReadingSettingsActivity extends Surface {
     private static final class Background {
         final String id,name;
         final Integer color;
-        Background(String id,String name,Integer color){this.id=id;this.name=name;this.color=color;}
+        final String texture;
+        Background(String id,String name,Integer color,String texture){
+            this.id=id;this.name=name;this.color=color;this.texture=texture;
+        }
     }
     private static String themeKey(boolean dark){return dark?"nightTheme":"dayTheme";}
+    private static String solidPrefix(boolean dark){return dark?"color-night-":"color-day-";}
     private boolean darkTheme(String id){
-        if(id.startsWith("custom-dark-"))return true;
+        if(id.startsWith("custom-dark-")||id.startsWith(solidPrefix(true)))return true;
         JSONArray themes=entries("themes");
         for(int i=0;i<themes.length();i++){
             JSONObject theme=themes.optJSONObject(i);
@@ -253,22 +720,39 @@ public final class ReadingSettingsActivity extends Surface {
         for(int i=0;i<stock.length();i++){
             JSONObject option=stock.optJSONObject(i);
             if(option.optBoolean("dark")==dark)result.add(new Background(option.optString("id"),option.optString("name"),
-                Color.parseColor(option.optString("color"))));
+                Color.parseColor(option.optString("color")),option.optString("texture")));
         }
         for(ReadingMedia.Entry custom:ReadingMedia.entries(this,ReadingMedia.BACKGROUND))
-            if(custom.id.startsWith("custom-dark-")==dark)result.add(new Background(custom.id,custom.name,null));
+            if(custom.id.startsWith("custom-dark-")==dark)result.add(new Background(custom.id,custom.name,null,""));
+        String current=settings.optString(themeKey(dark));
+        if(current.matches(solidPrefix(dark)+"[a-f0-9]{6}")){
+            String hex="#"+current.substring(solidPrefix(dark).length());
+            result.add(new Background(current,solidLabel(hex),Color.parseColor(hex),""));
+        }
         return result;
     }
-    private TextView backgroundRow(boolean dark){
-        String title=dark?"Тёмный фон":"Светлый фон";
-        LinearLayout row=choiceRow(title);
-        TextView label=text("",13,MUTED);
+    private String solidLabel(String hex){return getString(R.string.custom_color_value,hex.toUpperCase(Locale.ROOT));}
+    private void backgroundRow(boolean dark){
+        int title=dark?R.string.dark_background:R.string.light_background;
+        TextView name=text("",13,MUTED);
+        ImageView swatch=new ImageView(this);
+        swatch.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+        swatch.setScaleType(ImageView.ScaleType.CENTER_CROP);
+        swatch.setClipToOutline(true);
+        bindAppearance(swatch,a->{
+            swatch.setBackground(colorSwatch(a.paper));
+            swatch.setForeground(colorSwatch(Color.TRANSPARENT));
+        });
+        if(dark){nightBackground=name;nightSwatch=swatch;}
+        else{dayBackground=name;daySwatch=swatch;}
+        updateBackgroundRow(dark);
+        settingsRow(title,name,swatch,true,()->showBackgrounds(getString(title),dark));
+    }
+    private void updateBackgroundRow(boolean dark){
         List<Background> available=backgrounds(dark);
-        int index=backgroundIndex(available,dark);
-        label.setText(available.get(index).name);
-        row.addView(label);
-        row.setOnClickListener(v->showBackgrounds(title,dark));
-        return label;
+        Background current=available.get(backgroundIndex(available,dark));
+        (dark?nightBackground:dayBackground).setText(current.name);
+        (dark?nightSwatch:daySwatch).setImageDrawable(backgroundSwatch(current));
     }
     private int backgroundIndex(List<Background> available,boolean dark){
         String target=settings.optString(themeKey(dark),defaults.optString(themeKey(dark)));
@@ -277,42 +761,140 @@ public final class ReadingSettingsActivity extends Surface {
     }
     private void showBackgrounds(String title,boolean dark){
         List<Background> available=backgrounds(dark);
+        int selected=backgroundIndex(available,dark);
         String[] names=available.stream().map(item->item.name).toArray(String[]::new);
-        ArrayAdapter<String> rows=new ArrayAdapter<String>(this,android.R.layout.select_dialog_singlechoice,names){
+        ArrayAdapter<String> rows=new ArrayAdapter<String>(this,android.R.layout.select_dialog_item,names){
             @Override public View getView(int position,View previous,ViewGroup parent){
                 TextView label=(TextView)super.getView(position,previous,parent);
                 Background option=available.get(position);
-                android.graphics.drawable.Drawable swatch;
-                if(option.color!=null){
-                    GradientDrawable color=new GradientDrawable();
-                    color.setColor(option.color);
-                    color.setCornerRadius(dp(5));
-                    color.setStroke(dp(1),0xffa9a194);
-                    swatch=color;
-                }else{
-                    BitmapFactory.Options thumbnail=new BitmapFactory.Options();
-                    thumbnail.inSampleSize=16;
-                    android.graphics.Bitmap bitmap=BitmapFactory.decodeFile(
-                        ReadingMedia.file(ReadingSettingsActivity.this,ReadingMedia.BACKGROUND,option.id).getAbsolutePath(),thumbnail);
-                    swatch=bitmap==null?new android.graphics.drawable.ColorDrawable(PAPER):
-                        new android.graphics.drawable.BitmapDrawable(getResources(),bitmap);
-                }
-                swatch.setBounds(0,0,dp(24),dp(24));
+                Drawable swatch=backgroundSwatch(option);
+                swatch.setBounds(0,0,dp(32),dp(32));
+                label.setText(option.name+(position==selected?"  ✓":""));
+                label.setContentDescription(position==selected?getString(R.string.selected_option,option.name):option.name);
                 label.setCompoundDrawablePadding(dp(10));
                 label.setCompoundDrawablesRelative(swatch,null,null,null);
                 return label;
             }
         };
-        new AlertDialog.Builder(this).setTitle(title).setSingleChoiceItems(rows,backgroundIndex(available,dark),(dialog,i)->{
+        dialog().setTitle(title).setAdapter(rows,(dialog,i)->{
             Background option=available.get(i);
-            selectBackground(option.id,option.name,dark);
-            dialog.dismiss();
-        }).setNegativeButton("Отмена",null).show();
+            selectBackground(option.id,dark);
+        }).setNeutralButton(getString(R.string.custom_color_action),(dialog,which)->pickSolidColor(dark,available.get(selected).color))
+            .setPositiveButton(getString(R.string.import_background),(dialog,which)->pick(dark?PICK_NIGHT_BACKGROUND:PICK_DAY_BACKGROUND))
+            .setNegativeButton(getString(R.string.cancel),null).show();
     }
-    private void selectBackground(String id,String name,boolean dark){
+    private Drawable backgroundSwatch(Background option){
+        if(!option.texture.isEmpty()){
+            Bitmap bitmap=backgroundThumbnails.computeIfAbsent(option.id,id->ReadingAppearance.loadTexture(this,option.texture));
+            if(bitmap!=null)return ReadingAppearance.textureTile(getResources(),bitmap);
+        }
+        if(option.color!=null)return colorSwatch(option.color);
+        Bitmap bitmap=backgroundThumbnails.computeIfAbsent(option.id,id->{
+            BitmapFactory.Options thumbnail=new BitmapFactory.Options();
+            thumbnail.inSampleSize=8;
+            return BitmapFactory.decodeFile(ReadingMedia.file(this,ReadingMedia.BACKGROUND,id).getAbsolutePath(),thumbnail);
+        });
+        return bitmap==null?colorSwatch(appearance.paper):new android.graphics.drawable.BitmapDrawable(getResources(),bitmap);
+    }
+    private GradientDrawable colorSwatch(int color){
+        GradientDrawable swatch=new GradientDrawable();
+        swatch.setColor(color);
+        swatch.setCornerRadius(dp(5));
+        swatch.setStroke(dp(1),appearance.line);
+        return swatch;
+    }
+    private void pickSolidColor(boolean dark,Integer selected){
+        pickColor(R.string.custom_background_color,selected==null?appearance.paper:selected,
+            value->selectBackground(solidPrefix(dark)+value,dark),null);
+    }
+    private void textColorRow(boolean dark){
+        String key=dark?"textColorNight":"textColorDay";
+        int title=dark?R.string.night_text_color:R.string.day_text_color;
+        TextView value=text(textColorLabel(key),13,MUTED);
+        settingsRow(title,value,null,true,()->{
+            String saved=settings.optString(key,"");
+            int current=saved.matches("#[a-fA-F0-9]{6}")?Color.parseColor(saved):bookInk(dark);
+            pickColor(title,current,hex->{
+                update(key,"#"+hex);
+                value.setText(textColorLabel(key));
+            },settings.isNull(key)?null:()->{
+                update(key,JSONObject.NULL);
+                value.setText(textColorLabel(key));
+            });
+        });
+    }
+    private String textColorLabel(String key){
+        String value=settings.optString(key,"");
+        return value.matches("#[a-fA-F0-9]{6}")?value.toUpperCase(Locale.ROOT):getString(R.string.automatic_text_color);
+    }
+    private int bookInk(boolean dark){
+        if(darkTheme(settings.optString("theme"))==dark)return appearance.ink;
+        JSONObject options=new JSONObject();
+        try{options.put("theme",settings.optString(themeKey(dark),defaults.optString(themeKey(dark))));}
+        catch(JSONException e){throw new IllegalStateException(e);}
+        return ReadingAppearance.read(this,options,null).ink;
+    }
+    private void pickColor(int title,int selected,Consumer<String> apply,Runnable automatic){
+        LinearLayout controls=new LinearLayout(this);
+        controls.setOrientation(LinearLayout.VERTICAL);
+        controls.setPadding(dp(24),dp(8),dp(24),0);
+        View swatch=new View(this);
+        controls.addView(swatch,new LinearLayout.LayoutParams(-1,dp(48)));
+        EditText hex=new EditText(this);
+        hex.setSingleLine(true);
+        hex.setInputType(InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
+        hex.setFilters(new InputFilter[]{new InputFilter.LengthFilter(7)});
+        hex.setHint("#RRGGBB");
+        hex.setContentDescription(getString(R.string.color_hex));
+        controls.addView(hex,new LinearLayout.LayoutParams(-1,-2));
+        String[] labels={getString(R.string.red),getString(R.string.green),getString(R.string.blue)};
+        SeekBar[] channels=new SeekBar[labels.length];
+        for(int i=0;i<labels.length;i++){
+            controls.addView(text(labels[i],13,MUTED));
+            SeekBar channel=channels[i]=new SeekBar(this);
+            channel.setContentDescription(labels[i]);
+            channel.setMax(255);
+            controls.addView(channel,new LinearLayout.LayoutParams(-1,dp(37)));
+            channel.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener(){
+                @Override public void onProgressChanged(SeekBar bar,int value,boolean fromUser){
+                    if(fromUser)hex.setText(String.format(Locale.ROOT,"#%02X%02X%02X",
+                        channels[0].getProgress(),channels[1].getProgress(),channels[2].getProgress()));
+                }
+                @Override public void onStartTrackingTouch(SeekBar bar){}
+                @Override public void onStopTrackingTouch(SeekBar bar){}
+            });
+        }
+        ScrollView scroll=new ScrollView(this);
+        scroll.addView(controls);
+        android.app.AlertDialog.Builder builder=dialog().setTitle(title).setView(scroll)
+            .setNegativeButton(getString(R.string.cancel),null).setPositiveButton(getString(R.string.apply),(dialog,which)->
+                apply.accept(normalizedHex(hex.getText()).toLowerCase(Locale.ROOT)));
+        if(automatic!=null)builder.setNeutralButton(R.string.automatic_text_color,(dialog,which)->automatic.run());
+        android.app.AlertDialog picker=builder.show();
+        picker.getWindow().setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN
+            |android.view.WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
+        hex.addTextChangedListener(new TextWatcher(){
+            @Override public void beforeTextChanged(CharSequence s,int start,int count,int after){}
+            @Override public void onTextChanged(CharSequence s,int start,int before,int count){
+                String value=normalizedHex(s);
+                boolean valid=value.matches("[a-fA-F0-9]{6}");
+                picker.getButton(android.app.AlertDialog.BUTTON_POSITIVE).setEnabled(valid);
+                if(!valid)return;
+                int color=Color.parseColor("#"+value);
+                swatch.setBackground(colorSwatch(color));
+                channels[0].setProgress(Color.red(color));
+                channels[1].setProgress(Color.green(color));
+                channels[2].setProgress(Color.blue(color));
+            }
+            @Override public void afterTextChanged(Editable editable){}
+        });
+        hex.setText(String.format(Locale.ROOT,"#%06X",selected&0xffffff));
+    }
+    private static String normalizedHex(CharSequence text){return text.toString().trim().replaceFirst("^#","");}
+    private void selectBackground(String id,boolean dark){
         update(themeKey(dark),id);
         if(darkTheme(settings.optString("theme"))==dark)update("theme",id);
-        (dark?nightBackground:dayBackground).setText(name);
+        updateBackgroundRow(dark);
     }
 
     private List<ReadingMedia.Entry> fonts(){
@@ -333,23 +915,14 @@ public final class ReadingSettingsActivity extends Surface {
     private Typeface fontFace(String id){
         Typeface face=fontFaces.get(id);
         if(face!=null)return face;
-        switch(id){
-            case "sans": face=Typeface.SANS_SERIF; break;
-            case "serif": face=Typeface.SERIF; break;
-            case "mono": face=Typeface.MONOSPACE; break;
-            default:
-                try{
-                    face=id.startsWith("custom-")?Typeface.createFromFile(ReadingMedia.file(this,ReadingMedia.FONT,id)):
-                        Typeface.createFromAsset(getAssets(),"fonts/"+id+".ttf");
-                }catch(RuntimeException e){face=Typeface.DEFAULT;}
-        }
+        face=ReadingAppearance.font(this,id);
         fontFaces.put(id,face);
         return face;
     }
     private void showFonts(){
         List<ReadingMedia.Entry> available=new ArrayList<>();
         JSONArray stock=entries("fonts");
-        String[] groups={"serif","sans","mono"},titles={"С засечками","Без засечек","Моноширинные"};
+        String[] groups={"serif","sans","mono"},titles={getString(R.string.serif_fonts),getString(R.string.sans_fonts),getString(R.string.monospace_fonts)};
         for(int group=0;group<groups.length;group++){
             available.add(new ReadingMedia.Entry("",titles[group]));
             for(int i=0;i<stock.length();i++){
@@ -359,7 +932,7 @@ public final class ReadingSettingsActivity extends Surface {
         }
         List<ReadingMedia.Entry> imported=ReadingMedia.entries(this,ReadingMedia.FONT);
         if(!imported.isEmpty()){
-            available.add(new ReadingMedia.Entry("","Загруженные"));
+            available.add(new ReadingMedia.Entry("",getString(R.string.imported_fonts)));
             available.addAll(imported);
         }
         String[] labels=new String[available.size()];
@@ -377,40 +950,57 @@ public final class ReadingSettingsActivity extends Surface {
             @Override public View getView(int position,View previous,android.view.ViewGroup parent){
                 if(!isEnabled(position)){
                     TextView heading=text(labels[position],13,GREEN);
-                    heading.setTypeface(null,Typeface.BOLD);
+                    themedText(heading,GREEN,Typeface.BOLD);
                     heading.setPadding(dp(24),dp(14),dp(16),dp(5));
                     return heading;
                 }
                 TextView label=(TextView)super.getView(position,previous,parent);
-                label.setTypeface(fontFace(available.get(position).id));
+                Typeface sample=fontFace(available.get(position).id);
+                label.setTag(R.id.reading_appearance_binding,null);
+                bindAppearance(label,a->{label.setTypeface(sample);label.setTextColor(a.ink);});
                 return label;
             }
         };
-        new AlertDialog.Builder(this).setTitle("Шрифт").setSingleChoiceItems(rows,selected,(dialog,i)->{
+        dialog().setTitle(getString(R.string.font)).setSingleChoiceItems(rows,selected,(dialog,i)->{
             update("face",available.get(i).id);
             fontName.setText(available.get(i).name);
             dialog.dismiss();
-        }).setNegativeButton("Отмена",null).show();
+        }).setNeutralButton(R.string.import_font,(dialog,which)->pick(PICK_FONT))
+            .setNegativeButton(getString(R.string.cancel),null).show();
     }
 
     private void pick(int request){
         if(importing)return;
         Intent chooser=new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE)
-            .setType(request==PICK_BACKGROUND?"image/*":"*/*");
+            .setType(request==PICK_FONT?"*/*":"image/*");
         try{startActivityForResult(chooser,request);}
-        catch(ActivityNotFoundException e){Toast.makeText(this,"Выбор файлов недоступен",Toast.LENGTH_SHORT).show();}
+        catch(ActivityNotFoundException e){Toast.makeText(this,getString(R.string.file_picker_unavailable),Toast.LENGTH_SHORT).show();}
+    }
+    private void pickProfile(int request){
+        if(importing)return;
+        boolean export=request==EXPORT_PROFILE;
+        Intent selector=new Intent(export?Intent.ACTION_CREATE_DOCUMENT:Intent.ACTION_OPEN_DOCUMENT)
+            .addCategory(Intent.CATEGORY_OPENABLE).setType("application/zip");
+        if(export)selector.putExtra(Intent.EXTRA_TITLE,"pochitay-settings.zip");
+        try{startActivityForResult(selector,request);}
+        catch(ActivityNotFoundException e){Toast.makeText(this,R.string.file_picker_unavailable,Toast.LENGTH_SHORT).show();}
     }
     @Override protected void onActivityResult(int request,int result,Intent data){
         super.onActivityResult(request,result,data);
         if(result!=RESULT_OK||data==null)return;
         Uri uri=data.getData();
         if(uri==null)return;
-        if(request!=PICK_FONT&&request!=PICK_BACKGROUND)return;
+        if(request==EXPORT_PROFILE||request==IMPORT_PROFILE){
+            transferProfile(uri,request==EXPORT_PROFILE);
+            return;
+        }
+        if(request!=PICK_FONT&&request!=PICK_DAY_BACKGROUND&&request!=PICK_NIGHT_BACKGROUND)return;
         boolean isFont=request==PICK_FONT;
+        boolean dark=request==PICK_NIGHT_BACKGROUND;
         importing=true;
         new Thread(()->{
             ReadingMedia.Entry entry;
-            try{entry=ReadingMedia.importFile(getApplicationContext(),isFont?ReadingMedia.FONT:ReadingMedia.BACKGROUND,uri);}
+            try{entry=ReadingMedia.importFile(getApplicationContext(),isFont?ReadingMedia.FONT:ReadingMedia.BACKGROUND,uri,dark);}
             catch(IOException|SecurityException error){
                 runOnUiThread(()->{
                     importing=false;
@@ -422,14 +1012,56 @@ public final class ReadingSettingsActivity extends Surface {
                 importing=false;
                 if(isDestroyed()||isFinishing())return;
                 if(isFont){update("face",entry.id);fontName.setText(entry.name);}
-                else selectBackground(entry.id,entry.name,entry.id.startsWith("custom-dark-"));
+                else selectBackground(entry.id,dark);
                 storeOptions(this,settings);
             });
         },"readex-media-import").start();
     }
+    private void transferProfile(Uri uri,boolean export){
+        importing=true;
+        Context context=getApplicationContext();
+        String snapshot=settings.toString();
+        String orientation=ReaderActivity.savedOrientation(context);
+        Toast.makeText(this,export?R.string.reading_profile_exporting:R.string.reading_profile_importing,Toast.LENGTH_SHORT).show();
+        new Thread(()->{
+            try{
+                ReadingProfile loaded=null;
+                if(export)ReadingProfile.exportFile(context,uri,new JSONObject(snapshot),defaults,catalog,orientation);
+                else loaded=ReadingProfile.importFile(context,uri,defaults,catalog);
+                ReadingProfile profile=loaded;
+                runOnUiThread(()->{
+                    importing=false;
+                    if(isDestroyed()||isFinishing())return;
+                    if(profile!=null)applyProfile(profile);
+                    Toast.makeText(this,export?R.string.reading_profile_exported:R.string.reading_profile_imported,Toast.LENGTH_SHORT).show();
+                });
+            }catch(IOException|JSONException|SecurityException failure){
+                runOnUiThread(()->{
+                    importing=false;
+                    if(isDestroyed()||isFinishing())return;
+                    int error=export?R.string.reading_profile_export_failed:R.string.reading_profile_invalid;
+                    Toast.makeText(this,failure instanceof ReadingProfile.MissingMedia?
+                        R.string.reading_profile_missing_media:error,Toast.LENGTH_LONG).show();
+                });
+            }
+        },"readex-profile-transfer").start();
+    }
+    private void applyProfile(ReadingProfile profile){
+        for(String key:REMOTE_KEYS){
+            try{profile.options.put(key,settings.optJSONObject(key)==null?JSONObject.NULL:settings.optJSONObject(key));}
+            catch(JSONException e){throw new IllegalStateException(e);}
+        }
+        settings=profile.options;
+        ReadingThemeSchedule.clearOverride(this);
+        ReadingThemeSchedule.resolve(this,settings);
+        storeOptions(this,settings);
+        ReaderActivity.storeOrientation(this,profile.orientation);
+        recreate();
+    }
     private void restoreDefaults(){
         try{settings=new JSONObject(defaults.toString());}
         catch(JSONException e){throw new IllegalStateException(e);}
+        ReadingThemeSchedule.clearOverride(this);
         storeOptions(this,settings);
         ReadingBrightness.useSystemBrightness(this);
         ReaderActivity.resetOrientation(this);
@@ -440,46 +1072,87 @@ public final class ReadingSettingsActivity extends Surface {
         return 0;
     }
     private void slider(String label,String key,int min,int max,int scale,String suffix){
+        int initial=(int)Math.round(settings.optDouble(key,(double)min/scale)*scale);
+        slider(label,min,max,initial,progress->valueLabel(progress,scale,suffix),progress->update(key,(double)progress/scale));
+    }
+    private void slider(String label,int min,int max,int initial,IntFunction<String> format,IntConsumer change){
+        slider(list,label,min,max,initial,format,change);
+    }
+    private void slider(LinearLayout parent,String label,int min,int max,int initial,IntFunction<String> format,IntConsumer change){
         LinearLayout heading=new LinearLayout(this);
         heading.setPadding(0,dp(8),0,0);
         heading.addView(text(label,16,INK),new LinearLayout.LayoutParams(0,-2,1));
         SeekBar bar=new SeekBar(this);
         bar.setContentDescription(label);
+        bindAppearance(bar,a->{
+            bar.setProgressTintList(ColorStateList.valueOf(a.accent));
+            bar.setProgressBackgroundTintList(ColorStateList.valueOf(a.line));
+            bar.setThumbTintList(ColorStateList.valueOf(a.accent));
+        });
         bar.setMin(min);
         bar.setMax(max);
-        bar.setProgress((int)Math.round(settings.optDouble(key,(double)min/scale)*scale));
-        TextView value=text(valueLabel(bar.getProgress(),scale,suffix),13,MUTED);
+        bar.setProgress(initial);
+        TextView value=text(format.apply(bar.getProgress()),13,MUTED);
         heading.addView(value);
-        list.addView(heading);
-        list.addView(bar,new LinearLayout.LayoutParams(-1,dp(38)));
+        parent.addView(heading);
+        parent.addView(bar,new LinearLayout.LayoutParams(-1,dp(38)));
         bar.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener(){
             public void onProgressChanged(SeekBar view,int progress,boolean fromUser){
-                value.setText(valueLabel(progress,scale,suffix));
-                if(fromUser)update(key,(double)progress/scale);
+                value.setText(format.apply(progress));
+                if(fromUser)change.accept(progress);
             }
             public void onStartTrackingTouch(SeekBar view){}
             public void onStopTrackingTouch(SeekBar view){}
         });
     }
-    private static String valueLabel(int progress,int scale,String suffix){
+    private String valueLabel(int progress,int scale,String suffix){
         if(progress%scale==0)return progress/scale+suffix;
-        return String.format(Locale.getDefault(),"%.2f%s",(double)progress/scale,suffix);
+        return String.format(getResources().getConfiguration().getLocales().get(0),"%.2f%s",(double)progress/scale,suffix);
     }
-    private void updateGuardVisibility(){
-        guard.setVisibility(getIntent().getBooleanExtra("flow",false)&&"scroll".equals(settings.optString("flow"))?View.VISIBLE:View.GONE);
+    private String returnTimeLabel(int seconds){
+        if(seconds==0)return getString(R.string.off);
+        if(seconds<60)return getString(R.string.short_seconds,seconds);
+        int remainder=seconds%60;
+        return getString(R.string.short_minutes,seconds/60)+(remainder==0?"":" "+getString(R.string.short_seconds,remainder));
+    }
+    private void updateControlVisibility(){
+        if(volumeHold!=null)volumeHold.setVisibility(!"system".equals(settings.optString("volumeKeys"))?
+            View.VISIBLE:View.GONE);
+        if(penSpeedRow!=null)penSpeedRow.setVisibility("hold".equals(settings.optString("penScroll"))?View.VISIBLE:View.GONE);
+        if(penSensitivityRow!=null)penSensitivityRow.setVisibility("motion".equals(settings.optString("penScroll"))?View.VISIBLE:View.GONE);
     }
     private void update(String key,Object value){
         try{settings.put(key,value);}
         catch(JSONException e){throw new IllegalArgumentException(e);}
+        if("theme".equals(key)||"face".equals(key))applyAppearance(settings);
+        if("tapZones".equals(key)&&tapZoneEditor!=null)tapZoneEditor.setScheme(settings.optString(key));
+        if(ReadingThemeSchedule.ENABLED.equals(key)||ReadingThemeSchedule.DARK_AT.equals(key)||ReadingThemeSchedule.LIGHT_AT.equals(key)){
+            ReadingThemeSchedule.clearOverride(this);
+            refreshScheduledTheme();
+            updateScheduleRows();
+        }
         updatePreview();
     }
     @Override protected void onSaveInstanceState(Bundle state){
         super.onSaveInstanceState(state);
         if(settings!=null)state.putString(OPTIONS,settings.toString());
+        state.putInt(SETTINGS_TAB,selectedSection);
+        if(page==null)tabScroll[selectedSection]=scroll.getScrollY();
+        else{
+            state.putString("settings-page",page.name());
+            state.putInt("settings-page-scroll",scroll.getScrollY());
+        }
+        state.putIntArray("settings-scroll",tabScroll);
     }
     @Override protected void onPause(){
+        if(tapZoneEditor!=null)tapZoneEditor.overlay().setVisibility(View.INVISIBLE);
+        if(waitingForKey>=0)waitForRemoteKey(-1);
         if(settings!=null)storeOptions(this,settings);
         super.onPause();
+    }
+    @Override protected void onResume(){
+        super.onResume();
+        onThemeClockChanged();
     }
     @Override protected void onDestroy(){
         if(preview!=null){preview.destroy();preview=null;}

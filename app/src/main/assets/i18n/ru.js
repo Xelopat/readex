@@ -127,6 +127,7 @@ export default {
     "reading_hours": "{0} ч",
     "reading_minutes": "{0} мин",
     "reading_time_remaining": "До конца · ≈ {0}",
+    "reading_speed": "{0} слов/мин",
     "theme_white": "Белый",
     "theme_cream": "Кремовый",
     "theme_sepia": "Сепия",

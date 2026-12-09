@@ -3,6 +3,32 @@ import {t} from './i18n.js'
 const minimumSeconds=3
 const idleSeconds=90
 const sampleLimit=12
+const speedSampleLimit=24
+const plausibleSpeed=value=>Number.isFinite(value)&&value>=40&&value<=1000
+
+function median(samples){
+    const ordered=samples.slice().sort((a,b)=>a-b)
+    const middle=Math.floor(ordered.length/2)
+    return ordered.length%2?ordered[middle]:(ordered[middle-1]+ordered[middle])/2
+}
+
+export function readingSpeedSamples(values){
+    return Array.isArray(values)?values.filter(plausibleSpeed).slice(-speedSampleLimit):[]
+}
+
+export function averageReadingSpeed(samples){
+    return samples.length>=2?median(samples):null
+}
+
+const wordSegmenter=typeof Intl.Segmenter==='function'?new Intl.Segmenter(undefined,{granularity:'word'}):null
+export function countReadingWords(text){
+    if(wordSegmenter&&/[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Thai}]/u.test(text)){
+        let count=0
+        for(const word of wordSegmenter.segment(text))if(word.isWordLike)count++
+        return count
+    }
+    return text.match(/[\p{L}\p{N}][\p{L}\p{N}\p{M}]*(?:[’'-][\p{L}\p{N}\p{M}]+)*/gu)?.length??0
+}
 
 export class ReadingPace {
     constructor(samples=[]){
@@ -11,30 +37,29 @@ export class ReadingPace {
     reset(){
         this.anchor=null
     }
-    observe(at,now,moved){
+    observe(at,now,moved,words){
         if(!Number.isFinite(at))return false
-        if(!this.anchor){this.anchor={at,now};return false}
-        const distance=at-this.anchor.at
-        const seconds=(now-this.anchor.now)/1000
+        const previous=this.anchor
+        if(!previous){this.anchor={at,now,words};return false}
+        const distance=at-previous.at
+        const seconds=(now-previous.now)/1000
         if(distance<-.1||distance>1.5){
-            this.anchor={at,now}
+            this.anchor={at,now,words}
             return false
         }
         if(distance<.8)return false
-        this.anchor={at,now}
+        this.anchor={at,now,words}
         if(!moved||seconds<minimumSeconds||seconds>idleSeconds)return false
         const pace=seconds/distance
         if(pace<minimumSeconds||pace>idleSeconds)return false
         this.samples.push(pace)
         if(this.samples.length>sampleLimit)this.samples.shift()
-        return true
+        const speed=Number.isFinite(words)&&Number.isFinite(previous.words)?60*(words-previous.words)/seconds:null
+        return {speed:plausibleSpeed(speed)?speed:null}
     }
     remaining(at,total){
         if(!Number.isFinite(at)||!Number.isFinite(total)||at>=total||this.samples.length<2)return null
-        const ordered=this.samples.slice().sort((a,b)=>a-b)
-        const middle=Math.floor(ordered.length/2)
-        const rate=ordered.length%2?ordered[middle]:(ordered[middle-1]+ordered[middle])/2
-        return (total-at)*rate
+        return (total-at)*median(this.samples)
     }
 }
 

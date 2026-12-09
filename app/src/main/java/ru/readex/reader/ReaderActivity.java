@@ -618,7 +618,8 @@ public class ReaderActivity extends Surface {
             if(readingSelection==selection)selection.finish();
             return true;
         }
-        if(brightness!=null&&brightness.handle(event,dialogOpen,statusInset,cancel->super.dispatchTouchEvent(cancel)))return true;
+        if(brightness!=null&&brightness.handle(event,dialogOpen||readingSelection!=null,statusInset,
+            cancel->super.dispatchTouchEvent(cancel)))return true;
         return super.dispatchTouchEvent(event);
     }
     private ActionMode selectionTap(MotionEvent event){

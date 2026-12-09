@@ -7,6 +7,7 @@ import android.provider.Settings;
 import android.view.Gravity;
 import android.view.MotionEvent;
 import android.view.View;
+import android.view.ViewConfiguration;
 import android.view.WindowManager;
 import android.widget.FrameLayout;
 import android.widget.TextView;
@@ -21,12 +22,14 @@ final class ReadingBrightness {
     private final SharedPreferences prefs;
     private final Runnable hide;
     private final int[] origin = new int[2];
+    private final int touchSlop;
     private boolean candidate, dragging;
     private float startX, startY, startLevel, level;
 
     ReadingBrightness(ReaderActivity activity, FrameLayout root, View page) {
         this.activity=activity;
         this.page=page;
+        touchSlop=ViewConfiguration.get(activity).getScaledTouchSlop();
         prefs=activity.getSharedPreferences("reader-display",Context.MODE_PRIVATE);
         feedback=new TextView(activity);
         feedback.setTextSize(13);
@@ -62,15 +65,13 @@ final class ReadingBrightness {
                 float vertical=startY-event.getY();
                 float horizontal=Math.abs(event.getX()-startX);
                 if(!dragging){
-                    if(horizontal>activity.dp(12)&&horizontal>Math.abs(vertical)){candidate=false;return false;}
-                    if(Math.abs(vertical)<activity.dp(11)||Math.abs(vertical)<horizontal*1.35f)return false;
                     if(dialogOpen){candidate=false;return false;}
+                    if(horizontal>activity.dp(12)&&horizontal>Math.abs(vertical)){candidate=false;return false;}
+                    // Hold edge movement until we know whether the finger is adjusting brightness.
+                    if(Math.abs(vertical)<activity.dp(11)||Math.abs(vertical)<horizontal*1.35f)return true;
                     startLevel=current();
                     dragging=true;
-                    MotionEvent cancel=MotionEvent.obtain(event);
-                    cancel.setAction(MotionEvent.ACTION_CANCEL);
-                    cancelPageTouch.accept(cancel);
-                    cancel.recycle();
+                    cancelPageTouch(event,cancelPageTouch);
                 }
                 if(event.getPointerCount()==1){
                     float scale=Math.max(activity.dp(180),page.getHeight()*.7f);
@@ -82,11 +83,22 @@ final class ReadingBrightness {
             case MotionEvent.ACTION_CANCEL:
                 boolean consumed=dragging;
                 if(consumed)prefs.edit().putFloat("brightness",level).apply();
+                if(!consumed&&candidate&&event.getActionMasked()==MotionEvent.ACTION_UP&&
+                    Math.hypot(event.getX()-startX,event.getY()-startY)>touchSlop){
+                    cancelPageTouch(event,cancelPageTouch);
+                    consumed=true;
+                }
                 dragging=false;candidate=false;
                 return consumed;
             default:
                 return dragging;
         }
+    }
+    private void cancelPageTouch(MotionEvent event,Consumer<MotionEvent> dispatch){
+        MotionEvent cancel=MotionEvent.obtainNoHistory(event);
+        cancel.setAction(MotionEvent.ACTION_CANCEL);
+        dispatch.accept(cancel);
+        cancel.recycle();
     }
     private float current() {
         float current=activity.getWindow().getAttributes().screenBrightness;

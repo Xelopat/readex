@@ -3,7 +3,7 @@ import {makeDocument} from './documents.js'
 import {imageBook} from './images.js'
 import {fileType,archiveEntries,chmBook,fb3Book} from './containers.js'
 import {PageNumbers,configurePaginator,measurePages} from './pagination.js'
-import {ReadingPace,readingTimeLabel} from './reading-pace.js'
+import {ReadingPace,averageReadingSpeed,readingSpeedSamples,readingTimeLabel} from './reading-pace.js'
 import {scrollGuard} from './scroll-guard.js'
 import {defaults,appearanceCatalog,normalizeOptions,layoutSettings,readerCss,backgroundStyle,darkTheme,fontStyle} from './reader-appearance.js'
 import {searchBook} from './reader-search.js'
@@ -38,6 +38,8 @@ let lastSave=0,saveTimer,previewTimer,lastPreviewPosition
 let numbers, measurement, located, measuringFailed=false
 let stageSize='', resizeTimer
 let pace,paceLayout,paceKey,paceScrollTimer,lastInput=-Infinity,scrollInputAt=-Infinity,foreground=true
+const speedKey='reading-speed-v1'
+let readingSpeeds=readingSpeedSamples(stored(speedKey,[])), sectionWords
 let overlayOpen=false, screenOrientation=initialOrientation||'system', activeSearch
 let activePanel
 let chapterTargetsPromise,chapterPages=new Map(),chapterMarkSignature,chapterMarkTotal
@@ -181,11 +183,11 @@ function connectReturnButton(){
 }
 function trackFastScroll(surface){
     const tracker=fastScrollReturn(surface,readingLocation,place=>{
-        resetReadingInterval()
+        resetReadingInterval(false)
         rememberReturn(place)
     })
     const connect=scrollGuard(surface,()=>settings.guard,()=>{noteScrollInput();tracker.input()})
-    return {connect,move:tracker.move,reset:tracker.reset}
+    return {...tracker,connect}
 }
 
 function report(next,local=0,count){
@@ -235,11 +237,23 @@ function noteScrollInput(){
     noteReadingInput()
     scrollInputAt=lastInput
 }
+function readingWordPosition(){
+    if(!located||!numbers?.words)return null
+    const fraction=inPages?(located.local+located.fraction)/numbers.counts[located.index]:position.offset
+    return numbers.wordsAt(located.index,fraction)
+}
 function trackReading(moved=false){
     const at=elapsedProgress()
     if(!pace||!moved&&pace.anchor||at==null||numbers.total==null||rendering||navigationPending||sliderPreview||
         !foreground||document.hidden||!document.body.classList.contains('reading')||document.querySelector('dialog[open]'))return
-    if(pace.observe(at,performance.now(),moved))save(paceKey,{layout:paceLayout,samples:pace.samples})
+    const sample=pace.observe(at,performance.now(),moved,readingWordPosition())
+    if(!sample)return
+    save(paceKey,{layout:paceLayout,samples:pace.samples})
+    if(sample.speed!=null){
+        const recent=readingSpeedSamples(stored(speedKey,readingSpeeds))
+        readingSpeeds=readingSpeedSamples([...recent,sample.speed])
+        save(speedKey,readingSpeeds)
+    }
 }
 function settleScrollPace(){
     const now=performance.now()
@@ -248,17 +262,26 @@ function settleScrollPace(){
     clearTimeout(paceScrollTimer)
     paceScrollTimer=setTimeout(()=>trackReading(true),320)
 }
-function resetReadingInterval(){
+function resetReadingInterval(restart=true){
     clearTimeout(paceScrollTimer)
     pace?.reset()
-    lastInput=-Infinity
     scrollInputAt=-Infinity
-    trackReading()
+    if(restart){
+        lastInput=-Infinity
+        trackReading()
+    }
 }
 function paintReadingTime(){
     const info=$('reading-time')
     info.hidden=!pace||document.body.classList.contains('reading')
-    if(!info.hidden)info.textContent=readingTimeLabel(pace.remaining(elapsedProgress(),numbers?.total))
+    if(info.hidden)return
+    const speed=numbers?.words?averageReadingSpeed(readingSpeeds):null
+    const words=speed==null?null:readingWordPosition()
+    const totalWords=speed==null?null:numbers.totalWords
+    const seconds=words!=null&&totalWords>words?60*(totalWords-words)/speed:
+        pace.remaining(elapsedProgress(),numbers?.total)
+    const time=readingTimeLabel(seconds)
+    info.textContent=speed==null?time:time+' · '+t('reading_speed',Math.round(speed))
 }
 function paintPages(){
     if(!numbers)return
@@ -605,7 +628,7 @@ function scrollReader(pixels,changingLayout=false){
     if(!controller?.scrollByPen)return
     if(changingLayout)noteReadingInput()
     else noteScrollInput()
-    controller.scrollByPen(pixels)
+    controller.scrollByPen(pixels,!changingLayout)
 }
 async function scrollFromPage(pixels,gesture){
     if(bookFixed||!pixels)return
@@ -1250,7 +1273,7 @@ async function continuous(at,opening){
         goToPage:jump,
         capturePosition:capture,
         isAtEnd:()=>!!active.get(readingOrder.at(-1))?.ready&&canvas.scrollHeight-canvas.scrollTop-canvas.clientHeight<=2,
-        scrollByPen:pixels=>{canvas.scrollTop+=pixels},
+        scrollByPen:(pixels,track)=>{if(track)tracking.input();canvas.scrollTop+=pixels},
         resetScrollTracking:tracking.reset,
         speechPosition:()=>{
             capture()
@@ -1353,7 +1376,7 @@ async function images(at){
     show(initialIndex,at.offset)
     for(const slot of slots)observer.observe(slot)
     return {goToPage:({index})=>show(index),goToPosition:({index,offset})=>show(index,offset),capturePosition:capture,
-        scrollByPen:pixels=>{surface.scrollTop+=pixels},
+        scrollByPen:(pixels,track)=>{if(track)tracking.input();surface.scrollTop+=pixels},
         isAtEnd:()=>!!active.get(slots.at(-1))?.naturalWidth&&surface.scrollHeight-surface.scrollTop-surface.clientHeight<=2,
         resetScrollTracking:tracking.reset,close:()=>{closed=true;observer.disconnect();for(const slot of active.keys())remove(slot)}}
 }
@@ -1528,7 +1551,8 @@ async function measureLayout(width,height,signal){
             if(!bookFixed&&anchors.some(anchor=>typeof anchor==='function'))measureAnchors=true
         }
         paintChapterMarks()
-        if((numbers.total!=null&&!measureAnchors)||width<=0||height<=0)return
+        const needsWords=numbers.words!=null&&numbers.totalWords==null
+        if((numbers.total!=null&&!measureAnchors&&!needsWords)||width<=0||height<=0)return
         const changed=(index,height,localPages)=>{
             controller?.applyHeight?.(index,height)
             if(localPages.length)chapterPages.set(index,localPages)
@@ -1573,7 +1597,8 @@ async function render(gesture,overlap,opening=false){
         const previousPace=stored(paceKey,{})
         pace=new ReadingPace(previousPace.layout===paceLayout?previousPace.samples:[])
         resetReadingInterval()
-        numbers=new PageNumbers(fixed?Array.from({length:fixed.count},()=>({})):book.sections,!!fixed||bookFixed)
+        numbers=new PageNumbers(fixed?Array.from({length:fixed.count},()=>({})):book.sections,!!fixed||bookFixed,sectionWords)
+        sectionWords=numbers.words
         paintChapterMarks()
         paintPages()
         if(fixed)controller=inPages?await paginatedImages(position):await images(position)

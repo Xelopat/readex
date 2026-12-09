@@ -1,7 +1,9 @@
 import {t} from './i18n.js'
+import {countReadingWords} from './reading-pace.js'
 export class PageNumbers {
-    constructor(sections, fixed) {
+    constructor(sections, fixed, words) {
         this.counts = sections.map(section => section.linear === 'no' && !fixed ? 0 : fixed ? 1 : null)
+        this.words = fixed ? null : words ?? this.counts.slice()
     }
     update(index, count) {
         if (this.counts[index] !== 0 && Number.isInteger(count) && count > 0) this.counts[index] = count
@@ -15,6 +17,18 @@ export class PageNumbers {
         return sum
     }
     get total() { return this.prefix(this.counts.length) }
+    get totalWords() {
+        return this.words?.every(Number.isFinite) ? this.words.reduce((sum, count) => sum + count, 0) : null
+    }
+    wordsAt(index, fraction) {
+        if (!this.words || !Number.isFinite(this.words[index]) || !Number.isFinite(fraction)) return null
+        let sum = 0
+        for (let i = 0; i < index; i++) {
+            if (this.words[i] == null) return null
+            sum += this.words[i]
+        }
+        return sum + this.words[index] * Math.max(0, Math.min(1, fraction))
+    }
     number(index, local) {
         const before = this.prefix(index)
         return before == null || !this.counts[index] ? null : before + Math.min(local, this.counts[index] - 1) + 1
@@ -74,12 +88,14 @@ export async function measurePages({ numbers, createBook, style, width, height, 
             if (signal.aborted) break
             const targets = chapterTargets.get(index) ?? []
             const needsCount = numbers.counts[index] == null
-            if (numbers.counts[index] === 0 || !needsCount && !targets.some(a => typeof a === 'function')) continue
-            const measured=renderer?await measurePaginatedChapter(renderer,index,targets):
-                await measureScrollChapter(host,book.sections[index],style,width,height,prepare,targets)
+            const needsWords = numbers.words != null && numbers.words[index] == null
+            if (numbers.counts[index] === 0 || !needsWords && !needsCount && !targets.some(a => typeof a === 'function')) continue
+            const measured=renderer?await measurePaginatedChapter(renderer,index,targets,needsWords):
+                await measureScrollChapter(host,book.sections[index],style,width,height,prepare,targets,needsWords)
             if (signal.aborted) break
             const {sectionHeight,chapterPages}=measured
             if (needsCount) numbers.update(index, measured.count??Math.max(1, Math.ceil(sectionHeight / height)))
+            if (needsWords) numbers.words[index] = measured.words
             changed(index, needsCount ? sectionHeight : undefined, chapterPages)
         }
     } finally {
@@ -89,7 +105,7 @@ export async function measurePages({ numbers, createBook, style, width, height, 
     }
 }
 
-async function measurePaginatedChapter(renderer,index,targets){
+async function measurePaginatedChapter(renderer,index,targets,needsWords){
     await timeout(renderer.goTo({index}),8000)
     const content=renderer.getContents()[0]
     if(content?.index!==index)throw Error(t('section_unavailable'))
@@ -98,7 +114,8 @@ async function measurePaginatedChapter(renderer,index,targets){
     const count=renderer.textPages
     if(!count)throw Error(t('empty_section'))
     const chapterPages=measureChapterAnchors(targets,content.doc,anchor=>renderer.pageForAnchor(anchor))
-    return {count,chapterPages}
+    const body=content.doc.body
+    return {count,chapterPages,words:needsWords&&body?countReadingWords(body.innerText||body.textContent||''):0}
 }
 function measureChapterAnchors(targets, doc, locate) {
     return targets.flatMap(resolve=>{
@@ -110,7 +127,7 @@ function measureChapterAnchors(targets, doc, locate) {
     })
 }
 
-async function measureScrollChapter(host, section, style, width, height, prepare, targets) {
+async function measureScrollChapter(host, section, style, width, height, prepare, targets, needsWords) {
     const frame = document.createElement('iframe')
     frame.setAttribute('sandbox', 'allow-same-origin')
     Object.assign(frame.style, { width: Math.min(maxTextWidth,width) + 'px', height: '1px', border: '0' })
@@ -133,7 +150,8 @@ async function measureScrollChapter(host, section, style, width, height, prepare
             const top=typeof anchor==='number'?anchor*sectionHeight:anchor?.getBoundingClientRect?.().top
             return Number.isFinite(top)?Math.floor(Math.max(0,top)/height):null
         })
-        return {sectionHeight,chapterPages}
+        const body=doc.body
+        return {sectionHeight,chapterPages,words:needsWords?countReadingWords(body.innerText||body.textContent||''):0}
     } finally {
         frame.remove()
         section.unload?.()

@@ -38,7 +38,7 @@ export function visibleLineAnchor(doc,top,bottom,direction){
     return null
 }
 
-export function fastScrollReturn(surface,snapshot,remember,{threshold=()=>1.5,now=()=>performance.now()}={}){
+export function fastScrollReturn(surface,snapshot,remember,{threshold=()=>2,now=()=>performance.now()}={}){
     const motionGap=260,fastWindow=620,minimumScreensPerSecond=1.65
     let origin
     return {

@@ -2,7 +2,7 @@ import {t} from './i18n.js'
 
 const themeData=await (await fetch(new URL('./reading-palette.json',import.meta.url))).json()
 const palette={...themeData.light,...themeData.dark}
-export const defaults={theme:'paper',dayTheme:'paper',nightTheme:'night',themeScheduleEnabled:false,themeDarkAt:1320,themeLightAt:420,textColorDay:null,textColorNight:null,face:'sans',font:18,leading:1.4,indent:1.25,align:'justify',hyphenation:true,inline:12,block:9,guard:false,guardConfigured:true,volumeKeys:'system',volumeHoldScroll:true,remoteForwardKey:null,remoteBackKey:null,tapZones:'standard',tapZoneLeftWidth:32,tapZoneRightWidth:32,keepScreenOn:false,hideSystemBars:false,progressDisplay:'pages',chapterMarks:true,returnSeconds:90,returnScrollScreens:1.5,penScroll:'off',penHoldSpeed:160,penMotionSensitivity:100}
+export const defaults={theme:'paper',dayTheme:'paper',nightTheme:'night',themeScheduleEnabled:false,themeDarkAt:1320,themeLightAt:420,textColorDay:null,textColorNight:null,face:'sans',font:18,leading:1.4,indent:1.25,align:'justify',hyphenation:true,inline:12,block:9,guard:false,guardConfigured:true,volumeKeys:'system',volumeHoldScroll:true,remoteForwardKey:null,remoteBackKey:null,tapZones:'standard',tapZoneLeftWidth:32,tapZoneRightWidth:32,keepScreenOn:false,hideSystemBars:false,progressDisplay:'pages',chapterMarks:true,returnSeconds:90,returnScrollScreens:2,penScroll:'off',penHoldSpeed:160,penMotionSensitivity:100}
 const fonts={
     sans:[t('system_sans'),'system-ui,sans-serif'],
     serif:[t('system_serif'),'"Noto Serif",serif'],

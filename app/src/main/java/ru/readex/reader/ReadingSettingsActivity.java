@@ -391,7 +391,7 @@ public final class ReadingSettingsActivity extends Surface {
                 if(scrollable){
                     divider(list);
                     NumberFormat screens=NumberFormat.getNumberInstance(getResources().getConfiguration().getLocales().get(0));
-                    int distance=(int)Math.round(settings.optDouble("returnScrollScreens",defaults.optDouble("returnScrollScreens",1.5))*2);
+                    int distance=(int)Math.round(settings.optDouble("returnScrollScreens",defaults.optDouble("returnScrollScreens",2))*2);
                     slider(getString(R.string.return_scroll_distance),2,6,distance,
                         progress->getString(R.string.return_scroll_distance_value,screens.format(progress/2d)),
                         progress->update("returnScrollScreens",progress/2d));

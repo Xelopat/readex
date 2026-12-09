@@ -38,8 +38,8 @@ export function visibleLineAnchor(doc,top,bottom,direction){
     return null
 }
 
-export function fastScrollReturn(surface,snapshot,remember,now=()=>performance.now()){
-    const motionGap=260,fastWindow=620,minimumScreens=.8,minimumScreensPerSecond=1.65
+export function fastScrollReturn(surface,snapshot,remember,{threshold=()=>1.5,now=()=>performance.now()}={}){
+    const motionGap=260,fastWindow=620,minimumScreensPerSecond=1.65
     let origin
     return {
         input(){
@@ -57,7 +57,7 @@ export function fastScrollReturn(surface,snapshot,remember,now=()=>performance.n
             origin.last=time
             const elapsed=time-origin.start
             const distance=Math.abs(surface.scrollTop-origin.top)/surface.clientHeight
-            if(!origin.saved&&surface.clientHeight>0&&elapsed<=fastWindow&&distance>=minimumScreens&&
+            if(!origin.saved&&surface.clientHeight>0&&elapsed<=fastWindow&&distance>=threshold()&&
                 distance>=minimumScreensPerSecond*elapsed/1000){
                 origin.saved=true
                 remember(origin.place)

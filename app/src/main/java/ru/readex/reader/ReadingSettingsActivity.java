@@ -34,6 +34,7 @@ import org.json.JSONException;
 import org.json.JSONObject;
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
+import java.text.NumberFormat;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashMap;
@@ -387,6 +388,15 @@ public final class ReadingSettingsActivity extends Surface {
                 int step=15;
                 slider(getString(R.string.return_button_duration),0,300/step,settings.optInt("returnSeconds",defaults.optInt("returnSeconds"))/step,
                     progress->returnTimeLabel(progress*step),progress->update("returnSeconds",progress*step));
+                if(scrollable){
+                    divider(list);
+                    NumberFormat screens=NumberFormat.getNumberInstance(getResources().getConfiguration().getLocales().get(0));
+                    int distance=(int)Math.round(settings.optDouble("returnScrollScreens",defaults.optDouble("returnScrollScreens",1.5))*2);
+                    slider(getString(R.string.return_scroll_distance),2,6,distance,
+                        progress->getString(R.string.return_scroll_distance_value,screens.format(progress/2d)),
+                        progress->update("returnScrollScreens",progress/2d));
+                    hint(R.string.return_scroll_distance_hint);
+                }
                 break;
             case VOLUME:
                 choice(R.string.volume_button_action,"volumeKeys",VOLUME_LABELS,VOLUME_MODES);

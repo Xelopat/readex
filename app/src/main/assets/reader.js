@@ -185,7 +185,7 @@ function trackFastScroll(surface){
     const tracker=fastScrollReturn(surface,readingLocation,place=>{
         resetReadingInterval(false)
         rememberReturn(place)
-    })
+    },{threshold:()=>settings.returnScrollScreens})
     const connect=scrollGuard(surface,()=>settings.guard,()=>{noteScrollInput();tracker.input()})
     return {...tracker,connect}
 }
@@ -736,8 +736,10 @@ globalThis.applyReadingOptions=values=>{
     const textRecolor=['textColorDay','textColorNight'].some(key=>next[key]!==settings[key])
     const fontChanged=next.face!==settings.face
     const returnChanged=next.returnSeconds!==settings.returnSeconds
+    const thresholdChanged=next.returnScrollScreens!==settings.returnScrollScreens
     Object.assign(settings,next)
     if(returnChanged)syncReturnButton()
+    if(thresholdChanged)controller?.resetScrollTracking?.()
     if(recolor)applyTheme()
     if(fontChanged)applyInterfaceFont()
     if(progressChanged)applyProgressDisplay()

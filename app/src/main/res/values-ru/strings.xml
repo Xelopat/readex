@@ -234,6 +234,9 @@
     <string name="volume_button_action">Действие клавиш</string>
     <string name="return_to_reading_settings">Возврат к месту чтения</string>
     <string name="return_to_reading_settings_hint">Кнопка возврата появляется после перехода или резкой прокрутки. Чтобы её отключить, установите время на ноль.</string>
+    <string name="return_scroll_distance">Порог быстрой прокрутки</string>
+    <string name="return_scroll_distance_value">%1$s экр.</string>
+    <string name="return_scroll_distance_hint">Кнопка возврата появляется, если быстро прокрутить на указанное расстояние в экранах.</string>
     <string name="page_tap_zones">Зоны перелистывания</string>
     <string name="tap_zone_width">Ширина зон перелистывания</string>
     <string name="tap_zone_left">Левая зона</string>

@@ -235,6 +235,9 @@
     <string name="volume_button_action">Button action</string>
     <string name="return_to_reading_settings">Return to your place</string>
     <string name="return_to_reading_settings_hint">A return button appears after a jump or fast scroll. Set the duration to zero to turn it off.</string>
+    <string name="return_scroll_distance">Fast scroll distance</string>
+    <string name="return_scroll_distance_value">%1$s scr.</string>
+    <string name="return_scroll_distance_hint">The return button appears when you scroll this many screens quickly.</string>
     <string name="page_tap_zones">Page turn tap zones</string>
     <string name="tap_zone_width">Tap zone width</string>
     <string name="tap_zone_left">Left zone</string>

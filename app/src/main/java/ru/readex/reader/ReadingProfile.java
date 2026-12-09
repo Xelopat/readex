@@ -176,6 +176,7 @@ final class ReadingProfile {
             case "block":return number>=0&&number<=32;
             case "tapZoneLeftWidth":case "tapZoneRightWidth":return number>=15&&number<=40;
             case "returnSeconds":return number>=0&&number<=300;
+            case "returnScrollScreens":return number>=1&&number<=3;
             case "penHoldSpeed":return number>=ReadingPen.MIN_HOLD_SPEED&&number<=ReadingPen.MAX_HOLD_SPEED;
             case "penMotionSensitivity":return number>=ReadingPen.MIN_MOTION_SENSITIVITY&&number<=ReadingPen.MAX_MOTION_SENSITIVITY;
             case ReadingThemeSchedule.DARK_AT:case ReadingThemeSchedule.LIGHT_AT:

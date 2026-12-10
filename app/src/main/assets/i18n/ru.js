@@ -15,6 +15,7 @@ export default {
     "more_actions": "Дополнительные действия",
     "reading_progress": "Прогресс чтения",
     "next_volume": "Следующий том",
+    "choose_next_volume": "Выбрать следующий том",
     "return_to_reading": "Вернуться к месту чтения",
     "hold_to_hide": "Удерживайте, чтобы скрыть",
     "previous_page": "Предыдущая страница",

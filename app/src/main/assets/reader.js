@@ -15,11 +15,13 @@ import {localizeDocument,locale,t} from './i18n.js'
 
 localizeDocument()
 const $=id=>document.getElementById(id)
-const [encodedName,id,encodedTitle,encodedAuthor,resuming,encodedOptions,initialOrientation,initialInset,metadataEdited,nextVolumeName,wasRead]=location.hash.slice(1).split('&')
+const [encodedName,id,encodedTitle,encodedAuthor,resuming,encodedOptions,initialOrientation,initialInset,metadataEdited,encodedNextVolumes,wasRead]=location.hash.slice(1).split('&')
 const filename=decodeURIComponent(encodedName||'')
 const titleFromLibrary=decodeURIComponent(encodedTitle||'')
 const authorFromLibrary=decodeURIComponent(encodedAuthor||'')
-const nextVolume=decodeURIComponent(nextVolumeName||'')
+const nextVolumes=JSON.parse(decodeURIComponent(encodedNextVolumes||'%5B%5D'))
+const hasNextVolume=nextVolumes.length>0
+const nextVolumeLabel=nextVolumes.length>1?'choose_next_volume':'next_volume'
 let readMarked=wasRead==='1'
 const type=fileType(filename)
 const imageTypes=new Set('pdf djvu djv cbz cbr'.split(' '))
@@ -319,8 +321,8 @@ function paintPages(){
     badge.ariaLabel=page?(total?t('page_position',page,total):t('page_number',page)):badge.textContent
     $('position').disabled=$('page-slider').disabled=!total
     $('jump-menu').disabled=!total
-    $('next').ariaLabel=atEnd()&&nextVolume?t('next_volume'):t('next_page')
-    $('last-page-next').hidden=!(nextVolume&&atEnd())
+    $('next').ariaLabel=atEnd()&&hasNextVolume?t(nextVolumeLabel):t('next_page')
+    $('last-page-next').hidden=!(bookFixed&&hasNextVolume&&atEnd())
     $('compact-track').hidden=!$('last-page-next').hidden
     $('page-slider').max=total||1
     const percent=settings.progressDisplay==='percent'?progressPercent(page,total):null
@@ -406,15 +408,43 @@ function markRead(){
     updateReadMark()
     nativeMenuAction('/reader-read')
 }
-function openSeriesEnd(){
-    const finished=atEnd()
-    $('series-end-title').textContent=finished?t('end_of_book'):t('next_volume')
-    $('series-end-book').hidden=!nextVolume
-    $('series-end-book').textContent=nextVolume
+function openSeriesEnd(finished=atEnd()){
+    const multiple=nextVolumes.length>1
+    $('series-end-title').textContent=t(multiple?'choose_next_volume':finished?'end_of_book':'next_volume')
+    $('series-end-book').hidden=nextVolumes.length!==1
+    $('series-end-book').textContent=nextVolumes[0]??''
+    const openVolume=index=>nativeMenuAction('/reader-next-volume?finished='+Number(finished)+'&choice='+index)
+    const choices=$('series-end-choices')
+    choices.hidden=!multiple
+    choices.replaceChildren(...(multiple?nextVolumes.map((title,index)=>{
+        const button=document.createElement('button')
+        button.type='button'
+        button.textContent=title
+        button.onclick=()=>openVolume(index)
+        return button
+    }):[]))
     const action=$('series-end-action')
-    action.textContent=nextVolume?t('open_next_volume'):t('mark_finished')
-    action.onclick=()=>nextVolume?nativeMenuAction('/reader-next-volume?finished='+Number(finished)):markRead()
+    action.hidden=multiple
+    action.textContent=t(hasNextVolume?'open_next_volume':'mark_finished')
+    action.onclick=hasNextVolume?()=>openVolume(0):markRead
     showDialog($('series-end'))
+}
+function appendSeriesContinuation(parent,interactive=true){
+    const doc=parent.ownerDocument
+    const html=name=>doc.createElementNS('http://www.w3.org/1999/xhtml',name)
+    const continuation=html('div')
+    continuation.className='series-continuation'
+    continuation.style.cssText='display:block;box-sizing:border-box;width:100%;padding:12px 12px 10px;text-align:center;break-inside:avoid;'
+    const button=html('button')
+    button.type='button'
+    button.style.cssText='appearance:none;box-sizing:border-box;max-width:100%;min-height:44px;padding:8px 16px;border:0;border-radius:12px;background:color-mix(in srgb,currentColor 11%,transparent);color:inherit;font:600 14px/1.3 system-ui,sans-serif;cursor:pointer;'
+    button.textContent=t(nextVolumeLabel)
+    if(interactive)button.addEventListener('click',event=>{
+        event.stopPropagation()
+        openSeriesEnd(true)
+    })
+    continuation.attachShadow({mode:'closed'}).append(button)
+    parent.append(continuation)
 }
 function showBookmarks(){
     $('bookmark-note').value=''
@@ -641,7 +671,7 @@ function setControlsVisible(visible){
 function requestTurn(direction){
     if(rendering||!controller||sliderPreview||document.querySelector('dialog[open]'))return
     if(direction>0&&atEnd()){
-        if(nextVolume||!readMarked)openSeriesEnd()
+        if(hasNextVolume||!readMarked)openSeriesEnd()
         return
     }
     scrollLockedUntil=performance.now()+160
@@ -924,6 +954,11 @@ function prepareReadingDocument(doc){
     setTextLanguage(doc)
     prepareIllustrations(doc)
 }
+function preparePaginatedDocument(doc,index,interactive){
+    prepareReadingDocument(doc)
+    if(hasNextVolume&&doc.body&&index===book.sections.findLastIndex(section=>section.linear!=='no'))
+        appendSeriesContinuation(doc.body,interactive)
+}
 function frameActions(doc,swiped){
     keepFirstWordSelection(doc)
     const illustration=event=>!bookFixed&&event.target.closest?.('img,svg.readex-illustration')
@@ -974,7 +1009,7 @@ async function paginated(at,overlap,opening){
     view.addEventListener('link',e=>{e.preventDefault();openPreview(e.detail.href,e.detail.a.textContent)})
     view.addEventListener('external-link',e=>{e.preventDefault();openPreview(e.detail.href_,e.detail.a.textContent)})
     view.addEventListener('load',({detail:{doc,index}})=>{
-        if(!bookFixed)prepareReadingDocument(doc)
+        if(!bookFixed)preparePaginatedDocument(doc,index,true)
         paintStoredQuotes(doc,index,view)
         const turn=d=>requestTurn(book.dir==='rtl'?-d:d)
         frameActions(doc,bookFixed?addSwipes(doc,turn):addPageScroll(doc))
@@ -1099,6 +1134,7 @@ async function continuous(at,opening){
         else readingOrder.push(index)
         chapters.push(el);canvas.append(el)
     }
+    if(hasNextVolume)appendSeriesContinuation(canvas)
     function displayChapterError(error){
         console.error(error)
     }
@@ -1107,7 +1143,7 @@ async function continuous(at,opening){
         if(!host||!height)return
         const before=canvas.scrollTop
         host.style.minHeight=height+'px'
-        if(index===readingOrder.at(-1)){
+        if(!hasNextVolume&&index===readingOrder.at(-1)){
             const screen=canvas.clientHeight
             if(screen)canvas.style.paddingBottom=Math.ceil(Math.ceil(height/screen)*screen-height)+'px'
         }
@@ -1384,6 +1420,7 @@ async function images(at){
         report({index,offset},offset)
     }
     for(let i=0;i<fixed.count;i++)slots.push(makeSlot(i))
+    if(hasNextVolume)appendSeriesContinuation(surface)
     function capture(){
         if(surface.hasAttribute('data-replacing'))return
         const position=surface.scrollTop
@@ -1438,6 +1475,7 @@ async function paginatedImages(at){
         index=page
         displayed=!!img.naturalWidth
         surface.replaceChildren(img)
+        if(displayed&&hasNextVolume&&index===fixed.count-1)appendSeriesContinuation(surface)
         report({index,offset:0})
     }
     const swiped=addPageScroll(surface)
@@ -1593,7 +1631,8 @@ async function measureLayout(width,height,signal){
             paintChapterMarks()
         }
         await measurePages({numbers,createBook,style:css(!inPages),width,height,
-            insets:inPages?settings:null,prepare:prepareReadingDocument,chapterTargets,changed,signal})
+            insets:inPages?settings:null,prepare:inPages?(doc,index)=>preparePaginatedDocument(doc,index,false):prepareReadingDocument,
+            chapterTargets,changed,signal})
     }catch(error){
         if(signal.aborted)return
         console.warn(error)
@@ -1720,8 +1759,8 @@ async function start(){
     }
     $('read-mark').onclick=markRead
     updateReadMark()
-    $('next-volume').onclick=openSeriesEnd
-    $('last-page-next').onclick=openSeriesEnd
+    $('next-volume').onclick=() => openSeriesEnd()
+    $('last-page-next').onclick=() => openSeriesEnd()
     $('settings').onclick=()=>nativeMenuAction('/reader-settings')
     $('share-book').onclick=()=>nativeMenuAction('/reader-share')
     $('read-aloud').onclick=()=>nativeMenuAction('/reader-tts')
@@ -1828,7 +1867,9 @@ async function start(){
     $('bookmarks-menu').disabled=$('read-mark').disabled=!controller
     $('read-aloud').hidden=!!fixed||bookFixed
     $('read-aloud').disabled=!controller
-    $('next-volume').hidden=!controller||!nextVolume
+    $('next-volume').hidden=!controller||!hasNextVolume
+    $('next-volume').querySelector('span').textContent=t(nextVolumeLabel)
+    $('last-page-next').textContent=t(nextVolumeLabel)
     if(controller){
         await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)))
         location.href='/reader-ready?scrollable='+Number(!bookFixed)

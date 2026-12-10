@@ -15,6 +15,7 @@ export default {
     "more_actions": "More actions",
     "reading_progress": "Reading progress",
     "next_volume": "Next volume",
+    "choose_next_volume": "Choose the next volume",
     "return_to_reading": "Return to reading position",
     "hold_to_hide": "Press and hold to hide",
     "previous_page": "Previous page",

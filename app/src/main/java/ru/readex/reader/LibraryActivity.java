@@ -1327,23 +1327,42 @@ public class LibraryActivity extends Surface {
             .putExtra("metadataEdited",bookEdits.hasDisplayEdits(b.identity))
             .putExtra("modified",b.modified).putExtra("size",b.size)
             .putExtra("resume",resume);
-        Book next=nextVolume(b);
-        if(next!=null)reader.putExtra(ReaderActivity.NEXT_VOLUME_ID,next.identity)
-            .putExtra(ReaderActivity.NEXT_VOLUME_TITLE,next.displayTitle());
+        ArrayList<String> nextIds=new ArrayList<>(),nextTitles=new ArrayList<>();
+        for(Book next:nextVolumes(b)){
+            nextIds.add(next.identity);
+            nextTitles.add(next.displayTitle());
+        }
+        reader.putStringArrayListExtra(ReaderActivity.NEXT_VOLUME_IDS,nextIds)
+            .putStringArrayListExtra(ReaderActivity.NEXT_VOLUME_TITLES,nextTitles);
         startActivityForResult(reader,READ_BOOK);
     }
-    private Book nextVolume(Book current){
-        if(current.series.isEmpty()||current.volume<=0)return null;
+    private List<Book> nextVolumes(Book current){
+        if(current.series.isEmpty())return Collections.emptyList();
         String series=current.seriesKey();
-        Book next=null;
+        String currentKey=volumeKey(current);
+        Book numberedNext=null;
+        Map<String,Book> unread=new LinkedHashMap<>();
+        Set<String> read=new HashSet<>();
         for(Book source:sourceBooks.values()){
             Book candidate=bookEdits.apply(source);
-            if(candidate.volume<=current.volume||next!=null&&candidate.volume>=next.volume)continue;
-            if(series.equals(candidate.seriesKey())&&rules.allows(candidate)&&!shelves.archive.contains(candidate.identity)
-                    &&(candidate.isDocument()||new File(candidate.location).isFile()))
-                next=candidate;
+            String key=volumeKey(candidate);
+            if(currentKey.equals(key)||!series.equals(candidate.seriesKey()))continue;
+            if(readingStatus.isRead(candidate.identity))read.add(key);
+            if(!rules.allows(candidate)||shelves.archive.contains(candidate.identity)
+                    ||(!candidate.isDocument()&&!new File(candidate.location).isFile()))continue;
+            if(current.volume>0&&candidate.volume>0){
+                if(candidate.volume>current.volume&&(numberedNext==null||candidate.volume<numberedNext.volume))
+                    numberedNext=candidate;
+            }else unread.putIfAbsent(key,candidate);
         }
-        return next;
+        if(numberedNext!=null)return Collections.singletonList(numberedNext);
+        unread.keySet().removeAll(read);
+        List<Book> choices=new ArrayList<>(unread.values());
+        choices.sort(Comparator.comparing(Book::displayTitle,java.text.Collator.getInstance()));
+        return choices;
+    }
+    private static String volumeKey(Book book){
+        return book.fingerprint.isEmpty()?"file:"+book.identity:"hash:"+book.fingerprint;
     }
     private void saveOpened(){
         JSONArray a=new JSONArray();for(Book item:opened.values())a.put(item.json());

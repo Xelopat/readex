@@ -31,7 +31,8 @@ import java.nio.charset.StandardCharsets;
 import java.util.*;
 
 public class ReaderActivity extends Surface {
-    static final String NEXT_VOLUME_ID="next-volume-id",NEXT_VOLUME_TITLE="next-volume-title";
+    static final String NEXT_VOLUME_ID="next-volume-id",NEXT_VOLUME_IDS="next-volume-ids",
+        NEXT_VOLUME_TITLES="next-volume-titles";
     static final int NEXT_VOLUME_RESULT=RESULT_FIRST_USER;
     static final String HOST="appassets.androidplatform.net";
     static final String ROOT="https://"+HOST;
@@ -125,10 +126,13 @@ public class ReaderActivity extends Surface {
                         readingStatus.markFinished(Collections.singleton(book.identity));
                     }
                     if("/reader-next-volume".equals(uri.getPath())&&r.hasGesture()){
-                        String next=getIntent().getStringExtra(NEXT_VOLUME_ID);
-                        if(next!=null){
+                        ArrayList<String> choices=getIntent().getStringArrayListExtra(NEXT_VOLUME_IDS);
+                        String choice=uri.getQueryParameter("choice");
+                        int index=-1;
+                        try{index=Integer.parseInt(choice);}catch(NumberFormatException ignored){}
+                        if(choices!=null&&index>=0&&index<choices.size()){
                             if("1".equals(uri.getQueryParameter("finished")))readingStatus.markFinished(Collections.singleton(book.identity));
-                            leaveReader(next);
+                            leaveReader(choices.get(index));
                         }
                     }
                     if("/reader-bars".equals(uri.getPath())){
@@ -405,13 +409,14 @@ public class ReaderActivity extends Surface {
     }
     private void loadReader(boolean recreated,String orientation){
         String id=UUID.nameUUIDFromBytes(book.location.getBytes(StandardCharsets.UTF_8)).toString();
+        ArrayList<String> nextTitles=getIntent().getStringArrayListExtra(NEXT_VOLUME_TITLES);
         web.loadUrl(ROOT+"/reader.html?lang="+getString(R.string.ui_language_tag)+"#"+Uri.encode(book.name)+"&"+id+"&"+
             Uri.encode(getIntent().getStringExtra("title")==null?book.name:getIntent().getStringExtra("title"))+"&"+
             Uri.encode(getIntent().getStringExtra("author")==null?"":getIntent().getStringExtra("author"))+"&"+
             (recreated||getIntent().getBooleanExtra("resume",false)?"1":"0")+"&"+
             Uri.encode(ReadingSettingsActivity.activeOptions(this))+"&"+Uri.encode(orientation)+"&"+statusInset+"&"+
             (getIntent().getBooleanExtra("metadataEdited",false)?"1":"0")+"&"+
-            Uri.encode(getIntent().getStringExtra(NEXT_VOLUME_TITLE)==null?"":getIntent().getStringExtra(NEXT_VOLUME_TITLE))+"&"+
+            Uri.encode(new JSONArray(nextTitles==null?Collections.emptyList():nextTitles).toString())+"&"+
             (readingStatus.isRead(book.identity)?"1":"0"));
     }
     private void chooseOrientation(String mode){

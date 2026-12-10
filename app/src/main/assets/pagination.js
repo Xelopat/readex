@@ -81,7 +81,7 @@ export async function measurePages({ numbers, createBook, style, width, height, 
             renderer = document.createElement('foliate-paginator')
             renderer.open(book)
             configurePaginator(renderer,style,pageWidth,insets)
-            renderer.addEventListener('load',({detail})=>prepare(detail.doc))
+            renderer.addEventListener('load',({detail})=>prepare(detail.doc,detail.index))
             host.append(renderer)
         }
         for (const index of numbers.counts.keys()) {

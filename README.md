@@ -42,6 +42,12 @@ adb install --no-incremental -r .\build\outputs\pochitay.apk
 
 Скрипт подпишет APK локальным отладочным ключом. Gradle-проект также можно открыть в Android Studio.
 
+## Обновления с сайта
+
+В сборке с сайта откройте «Настройки библиотеки» → «Проверить обновления». Приложение сравнит `versionCode` с опубликованным релизом и предложит скачать APK через браузер. Откройте скачанный файл и подтвердите обновление в Android.
+
+Чтобы опубликовать новый релиз, увеличьте `versionCode` и `versionName` в `app/build.gradle` и соберите APK ключом предыдущего релиза. В каталог `pochitay/` репозитория сайта скопируйте `build/outputs/pochitay.apk` под именем `pochitay-<versionName>.apk`, а `build/outputs/pochitay-release.json` под именем `release.json`. Обновите обе ссылки в `pochitay/index.html` и опубликуйте эти файлы вместе.
+
 Обычная сборка включает прокрутку S Pen на совместимых устройствах Samsung. Исходники [S Pen Remote Open SDK](https://github.com/david-allison/S-Pen-Remote-Open-SDK/tree/471944586c721358c358617b6b9282b40803786c) Дэвида Эллисона находятся в `third_party/spen-remote-open`. В APK включён текст лицензии Apache 2.0 в `assets/licenses/S-Pen-Remote-Open-SDK.txt`.
 
 ## Проверка установленных читалок

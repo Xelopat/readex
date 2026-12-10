@@ -19,6 +19,15 @@
     <string name="library">Библиотека</string>
     <string name="open_file">Открыть файл</string>
     <string name="library_settings">Настройки библиотеки</string>
+    <string name="app_updates">Обновления приложения</string>
+    <string name="check_for_app_updates">Проверить обновления</string>
+    <string name="checking_for_app_updates">Проверяем сайт «Почитай»…</string>
+    <string name="app_up_to_date">У вас актуальная версия %1$s.</string>
+    <string name="app_update_available">Установлена версия %1$s\nДоступна версия %2$s\n\nСкачайте и откройте APK. Android попросит подтвердить установку.</string>
+    <string name="download_app_update">Скачать обновление</string>
+    <string name="app_update_check_failed">Не удалось проверить обновления. Проверьте подключение и попробуйте ещё раз.</string>
+    <string name="app_update_retry">Повторить</string>
+    <string name="app_update_no_browser">Браузер для скачивания обновления недоступен.</string>
     <string name="launcher_icon">Значок приложения</string>
     <string name="launcher_icon_bookshelf">Корешки</string>
     <string name="launcher_icon_stack">Стопка книг</string>

@@ -3,6 +3,7 @@ package ru.readex.reader;
 import android.Manifest;
 import android.app.AlertDialog;
 import android.content.*;
+import android.content.pm.PackageInfo;
 import android.content.pm.PackageManager;
 import android.content.res.ColorStateList;
 import android.graphics.Color;
@@ -20,6 +21,7 @@ import android.view.*;
 import android.widget.*;
 import org.json.*;
 import java.io.File;
+import java.io.IOException;
 import java.util.*;
 import java.util.concurrent.*;
 import java.text.Collator;
@@ -32,6 +34,7 @@ public class LibraryActivity extends Surface {
     private static final int[] SORT_OPTIONS={R.string.recent,R.string.by_title,R.string.by_author,R.string.by_file_date};
     private final ExecutorService worker=Executors.newSingleThreadExecutor();
     private final ExecutorService shareWorker=Executors.newSingleThreadExecutor();
+    private final ExecutorService updateWorker=Executors.newSingleThreadExecutor();
     private final Handler main=new Handler(Looper.getMainLooper());
     private final Runnable passiveScan=this::runPassiveScan;
     private List<Book> catalog=new ArrayList<>(), shown=new ArrayList<>();
@@ -654,9 +657,71 @@ public class LibraryActivity extends Surface {
         settingsAction(form,getString(R.string.exclusions),v->{settings.dismiss();editRules();});
         settingsAction(form,getString(R.string.archive),v->{settings.dismiss();if(!archiveScope)navigate(null,null,true,getString(R.string.archive));});
         settingsAction(form,getString(R.string.refresh_library),v->{settings.dismiss();requestScan();});
+        if(!"com.android.vending".equals(getPackageManager().getInstallerPackageName(getPackageName()))){
+            settingsSection(form,getString(R.string.app_name));
+            settingsAction(form,getString(R.string.check_for_app_updates),v->checkForAppUpdate());
+        }
         settings.show();
         settings.getWindow().setDimAmount(.22f);
     }
+
+    private void checkForAppUpdate(){
+        PackageInfo installed;
+        try {
+            installed=getPackageManager().getPackageInfo(getPackageName(),0);
+        } catch(PackageManager.NameNotFoundException error){
+            showUpdateCheckError();
+            return;
+        }
+        long installedCode=Build.VERSION.SDK_INT>=28?installed.getLongVersionCode():installed.versionCode;
+        AlertDialog loading=dialog().setTitle(R.string.app_updates)
+            .setMessage(R.string.checking_for_app_updates)
+            .setNegativeButton(android.R.string.cancel,null).show();
+        Future<?> check=updateWorker.submit(()->{
+            try {
+                AppUpdates.Release release=AppUpdates.latest();
+                runOnUiThread(()->{
+                    if(isFinishing()||isDestroyed()||!loading.isShowing())return;
+                    loading.dismiss();
+                    showAppUpdateResult(installed.versionName,installedCode,release);
+                });
+            } catch(IOException|JSONException error){
+                runOnUiThread(()->{
+                    if(isFinishing()||isDestroyed()||!loading.isShowing())return;
+                    loading.dismiss();
+                    showUpdateCheckError();
+                });
+            }
+        });
+        loading.setOnCancelListener(d->check.cancel(true));
+        loading.getButton(AlertDialog.BUTTON_NEGATIVE).setOnClickListener(v->loading.cancel());
+    }
+
+    private void showAppUpdateResult(String installedVersion,long installedCode,AppUpdates.Release release){
+        AlertDialog.Builder result=dialog().setTitle(R.string.app_updates);
+        if(release.code<=installedCode){
+            result.setMessage(getString(R.string.app_up_to_date,installedVersion))
+                .setPositiveButton(R.string.done,null);
+        } else {
+            result.setMessage(getString(R.string.app_update_available,installedVersion,release.version))
+                .setNegativeButton(android.R.string.cancel,null)
+                .setPositiveButton(R.string.download_app_update,(d,w)->{
+                    try {
+                        startActivity(new Intent(Intent.ACTION_VIEW,release.downloadUri()).addCategory(Intent.CATEGORY_BROWSABLE));
+                    } catch(ActivityNotFoundException error){
+                        Toast.makeText(this,R.string.app_update_no_browser,Toast.LENGTH_LONG).show();
+                    }
+                });
+        }
+        result.show();
+    }
+
+    private void showUpdateCheckError(){
+        dialog().setTitle(R.string.app_updates).setMessage(R.string.app_update_check_failed)
+            .setNegativeButton(android.R.string.cancel,null)
+            .setPositiveButton(R.string.app_update_retry,(d,w)->checkForAppUpdate()).show();
+    }
+
     private void chooseLauncherIcon(){
         LinearLayout choices=new LinearLayout(this);
         choices.setGravity(Gravity.CENTER);
@@ -1385,7 +1450,7 @@ public class LibraryActivity extends Surface {
         openingBook.setVisibility(View.GONE);
     }
     @Override public void onBackPressed(){leaveLibrary();}
-    @Override protected void onDestroy(){shareWorker.shutdownNow();worker.shutdownNow();covers.close();super.onDestroy();}
+    @Override protected void onDestroy(){updateWorker.shutdownNow();shareWorker.shutdownNow();worker.shutdownNow();covers.close();super.onDestroy();}
     private static class LibraryRow{
         final Book book;
         final String title,group,series;

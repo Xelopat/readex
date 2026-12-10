@@ -19,6 +19,15 @@
     <string name="library">Library</string>
     <string name="open_file">Open file</string>
     <string name="library_settings">Library settings</string>
+    <string name="app_updates">App updates</string>
+    <string name="check_for_app_updates">Check for updates</string>
+    <string name="checking_for_app_updates">Checking the pochitay website…</string>
+    <string name="app_up_to_date">Version %1$s is up to date.</string>
+    <string name="app_update_available">Installed version %1$s\nAvailable version %2$s\n\nDownload the APK and open it to update. Android will ask you to confirm installation.</string>
+    <string name="download_app_update">Download update</string>
+    <string name="app_update_check_failed">Couldn’t check for updates. Check your connection and try again.</string>
+    <string name="app_update_retry">Try again</string>
+    <string name="app_update_no_browser">No browser is available to download the update.</string>
     <string name="launcher_icon">App icon</string>
     <string name="launcher_icon_bookshelf">Spines</string>
     <string name="launcher_icon_stack">Stack of books</string>

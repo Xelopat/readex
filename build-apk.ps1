@@ -22,7 +22,12 @@ $signing = Join-Path $PSScriptRoot 'build/sdk'
 $work = Join-Path $PSScriptRoot 'build/sdk-open-spen'
 $out = Join-Path $PSScriptRoot 'build/outputs'
 $apkName = 'pochitay.apk'
-$versionName = '0.18.53'
+$gradle = Get-Content -LiteralPath (Join-Path $PSScriptRoot 'app/build.gradle') -Raw
+$codeMatch = [regex]::Match($gradle, '(?m)^\s*versionCode\s+(\d+)\s*$')
+$nameMatch = [regex]::Match($gradle, "(?m)^\s*versionName\s+'([0-9]+(?:\.[0-9]+)+)'\s*$")
+if (!$codeMatch.Success -or !$nameMatch.Success) { throw 'APK version is missing from app/build.gradle.' }
+$versionCode = [int]$codeMatch.Groups[1].Value
+$versionName = $nameMatch.Groups[1].Value
 $classes = Join-Path $work 'classes'
 $generated = Join-Path $work 'generated'
 $aidlGenerated = Join-Path $work 'aidl'
@@ -31,7 +36,7 @@ New-Item -ItemType Directory -Force $classes,$out,$generated,$aidlGenerated,$sig
 [xml]$manifest = Get-Content "$src/AndroidManifest.xml" -Raw
 $manifest.DocumentElement.SetAttribute('package', 'ru.readex.reader')
 $manifest.Save("$work/AndroidManifest.xml")
-& "$tools/aapt2.exe" link -I $android --manifest "$work/AndroidManifest.xml" --java $generated --min-sdk-version 26 --target-sdk-version 36 --version-code 84 --version-name $versionName -o "$work/resources.apk" "$work/resources.zip"
+& "$tools/aapt2.exe" link -I $android --manifest "$work/AndroidManifest.xml" --java $generated --min-sdk-version 26 --target-sdk-version 36 --version-code $versionCode --version-name $versionName -o "$work/resources.apk" "$work/resources.zip"
 Add-Type -AssemblyName System.IO.Compression.FileSystem
 $apk = [System.IO.Compression.ZipFile]::Open("$work/resources.apk", 'Update')
 try {
@@ -74,4 +79,5 @@ if (!(Test-Path -LiteralPath $keystore)) {
 }
 & "$tools/apksigner.bat" sign --ks $keystore --ks-pass pass:android --key-pass pass:android --out "$out/$apkName" "$work/aligned.apk"
 & "$tools/apksigner.bat" verify "$out/$apkName"
+@{ versionCode = $versionCode; versionName = $versionName } | ConvertTo-Json | Set-Content -Encoding utf8 -LiteralPath "$out/pochitay-release.json"
 Write-Output "$out/$apkName"

@@ -581,6 +581,7 @@ public class ReaderActivity extends Surface {
     private void leaveReader(String next){
         if(leaving)return;
         leaving=true;
+        if(next==null)new ReadingSession(this).leave(book.location);
         readingPen.setActive(false);
         readingButtons.cancel();
         captureProgress(false,()->{

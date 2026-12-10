@@ -1352,12 +1352,16 @@ public class LibraryActivity extends Surface {
     private void leaveLibrary(){
         if(openingBook.getVisibility()==View.VISIBLE){
             ++openRequest;
+            readingSession.enter(null);
             hideOpeningBook();
             return;
         }
         if(!selection.isEmpty()&&!deleting)clearSelection();
         else if(!inLibrary())leaveScope();
-        else if(!deleting)finish();
+        else if(!deleting){
+            readingSession.enter(null);
+            finish();
+        }
     }
     private void hideOpeningBook(){
         openingBook.setVisibility(View.GONE);

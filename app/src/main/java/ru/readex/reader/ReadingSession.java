@@ -16,7 +16,7 @@ final class ReadingSession {
     Book resumeFrom(Book recent){
         if(!prefs.contains(ACTIVE_BOOK))return recent;
         String saved=prefs.getString(ACTIVE_BOOK,"");
-        if(saved.isEmpty())return recent;
+        if(saved.isEmpty())return null;
         try{return Book.read(new JSONArray(saved));}
         catch(JSONException e){return recent;}
     }

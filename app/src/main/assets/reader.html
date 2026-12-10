@@ -21,7 +21,7 @@
 <div class="compact-progress"><progress id="compact-track" max="1" value="0" data-i18n-aria-label="reading_progress"></progress><button id="last-page-next" hidden><span data-i18n="next_volume"></span> <span aria-hidden="true">→</span></button><span id="compact-page"></span></div>
 <button id="return-to-reading" type="button" data-i18n-aria-label="return_to_reading" data-i18n-aria-description="hold_to_hide" data-i18n-title="return_to_reading" hidden>
 <svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m9 5-5 5 5 5M4 10h10a4.5 4.5 0 0 1 0 9h-2"/></svg></button>
-<div id="reading-time" hidden></div>
+<button id="reading-time" type="button" aria-haspopup="dialog" aria-controls="reading-stats" data-i18n-aria-description="reading_speed_open" hidden><span></span><svg viewBox="0 0 16 16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="m6 4 4 4-4 4"/></svg></button>
 <div class="page-line"><button id="previous" data-i18n-aria-label="previous_page">‹</button><div class="page-slider-wrap"><div id="chapter-marks" aria-hidden="true"></div><input type="range" id="page-slider" min="1" max="1" value="1" data-i18n-aria-label="page_number_label" disabled></div><button id="position" data-i18n-aria-label="go_to_page" disabled>…</button><button id="next" data-i18n-aria-label="next_page">›</button></div>
 </footer>
 <section id="navigation" class="reader-dropdown" data-i18n-aria-label="search_and_navigation" hidden>
@@ -33,6 +33,14 @@
 <section id="options-menu" class="reader-dropdown" data-i18n-aria-label="actions" hidden>
 <div class="menu-items"><button id="settings" data-i18n="reading_settings"></button><button id="read-aloud" disabled data-i18n="read_aloud"></button><button id="bookmarks-menu" disabled data-i18n="bookmarks"></button><button id="read-mark" disabled data-i18n="mark_finished"></button><button id="next-volume" hidden data-i18n="next_volume"></button><button id="share-book" data-i18n="share_file"></button><button id="help-menu" data-i18n="help"></button><button id="orientation-menu" data-i18n="screen_orientation"></button></div>
 </section>
+<dialog id="reading-stats" aria-labelledby="reading-stats-title">
+<div class="dialog-title"><strong id="reading-stats-title" data-i18n="reading_speed_title"></strong><button type="button" data-close data-i18n-aria-label="close"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><path d="m6 6 12 12M18 6 6 18"/></svg></button></div>
+<dl class="reading-speed-values">
+<div><dt data-i18n="reading_speed_overall"></dt><dd id="reading-speed-overall"></dd></div>
+<div><dt data-i18n="reading_speed_book"></dt><dd id="reading-speed-book"></dd></div>
+</dl>
+<div id="reading-speed-comparison" hidden><p id="reading-speed-rank"></p><progress id="reading-speed-meter" max="1" value="0" aria-labelledby="reading-speed-rank"></progress></div>
+</dialog>
 <dialog id="bookmarks"><div class="dialog-title"><strong data-i18n="bookmarks"></strong><button type="button" data-close data-i18n-aria-label="close_bookmarks">×</button></div>
 <form id="bookmark-form"><input id="bookmark-note" maxlength="160" data-i18n-placeholder="note_optional" data-i18n-aria-label="bookmark_note"><button type="submit" data-i18n="add"></button></form>
 <div id="bookmark-feedback" hidden><span id="bookmark-feedback-text" role="status"></span><button id="bookmark-undo" type="button" data-i18n="undo"></button></div>

@@ -16,8 +16,22 @@ export function readingSpeedSamples(values){
     return Array.isArray(values)?values.filter(plausibleSpeed).slice(-speedSampleLimit):[]
 }
 
-export function averageReadingSpeed(samples){
+export function typicalReadingSpeed(samples){
     return samples.length>=2?median(samples):null
+}
+
+export function averageReadingSpeed(samples){
+    return samples.length>=2?samples.reduce((sum,speed)=>sum+speed,0)/samples.length:null
+}
+
+// Iakovleva (2025), Figure 1: silent reading of simple Russian prose by 143 adults.
+const readingBenchmark={mean:273,deviation:86}
+
+export function readingPercentile(speed){
+    if(!plausibleSpeed(speed))return null
+    const z=(speed-readingBenchmark.mean)/readingBenchmark.deviation
+    // Approximate the normal CDF. The study reports summary statistics, not individual scores.
+    return .5*(1+Math.tanh(Math.sqrt(2/Math.PI)*(z+.044715*z**3)))
 }
 
 const wordSegmenter=typeof Intl.Segmenter==='function'?new Intl.Segmenter(undefined,{granularity:'word'}):null

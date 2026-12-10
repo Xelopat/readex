@@ -3,7 +3,7 @@ import {makeDocument} from './documents.js'
 import {imageBook} from './images.js'
 import {fileType,archiveEntries,chmBook,fb3Book} from './containers.js'
 import {PageNumbers,configurePaginator,measurePages} from './pagination.js'
-import {ReadingPace,averageReadingSpeed,readingSpeedSamples,readingTimeLabel} from './reading-pace.js'
+import {ReadingPace,averageReadingSpeed,typicalReadingSpeed,readingSpeedSamples,readingPercentile,readingTimeLabel} from './reading-pace.js'
 import {scrollGuard} from './scroll-guard.js'
 import {defaults,appearanceCatalog,normalizeOptions,layoutSettings,readerCss,backgroundStyle,darkTheme,fontStyle} from './reader-appearance.js'
 import {searchBook} from './reader-search.js'
@@ -39,7 +39,9 @@ let numbers, measurement, located, measuringFailed=false
 let stageSize='', resizeTimer
 let pace,paceLayout,paceKey,paceScrollTimer,lastInput=-Infinity,scrollInputAt=-Infinity,foreground=true
 const speedKey='reading-speed-v1'
-let readingSpeeds=readingSpeedSamples(stored(speedKey,[])), sectionWords
+const bookSpeedKey=speedKey+':'+id
+let readingSpeeds=readingSpeedSamples(stored(speedKey,[]))
+let bookReadingSpeeds=readingSpeedSamples(stored(bookSpeedKey,[])), sectionWords
 let overlayOpen=false, screenOrientation=initialOrientation||'system', activeSearch
 let activePanel
 let chapterTargetsPromise,chapterPages=new Map(),chapterMarkSignature,chapterMarkTotal
@@ -253,6 +255,9 @@ function trackReading(moved=false){
         const recent=readingSpeedSamples(stored(speedKey,readingSpeeds))
         readingSpeeds=readingSpeedSamples([...recent,sample.speed])
         save(speedKey,readingSpeeds)
+        const recentForBook=readingSpeedSamples(stored(bookSpeedKey,bookReadingSpeeds))
+        bookReadingSpeeds=readingSpeedSamples([...recentForBook,sample.speed])
+        save(bookSpeedKey,bookReadingSpeeds)
     }
 }
 function settleScrollPace(){
@@ -275,13 +280,29 @@ function paintReadingTime(){
     const info=$('reading-time')
     info.hidden=!pace||document.body.classList.contains('reading')
     if(info.hidden)return
-    const speed=numbers?.words?averageReadingSpeed(readingSpeeds):null
+    const speed=numbers?.words?typicalReadingSpeed(readingSpeeds):null
     const words=speed==null?null:readingWordPosition()
     const totalWords=speed==null?null:numbers.totalWords
     const seconds=words!=null&&totalWords>words?60*(totalWords-words)/speed:
         pace.remaining(elapsedProgress(),numbers?.total)
-    const time=readingTimeLabel(seconds)
-    info.textContent=speed==null?time:time+' · '+t('reading_speed',Math.round(speed))
+    info.firstElementChild.textContent=readingTimeLabel(seconds)
+}
+function openReadingStats(){
+    const speed=averageReadingSpeed(readingSpeeds)
+    const bookSpeed=averageReadingSpeed(bookReadingSpeeds)
+    const format=value=>value==null?t('reading_speed_pending'):t('reading_speed',Math.round(value))
+    $('reading-speed-overall').textContent=format(speed)
+    $('reading-speed-book').textContent=format(bookSpeed)
+    const percentile=readingPercentile(speed)
+    const comparison=$('reading-speed-comparison')
+    comparison.hidden=percentile==null
+    if(!comparison.hidden){
+        const rounded=Math.round(percentile*100)
+        const displayed=rounded<1?'<'+percentLabel.format(.01):rounded>99?'>'+percentLabel.format(.99):percentLabel.format(percentile)
+        $('reading-speed-rank').textContent=t('reading_speed_rank',displayed)
+        $('reading-speed-meter').value=percentile
+    }
+    showDialog($('reading-stats'))
 }
 function paintPages(){
     if(!numbers)return
@@ -1719,6 +1740,7 @@ async function start(){
     $('previous').onclick=()=>requestTurn(-1)
     $('next').onclick=()=>requestTurn(1)
     $('position').onclick=openJump
+    $('reading-time').onclick=openReadingStats
     const slider=$('page-slider')
     slider.oninput=()=>previewSliderPage(Number(slider.value))
     slider.onchange=()=>{

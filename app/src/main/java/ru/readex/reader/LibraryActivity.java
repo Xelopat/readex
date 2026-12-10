@@ -21,7 +21,6 @@ import android.view.*;
 import android.widget.*;
 import org.json.*;
 import java.io.File;
-import java.io.IOException;
 import java.util.*;
 import java.util.concurrent.*;
 import java.text.Collator;
@@ -34,7 +33,6 @@ public class LibraryActivity extends Surface {
     private static final int[] SORT_OPTIONS={R.string.recent,R.string.by_title,R.string.by_author,R.string.by_file_date};
     private final ExecutorService worker=Executors.newSingleThreadExecutor();
     private final ExecutorService shareWorker=Executors.newSingleThreadExecutor();
-    private final ExecutorService updateWorker=Executors.newSingleThreadExecutor();
     private final Handler main=new Handler(Looper.getMainLooper());
     private final Runnable passiveScan=this::runPassiveScan;
     private List<Book> catalog=new ArrayList<>(), shown=new ArrayList<>();
@@ -47,6 +45,12 @@ public class LibraryActivity extends Surface {
     private TextView openingBook;
     private Button firstScan;
     private ImageButton librarySettings,sortButton,backButton,shareSelectionButton,selectionMenu;
+    private View updateBadge;
+    private PackageInfo installedApp;
+    private boolean websiteUpdates;
+    private final SharedPreferences.OnSharedPreferenceChangeListener updateChanged=(prefs,key)->{
+        if(AppUpdates.LATEST_CODE.equals(key))syncUpdateBadge();
+    };
     private ListView list;
     private LibraryRefreshLayout refreshLayout;
     private LinearLayout heading,selectionBar;
@@ -128,8 +132,25 @@ public class LibraryActivity extends Surface {
         heading.addView(pick,new LinearLayout.LayoutParams(dp(44),dp(44)));
         librarySettings=iconButton(R.drawable.library_settings,getString(R.string.library_settings),this::openLibrarySettings);
         bindAppearance(librarySettings,a->librarySettings.setBackground(buttonBackground(a.control,a.pressed,22)));
+        FrameLayout settingsControl=new FrameLayout(this);
+        settingsControl.addView(librarySettings,new FrameLayout.LayoutParams(-1,-1));
+        updateBadge=new View(this);
+        updateBadge.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+        bindAppearance(updateBadge,a->{
+            GradientDrawable dot=new GradientDrawable();
+            dot.setShape(GradientDrawable.OVAL);
+            dot.setColor(a.accent);
+            updateBadge.setBackground(dot);
+        });
+        FrameLayout.LayoutParams badgeBox=new FrameLayout.LayoutParams(dp(7),dp(7),Gravity.TOP|Gravity.END);
+        badgeBox.topMargin=dp(6);badgeBox.setMarginEnd(dp(6));
+        settingsControl.addView(updateBadge,badgeBox);
         LinearLayout.LayoutParams settingsBox=new LinearLayout.LayoutParams(dp(44),dp(44));
-        settingsBox.leftMargin=dp(6);heading.addView(librarySettings,settingsBox);
+        settingsBox.leftMargin=dp(6);heading.addView(settingsControl,settingsBox);
+        websiteUpdates=AppUpdates.supportsWebsiteUpdates(this);
+        try { installedApp=getPackageManager().getPackageInfo(getPackageName(),0); }
+        catch(PackageManager.NameNotFoundException ignored){}
+        syncUpdateBadge();
         topBar.addView(heading,new FrameLayout.LayoutParams(-1,-1));
         selectionBar=new LinearLayout(this);selectionBar.setGravity(Gravity.CENTER_VERTICAL);
         selectionBar.setPadding(0,0,0,dp(9));
@@ -311,6 +332,20 @@ public class LibraryActivity extends Surface {
             librarySettings.setRotation(0);
             if(!isFinishing()&&!isDestroyed()&&hasWindowFocus()&&librarySettings.isEnabled())showLibrarySettings();
         }).start();
+    }
+    private long installedVersionCode(){
+        return Build.VERSION.SDK_INT>=28?installedApp.getLongVersionCode():installedApp.versionCode;
+    }
+    private boolean hasAppUpdate(){
+        return websiteUpdates&&installedApp!=null&&
+            AppUpdates.preferences(this).getLong(AppUpdates.LATEST_CODE,0)>installedVersionCode();
+    }
+    private void syncUpdateBadge(){
+        boolean available=hasAppUpdate();
+        updateBadge.setVisibility(available?View.VISIBLE:View.GONE);
+        String label=getString(available?R.string.library_settings_update_available:R.string.library_settings);
+        librarySettings.setContentDescription(label);
+        librarySettings.setTooltipText(label);
     }
     private void hideKeyboard(){
         getSystemService(android.view.inputmethod.InputMethodManager.class)
@@ -657,8 +692,8 @@ public class LibraryActivity extends Surface {
         settingsAction(form,getString(R.string.exclusions),v->{settings.dismiss();editRules();});
         settingsAction(form,getString(R.string.archive),v->{settings.dismiss();if(!archiveScope)navigate(null,null,true,getString(R.string.archive));});
         settingsAction(form,getString(R.string.refresh_library),v->{settings.dismiss();requestScan();});
-        if(!"com.android.vending".equals(getPackageManager().getInstallerPackageName(getPackageName()))){
-            settingsSection(form,getString(R.string.app_name));
+        if(websiteUpdates){
+            settingsSection(form,getString(hasAppUpdate()?R.string.app_update_detected:R.string.app_name));
             settingsAction(form,getString(R.string.check_for_app_updates),v->checkForAppUpdate());
         }
         settings.show();
@@ -666,35 +701,19 @@ public class LibraryActivity extends Surface {
     }
 
     private void checkForAppUpdate(){
-        PackageInfo installed;
-        try {
-            installed=getPackageManager().getPackageInfo(getPackageName(),0);
-        } catch(PackageManager.NameNotFoundException error){
+        if(installedApp==null){
             showUpdateCheckError();
             return;
         }
-        long installedCode=Build.VERSION.SDK_INT>=28?installed.getLongVersionCode():installed.versionCode;
         AlertDialog loading=dialog().setTitle(R.string.app_updates)
             .setMessage(R.string.checking_for_app_updates)
             .setNegativeButton(android.R.string.cancel,null).show();
-        Future<?> check=updateWorker.submit(()->{
-            try {
-                AppUpdates.Release release=AppUpdates.latest();
-                runOnUiThread(()->{
-                    if(isFinishing()||isDestroyed()||!loading.isShowing())return;
-                    loading.dismiss();
-                    showAppUpdateResult(installed.versionName,installedCode,release);
-                });
-            } catch(IOException|JSONException error){
-                runOnUiThread(()->{
-                    if(isFinishing()||isDestroyed()||!loading.isShowing())return;
-                    loading.dismiss();
-                    showUpdateCheckError();
-                });
-            }
-        });
-        loading.setOnCancelListener(d->check.cancel(true));
-        loading.getButton(AlertDialog.BUTTON_NEGATIVE).setOnClickListener(v->loading.cancel());
+        AppUpdates.check(this).whenComplete((release,error)->runOnUiThread(()->{
+            if(isFinishing()||isDestroyed()||!loading.isShowing())return;
+            loading.dismiss();
+            if(error==null)showAppUpdateResult(installedApp.versionName,installedVersionCode(),release);
+            else showUpdateCheckError();
+        }));
     }
 
     private void showAppUpdateResult(String installedVersion,long installedCode,AppUpdates.Release release){
@@ -1218,6 +1237,8 @@ public class LibraryActivity extends Surface {
         super.onResume();
         refreshAppearance();
         resumed=true;
+        AppUpdates.preferences(this).registerOnSharedPreferenceChangeListener(updateChanged);
+        syncUpdateBadge();
         readingStatus.listen(readingStatusChanged);
         if(openedOrderChanged)refreshOpenedOrder();
         else if(adapter!=null)adapter.notifyDataSetChanged();
@@ -1240,6 +1261,7 @@ public class LibraryActivity extends Surface {
     }
     @Override protected void onPause(){
         resumed=false;
+        AppUpdates.preferences(this).unregisterOnSharedPreferenceChangeListener(updateChanged);
         readingStatus.unlisten(readingStatusChanged);
         main.removeCallbacks(passiveScan);
         if(downloadsObserver!=null){downloadsObserver.stopWatching();downloadsObserver=null;}
@@ -1450,7 +1472,7 @@ public class LibraryActivity extends Surface {
         openingBook.setVisibility(View.GONE);
     }
     @Override public void onBackPressed(){leaveLibrary();}
-    @Override protected void onDestroy(){updateWorker.shutdownNow();shareWorker.shutdownNow();worker.shutdownNow();covers.close();super.onDestroy();}
+    @Override protected void onDestroy(){shareWorker.shutdownNow();worker.shutdownNow();covers.close();super.onDestroy();}
     private static class LibraryRow{
         final Book book;
         final String title,group,series;

@@ -19,6 +19,8 @@
     <string name="library">Library</string>
     <string name="open_file">Open file</string>
     <string name="library_settings">Library settings</string>
+    <string name="library_settings_update_available">Library settings, update available</string>
+    <string name="app_update_detected">Update available</string>
     <string name="app_updates">App updates</string>
     <string name="check_for_app_updates">Check for updates</string>
     <string name="checking_for_app_updates">Checking the pochitay website…</string>

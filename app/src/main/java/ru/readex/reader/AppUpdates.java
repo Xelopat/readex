@@ -1,5 +1,7 @@
 package ru.readex.reader;
 
+import android.content.Context;
+import android.content.SharedPreferences;
 import android.net.Uri;
 import org.json.JSONException;
 import org.json.JSONObject;
@@ -8,15 +10,60 @@ import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.net.URL;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CompletionException;
+import java.util.concurrent.ThreadLocalRandom;
+import java.util.concurrent.TimeUnit;
 
 final class AppUpdates {
     private static final String SITE = "https://pochitay.xelopat.ru/";
     private static final int MAX_RELEASE_BYTES = 4096;
     private static final int TIMEOUT_MS = 6000;
+    private static final long DAY = TimeUnit.DAYS.toMillis(1);
+    private static final String NEXT_CHECK = "next-check";
+    static final String LATEST_CODE = "latest-code";
+    private static CompletableFuture<Release> pendingCheck;
 
     private AppUpdates() {}
 
-    static Release latest() throws IOException, JSONException {
+    static boolean supportsWebsiteUpdates(Context context) {
+        return !"com.android.vending".equals(context.getPackageManager().getInstallerPackageName(context.getPackageName()));
+    }
+
+    static SharedPreferences preferences(Context context) {
+        return context.getSharedPreferences("app-updates", Context.MODE_PRIVATE);
+    }
+
+    static synchronized void checkWhenDue(Context context) {
+        if (!supportsWebsiteUpdates(context)) return;
+        SharedPreferences state = preferences(context);
+        long now = System.currentTimeMillis();
+        long due = state.getLong(NEXT_CHECK, 0);
+        if (due == 0 || due > now + DAY) {
+            state.edit().putLong(NEXT_CHECK, now + ThreadLocalRandom.current().nextLong(1, DAY)).apply();
+        } else if (due <= now) {
+            check(context);
+        }
+    }
+
+    static synchronized CompletableFuture<Release> check(Context context) {
+        if (pendingCheck != null && !pendingCheck.isDone()) return pendingCheck;
+        SharedPreferences state = preferences(context);
+        // A failed attempt also waits a day before retrying automatically.
+        state.edit().putLong(NEXT_CHECK, System.currentTimeMillis() + DAY).apply();
+        pendingCheck = CompletableFuture.supplyAsync(() -> {
+            try {
+                Release release = latest();
+                state.edit().putLong(LATEST_CODE, release.code).apply();
+                return release;
+            } catch (IOException | JSONException error) {
+                throw new CompletionException(error);
+            }
+        });
+        return pendingCheck;
+    }
+
+    private static Release latest() throws IOException, JSONException {
         HttpsURLConnection connection = (HttpsURLConnection) new URL(SITE + "release.json").openConnection();
         connection.setConnectTimeout(TIMEOUT_MS);
         connection.setReadTimeout(TIMEOUT_MS);

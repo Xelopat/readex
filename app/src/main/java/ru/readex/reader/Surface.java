@@ -57,7 +57,10 @@ class Surface extends Activity {
     @Override protected void onResume(){
         super.onResume();
         activeAppMillis();
-        if(resumedSurfaces++==0)foregroundStarted=SystemClock.elapsedRealtime();
+        if(resumedSurfaces++==0){
+            foregroundStarted=SystemClock.elapsedRealtime();
+            AppUpdates.checkWhenDue(this);
+        }
         IntentFilter clock=new IntentFilter(Intent.ACTION_TIME_TICK);
         clock.addAction(Intent.ACTION_TIME_CHANGED);
         clock.addAction(Intent.ACTION_TIMEZONE_CHANGED);

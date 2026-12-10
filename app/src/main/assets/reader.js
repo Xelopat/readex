@@ -38,6 +38,7 @@ let lastSave=0,saveTimer,previewTimer,lastPreviewPosition
 let numbers, measurement, located, measuringFailed=false
 let stageSize='', resizeTimer
 let pace,paceLayout,paceKey,paceScrollTimer,lastInput=-Infinity,scrollInputAt=-Infinity,foreground=true
+let waitForReadingMove=resuming==='1'
 const speedKey='reading-speed-v1'
 const bookSpeedKey=speedKey+':'+id
 let readingSpeeds=readingSpeedSamples(stored(speedKey,[]))
@@ -246,9 +247,14 @@ function readingWordPosition(){
 }
 function trackReading(moved=false){
     const at=elapsedProgress()
-    if(!pace||!moved&&pace.anchor||at==null||numbers.total==null||rendering||navigationPending||sliderPreview||
+    if(!pace||!moved&&(pace.anchor||waitForReadingMove)||at==null||numbers.total==null||rendering||navigationPending||sliderPreview||
         !foreground||document.hidden||!document.body.classList.contains('reading')||document.querySelector('dialog[open]'))return
-    const sample=pace.observe(at,performance.now(),moved,readingWordPosition())
+    if(waitForReadingMove){
+        waitForReadingMove=false
+        pace.reset()
+    }
+    const referenceSpeed=moved?typicalReadingSpeed(bookReadingSpeeds)??typicalReadingSpeed(readingSpeeds):null
+    const sample=pace.observe(at,performance.now(),moved,readingWordPosition(),referenceSpeed)
     if(!sample)return
     save(paceKey,{layout:paceLayout,samples:pace.samples})
     if(sample.speed!=null){
@@ -584,12 +590,16 @@ function resumeReadingViewport(){
 }
 globalThis.setReaderForeground=visible=>{
     foreground=visible
-    if(!visible)clearTimeout(previewTimer)
+    if(!visible){
+        waitForReadingMove=true
+        clearTimeout(previewTimer)
+    }
     resumeReadingViewport()
     resetReadingInterval()
 }
 addEventListener('pagehide',checkpointReadingPosition)
 document.addEventListener('visibilitychange',()=>{
+    if(document.hidden)waitForReadingMove=true
     resetReadingInterval()
     syncReturnButton()
     if(document.hidden)checkpointReadingPosition()

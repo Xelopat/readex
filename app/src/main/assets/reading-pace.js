@@ -2,6 +2,9 @@ import {t} from './i18n.js'
 
 const minimumSeconds=3
 const idleSeconds=90
+const idleSecondsWithoutHistory=60
+const minimumPauseLimit=45
+const idlePaceMultiplier=2.5
 const sampleLimit=12
 const speedSampleLimit=24
 const plausibleSpeed=value=>Number.isFinite(value)&&value>=40&&value<=1000
@@ -51,7 +54,7 @@ export class ReadingPace {
     reset(){
         this.anchor=null
     }
-    observe(at,now,moved,words){
+    observe(at,now,moved,words,referenceSpeed){
         if(!Number.isFinite(at))return false
         const previous=this.anchor
         if(!previous){this.anchor={at,now,words};return false}
@@ -63,12 +66,18 @@ export class ReadingPace {
         }
         if(distance<.8)return false
         this.anchor={at,now,words}
-        if(!moved||seconds<minimumSeconds||seconds>idleSeconds)return false
+        if(!moved||seconds<minimumSeconds)return false
+        const wordsRead=Number.isFinite(words)&&Number.isFinite(previous.words)?words-previous.words:0
+        const expectedSeconds=wordsRead>0&&plausibleSpeed(referenceSpeed)?60*wordsRead/referenceSpeed:
+            this.samples.length>=3?distance*median(this.samples):null
+        const pauseLimit=expectedSeconds==null?idleSecondsWithoutHistory:
+            Math.min(idleSeconds,Math.max(minimumPauseLimit,expectedSeconds*idlePaceMultiplier))
+        if(seconds>pauseLimit)return false
         const pace=seconds/distance
         if(pace<minimumSeconds||pace>idleSeconds)return false
         this.samples.push(pace)
         if(this.samples.length>sampleLimit)this.samples.shift()
-        const speed=Number.isFinite(words)&&Number.isFinite(previous.words)?60*(words-previous.words)/seconds:null
+        const speed=60*wordsRead/seconds
         return {speed:plausibleSpeed(speed)?speed:null}
     }
     remaining(at,total){

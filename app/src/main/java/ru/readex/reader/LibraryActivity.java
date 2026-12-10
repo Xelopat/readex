@@ -674,71 +674,151 @@ public class LibraryActivity extends Surface {
     }
     private void showLibrarySettings(){
         hideKeyboard();query.clearFocus();
-        LinearLayout form=new LinearLayout(this);form.setOrientation(LinearLayout.VERTICAL);
-        form.setPadding(dp(20),dp(6),dp(20),dp(10));
-        settingsSection(form,getString(R.string.library_layout));
-        libraryToggle(form,getString(R.string.group_by_series),groupSeries,checked->{
-            groupSeries=checked;getPreferences(0).edit().putBoolean("group-series",checked).apply();filter();
-        });
-        libraryToggle(form,getString(R.string.show_custom_groups),groupShelves,checked->{
-            groupShelves=checked;getPreferences(0).edit().putBoolean("group-shelves",checked).apply();filter();
-        });
-        libraryToggle(form,getString(R.string.show_copies_separately),showCopies,this::setShowCopies);
-        settingsAction(form,getString(R.string.launcher_icon),v->chooseLauncherIcon());
-        settingsSection(form,getString(R.string.files));
-        ScrollView scroll=new ScrollView(this);scroll.addView(form);
-        AlertDialog settings=dialog().setTitle(getString(R.string.library_settings)).setView(scroll)
-            .setPositiveButton(getString(R.string.done),null).create();
-        settingsAction(form,getString(R.string.exclusions),v->{settings.dismiss();editRules();});
-        settingsAction(form,getString(R.string.archive),v->{settings.dismiss();if(!archiveScope)navigate(null,null,true,getString(R.string.archive));});
-        settingsAction(form,getString(R.string.refresh_library),v->{settings.dismiss();requestScan();});
-        if(websiteUpdates){
-            settingsSection(form,getString(hasAppUpdate()?R.string.app_update_detected:R.string.app_name));
-            settingsAction(form,getString(R.string.check_for_app_updates),v->checkForAppUpdate());
-        }
-        settings.show();
-        settings.getWindow().setDimAmount(.22f);
+        new LibrarySettings().show();
     }
 
-    private void checkForAppUpdate(){
-        if(installedApp==null){
-            showUpdateCheckError();
-            return;
-        }
-        AlertDialog loading=dialog().setTitle(R.string.app_updates)
-            .setMessage(R.string.checking_for_app_updates)
-            .setNegativeButton(android.R.string.cancel,null).show();
-        AppUpdates.check(this).whenComplete((release,error)->runOnUiThread(()->{
-            if(isFinishing()||isDestroyed()||!loading.isShowing())return;
-            loading.dismiss();
-            if(error==null)showAppUpdateResult(installedApp.versionName,installedVersionCode(),release);
-            else showUpdateCheckError();
-        }));
-    }
+    private final class LibrarySettings {
+        private final LinearLayout form=new LinearLayout(LibraryActivity.this);
+        private final ScrollView scroll=new ScrollView(LibraryActivity.this);
+        private final AlertDialog panel;
+        private int page;
+        private boolean checking,notesOpen;
+        private int updateStatus;
+        private AppUpdates.Release release=AppUpdates.cached(LibraryActivity.this);
+        private TextView status,notes;
+        private Button check,download,whatsNew;
 
-    private void showAppUpdateResult(String installedVersion,long installedCode,AppUpdates.Release release){
-        AlertDialog.Builder result=dialog().setTitle(R.string.app_updates);
-        if(release.code<=installedCode){
-            result.setMessage(getString(R.string.app_up_to_date,installedVersion))
-                .setPositiveButton(R.string.done,null);
-        } else {
-            result.setMessage(getString(R.string.app_update_available,installedVersion,release.version))
-                .setNegativeButton(android.R.string.cancel,null)
-                .setPositiveButton(R.string.download_app_update,(d,w)->{
-                    try {
-                        startActivity(new Intent(Intent.ACTION_VIEW,release.downloadUri()).addCategory(Intent.CATEGORY_BROWSABLE));
-                    } catch(ActivityNotFoundException error){
-                        Toast.makeText(this,R.string.app_update_no_browser,Toast.LENGTH_LONG).show();
-                    }
+        LibrarySettings(){
+            form.setOrientation(LinearLayout.VERTICAL);
+            form.setPadding(dp(20),dp(6),dp(20),dp(10));
+            scroll.addView(form);
+            panel=dialog().setTitle(R.string.library_settings).setView(scroll)
+                .setNegativeButton(R.string.back_to_library_settings,null)
+                .setPositiveButton(R.string.done,null).create();
+        }
+
+        void show(){
+            panel.show();
+            panel.getWindow().setDimAmount(.22f);
+            panel.getButton(AlertDialog.BUTTON_NEGATIVE).setOnClickListener(v->showHome());
+            if(Build.VERSION.SDK_INT>=33){
+                android.window.OnBackInvokedDispatcher back=panel.getOnBackInvokedDispatcher();
+                android.window.OnBackInvokedCallback callback=this::goBack;
+                back.registerOnBackInvokedCallback(android.window.OnBackInvokedDispatcher.PRIORITY_DEFAULT,callback);
+                panel.setOnDismissListener(d->back.unregisterOnBackInvokedCallback(callback));
+            }else{
+                panel.setOnKeyListener((d,key,event)->{
+                    if(key!=KeyEvent.KEYCODE_BACK)return false;
+                    if(event.getAction()==KeyEvent.ACTION_UP)goBack();
+                    return true;
                 });
+            }
+            showHome();
         }
-        result.show();
-    }
 
-    private void showUpdateCheckError(){
-        dialog().setTitle(R.string.app_updates).setMessage(R.string.app_update_check_failed)
-            .setNegativeButton(android.R.string.cancel,null)
-            .setPositiveButton(R.string.app_update_retry,(d,w)->checkForAppUpdate()).show();
+        private void goBack(){
+            if(page==R.string.library_settings)panel.dismiss();else showHome();
+        }
+
+        private void openPage(int title){
+            page=title;
+            panel.setTitle(getString(title));
+            panel.getButton(AlertDialog.BUTTON_NEGATIVE).setVisibility(title==R.string.library_settings?View.GONE:View.VISIBLE);
+            form.removeAllViews();
+            scroll.scrollTo(0,0);
+        }
+
+        private void showHome(){
+            openPage(R.string.library_settings);
+            settingsAction(form,getString(R.string.refresh_library),v->{panel.dismiss();requestScan();});
+            settingsAction(form,getString(R.string.library_layout),v->showLayout());
+            settingsAction(form,getString(R.string.exclusions),v->{panel.dismiss();editRules();});
+            settingsAction(form,getString(R.string.archive),v->{panel.dismiss();if(!archiveScope)navigate(null,null,true,getString(R.string.archive));});
+            Button app=settingsAction(form,getString(R.string.library_app_settings),v->showApp());
+            if(hasAppUpdate()){
+                app.setContentDescription(getString(R.string.library_app_settings_update_available));
+                bindAppearance(app,a->app.setTextColor(a.accent));
+            }
+        }
+
+        private void showLayout(){
+            openPage(R.string.library_layout);
+            libraryToggle(form,getString(R.string.group_by_series),groupSeries,checked->{
+                groupSeries=checked;getPreferences(0).edit().putBoolean("group-series",checked).apply();filter();
+            });
+            libraryToggle(form,getString(R.string.show_custom_groups),groupShelves,checked->{
+                groupShelves=checked;getPreferences(0).edit().putBoolean("group-shelves",checked).apply();filter();
+            });
+            libraryToggle(form,getString(R.string.show_copies_separately),showCopies,LibraryActivity.this::setShowCopies);
+        }
+
+        private void showApp(){
+            openPage(R.string.library_app_settings);
+            AppUpdates.Release cached=AppUpdates.cached(LibraryActivity.this);
+            if(cached!=null)release=cached;
+            status=detail();
+            status.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
+            check=settingsAction(form,getString(R.string.check_for_app_updates),v->checkNow());
+            download=settingsAction(form,getString(R.string.download_app_update),v->download());
+            whatsNew=settingsAction(form,"",v->{notesOpen=!notesOpen;renderApp();});
+            notes=detail();
+            settingsAction(form,getString(R.string.launcher_icon),v->chooseLauncherIcon());
+            renderApp();
+        }
+
+        private TextView detail(){
+            TextView detail=label("",14,MUTED);
+            themedText(detail,MUTED,Typeface.NORMAL);
+            detail.setPadding(dp(12),dp(8),dp(12),dp(8));
+            form.addView(detail);
+            return detail;
+        }
+
+        private void renderApp(){
+            boolean newer=websiteUpdates&&installedApp!=null&&release!=null&&release.code>installedVersionCode();
+            String version=installedApp==null?"":installedApp.versionName;
+            if(updateStatus==R.string.app_update_check_failed||updateStatus==R.string.app_update_no_browser||checking){
+                status.setText(checking?R.string.checking_for_app_updates:updateStatus);
+            }else if(newer){
+                status.setText(getString(R.string.app_update_available,version,release.version));
+            }else{
+                status.setText(getString(updateStatus==R.string.app_up_to_date?R.string.app_up_to_date:R.string.app_version,version));
+            }
+            check.setVisibility(websiteUpdates&&installedApp!=null?View.VISIBLE:View.GONE);
+            check.setEnabled(!checking);
+            download.setVisibility(newer?View.VISIBLE:View.GONE);
+            download.setEnabled(!checking);
+            List<String> contents=newer?release.notes(getString(R.string.ui_language_tag)):Collections.emptyList();
+            String notesVersion=contents.isEmpty()?version:release.version;
+            if(contents.isEmpty())contents=Arrays.asList(getResources().getStringArray(R.array.app_release_notes));
+            whatsNew.setVisibility(contents.isEmpty()?View.GONE:View.VISIBLE);
+            if(!contents.isEmpty())whatsNew.setText(getString(R.string.app_whats_new,notesVersion));
+            notes.setVisibility(notesOpen&&!contents.isEmpty()?View.VISIBLE:View.GONE);
+            notes.setText(TextUtils.join("\n\n",contents));
+        }
+
+        private void checkNow(){
+            if(checking)return;
+            checking=true;
+            renderApp();
+            AppUpdates.check(LibraryActivity.this).whenComplete((found,error)->runOnUiThread(()->{
+                if(isFinishing()||isDestroyed()||!panel.isShowing())return;
+                checking=false;
+                updateStatus=error==null?R.string.app_up_to_date:R.string.app_update_check_failed;
+                if(found!=null)release=found;
+                if(page==R.string.library_app_settings)renderApp();
+            }));
+        }
+
+        private void download(){
+            if(release==null)return;
+            try {
+                startActivity(new Intent(Intent.ACTION_VIEW,release.downloadUri()).addCategory(Intent.CATEGORY_BROWSABLE));
+            }catch(ActivityNotFoundException error){
+                updateStatus=R.string.app_update_no_browser;
+                renderApp();
+            }
+        }
     }
 
     private void chooseLauncherIcon(){

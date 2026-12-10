@@ -79,5 +79,12 @@ if (!(Test-Path -LiteralPath $keystore)) {
 }
 & "$tools/apksigner.bat" sign --ks $keystore --ks-pass pass:android --key-pass pass:android --out "$out/$apkName" "$work/aligned.apk"
 & "$tools/apksigner.bat" verify "$out/$apkName"
-@{ versionCode = $versionCode; versionName = $versionName } | ConvertTo-Json | Set-Content -Encoding utf8 -LiteralPath "$out/pochitay-release.json"
+$notes = @{}
+foreach ($locale in @{ en = 'values'; ru = 'values-ru' }.GetEnumerator()) {
+    [xml]$strings = Get-Content -LiteralPath "$src/res/$($locale.Value)/strings.xml" -Raw -Encoding utf8
+    $notes[$locale.Key] = @($strings.SelectNodes("/resources/string-array[@name='app_release_notes']/item") | ForEach-Object { $_.InnerText })
+}
+$releaseJson = @{ versionCode = $versionCode; versionName = $versionName; notes = $notes } | ConvertTo-Json -Depth 4
+if ([Text.Encoding]::UTF8.GetByteCount($releaseJson) -gt 4096) { throw 'Release metadata exceeds 4096 UTF-8 bytes.' }
+$releaseJson | Set-Content -Encoding utf8 -NoNewline -LiteralPath "$out/pochitay-release.json"
 Write-Output "$out/$apkName"

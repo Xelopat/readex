@@ -4,12 +4,15 @@ import android.content.Context;
 import android.content.SharedPreferences;
 import android.net.Uri;
 import org.json.JSONException;
+import org.json.JSONArray;
 import org.json.JSONObject;
 import javax.net.ssl.HttpsURLConnection;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.net.URL;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionException;
 import java.util.concurrent.ThreadLocalRandom;
@@ -21,6 +24,7 @@ final class AppUpdates {
     private static final int TIMEOUT_MS = 6000;
     private static final long DAY = TimeUnit.DAYS.toMillis(1);
     private static final String NEXT_CHECK = "next-check";
+    private static final String LATEST_RELEASE = "latest-release";
     static final String LATEST_CODE = "latest-code";
     private static CompletableFuture<Release> pendingCheck;
 
@@ -53,8 +57,9 @@ final class AppUpdates {
         state.edit().putLong(NEXT_CHECK, System.currentTimeMillis() + DAY).apply();
         pendingCheck = CompletableFuture.supplyAsync(() -> {
             try {
-                Release release = latest();
-                state.edit().putLong(LATEST_CODE, release.code).apply();
+                String body = latest();
+                Release release = parseRelease(body);
+                state.edit().putLong(LATEST_CODE, release.code).putString(LATEST_RELEASE, body).apply();
                 return release;
             } catch (IOException | JSONException error) {
                 throw new CompletionException(error);
@@ -63,7 +68,14 @@ final class AppUpdates {
         return pendingCheck;
     }
 
-    private static Release latest() throws IOException, JSONException {
+    static Release cached(Context context) {
+        String body = preferences(context).getString(LATEST_RELEASE, null);
+        if (body == null) return null;
+        try { return parseRelease(body); }
+        catch (JSONException ignored) { return null; }
+    }
+
+    private static String latest() throws IOException {
         HttpsURLConnection connection = (HttpsURLConnection) new URL(SITE + "release.json").openConnection();
         connection.setConnectTimeout(TIMEOUT_MS);
         connection.setReadTimeout(TIMEOUT_MS);
@@ -81,7 +93,7 @@ final class AppUpdates {
                     if (body.size() + count > MAX_RELEASE_BYTES) throw new IOException("Release metadata too large");
                     body.write(buffer, 0, count);
                 }
-                return parseRelease(body.toString("UTF-8"));
+                return body.toString("UTF-8");
             }
         } finally {
             connection.disconnect();
@@ -95,16 +107,30 @@ final class AppUpdates {
         if (code <= 0 || version.length() > 32 || !version.matches("[0-9]+(?:\\.[0-9]+)+")) {
             throw new JSONException("Invalid release version");
         }
-        return new Release(code, version);
+        return new Release(code, version, json.optJSONObject("notes"));
     }
 
     static final class Release {
         final long code;
         final String version;
+        private final JSONObject notes;
 
-        private Release(long code, String version) {
+        private Release(long code, String version, JSONObject notes) {
             this.code = code;
             this.version = version;
+            this.notes = notes;
+        }
+
+        List<String> notes(String language) {
+            List<String> lines = new ArrayList<>();
+            if (notes == null) return lines;
+            JSONArray items = notes.optJSONArray(language);
+            if (items == null) items = notes.optJSONArray("en");
+            if (items != null) for (int i = 0; i < items.length(); i++) {
+                Object item = items.opt(i);
+                if (item instanceof String && !((String) item).trim().isEmpty()) lines.add(((String) item).trim());
+            }
+            return lines;
         }
 
         Uri downloadUri() {

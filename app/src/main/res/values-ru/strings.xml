@@ -20,16 +20,23 @@
     <string name="open_file">Открыть файл</string>
     <string name="library_settings">Настройки библиотеки</string>
     <string name="library_settings_update_available">Настройки библиотеки, доступно обновление</string>
-    <string name="app_update_detected">Доступно обновление</string>
-    <string name="app_updates">Обновления приложения</string>
+    <string name="back_to_library_settings">Назад</string>
+    <string name="library_app_settings">О приложении</string>
+    <string name="library_app_settings_update_available">О приложении, доступно обновление</string>
+    <string name="app_version">Версия %1$s</string>
+    <string name="app_whats_new">Что нового в %1$s</string>
     <string name="check_for_app_updates">Проверить обновления</string>
     <string name="checking_for_app_updates">Проверяем сайт «Почитай»…</string>
     <string name="app_up_to_date">У вас актуальная версия %1$s.</string>
-    <string name="app_update_available">Установлена версия %1$s\nДоступна версия %2$s\n\nСкачайте и откройте APK. Android попросит подтвердить установку.</string>
+    <string name="app_update_available">Установлена версия %1$s\nДоступна версия %2$s</string>
     <string name="download_app_update">Скачать обновление</string>
     <string name="app_update_check_failed">Не удалось проверить обновления. Проверьте подключение и попробуйте ещё раз.</string>
-    <string name="app_update_retry">Повторить</string>
     <string name="app_update_no_browser">Браузер для скачивания обновления недоступен.</string>
+    <string-array name="app_release_notes">
+        <item>Настройки библиотеки стали короче. Настройки серий, групп и копий теперь в разделе «Вид библиотеки».</item>
+        <item>Результат проверки обновлений показывается в разделе «О приложении».</item>
+        <item>Можно посмотреть, что изменилось в установленной или доступной версии.</item>
+    </string-array>
     <string name="launcher_icon">Значок приложения</string>
     <string name="launcher_icon_bookshelf">Корешки</string>
     <string name="launcher_icon_stack">Стопка книг</string>

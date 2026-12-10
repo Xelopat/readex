@@ -72,6 +72,11 @@ public class LibraryActivity extends Surface {
     private FileObserver downloadsObserver;
     private String error="";
 
+    @Override public SharedPreferences getPreferences(int mode){
+        // Launcher aliases share the preferences stored under the original activity name.
+        return getSharedPreferences("LibraryActivity",mode);
+    }
+
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
         if(Build.VERSION.SDK_INT>=33)getOnBackInvokedDispatcher().registerOnBackInvokedCallback(
@@ -641,6 +646,7 @@ public class LibraryActivity extends Surface {
             groupShelves=checked;getPreferences(0).edit().putBoolean("group-shelves",checked).apply();filter();
         });
         libraryToggle(form,getString(R.string.show_copies_separately),showCopies,this::setShowCopies);
+        settingsAction(form,getString(R.string.launcher_icon),v->chooseLauncherIcon());
         settingsSection(form,getString(R.string.files));
         ScrollView scroll=new ScrollView(this);scroll.addView(form);
         AlertDialog settings=dialog().setTitle(getString(R.string.library_settings)).setView(scroll)
@@ -650,6 +656,36 @@ public class LibraryActivity extends Surface {
         settingsAction(form,getString(R.string.refresh_library),v->{settings.dismiss();requestScan();});
         settings.show();
         settings.getWindow().setDimAmount(.22f);
+    }
+    private void chooseLauncherIcon(){
+        LinearLayout choices=new LinearLayout(this);
+        choices.setGravity(Gravity.CENTER);
+        choices.setPadding(dp(16),dp(6),dp(16),dp(16));
+        AlertDialog picker=dialog().setTitle(R.string.launcher_icon).setView(choices).create();
+        LauncherIcon current=LauncherIcon.current(this);
+        for(LauncherIcon icon:LauncherIcon.values()){
+            ImageButton option=new ImageButton(this);
+            option.setImageResource(icon.drawable);
+            option.setScaleType(ImageView.ScaleType.FIT_CENTER);
+            option.setContentDescription(getString(icon.label));
+            option.setSelected(icon==current);
+            bindAppearance(option,a->{
+                option.setBackground(buttonBackground(icon==current?a.control:Color.TRANSPARENT,a.pressed,14));
+                option.setPadding(dp(13),dp(13),dp(13),dp(13));
+            });
+            option.setOnClickListener(v->{
+                try{
+                    if(icon!=current)icon.select(this);
+                    picker.dismiss();
+                }catch(IllegalArgumentException|SecurityException failure){
+                    Toast.makeText(this,R.string.launcher_icon_failed,Toast.LENGTH_SHORT).show();
+                }
+            });
+            LinearLayout.LayoutParams size=new LinearLayout.LayoutParams(0,dp(70),1);
+            size.setMargins(dp(2),0,dp(2),0);
+            choices.addView(option,size);
+        }
+        picker.show();
     }
     private void settingsSection(LinearLayout form,String name){
         TextView heading=label(name,13,GREEN);themedText(heading,GREEN,Typeface.BOLD);

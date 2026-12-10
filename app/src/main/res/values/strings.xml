@@ -19,6 +19,11 @@
     <string name="library">Library</string>
     <string name="open_file">Open file</string>
     <string name="library_settings">Library settings</string>
+    <string name="launcher_icon">App icon</string>
+    <string name="launcher_icon_bookshelf">Spines</string>
+    <string name="launcher_icon_stack">Stack of books</string>
+    <string name="launcher_icon_open_book">Open book</string>
+    <string name="launcher_icon_failed">Couldn’t change the app icon</string>
     <string name="library_search_hint">Title, author, or filename</string>
     <string name="clear_search">Clear search</string>
     <string name="sort">Sort</string>

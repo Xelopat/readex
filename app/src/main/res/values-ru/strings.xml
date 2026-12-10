@@ -18,6 +18,11 @@
     <string name="library">Библиотека</string>
     <string name="open_file">Открыть файл</string>
     <string name="library_settings">Настройки библиотеки</string>
+    <string name="launcher_icon">Значок приложения</string>
+    <string name="launcher_icon_bookshelf">Корешки</string>
+    <string name="launcher_icon_stack">Стопка книг</string>
+    <string name="launcher_icon_open_book">Раскрытая книга</string>
+    <string name="launcher_icon_failed">Не удалось сменить значок приложения</string>
     <string name="library_search_hint">Название, автор или файл</string>
     <string name="clear_search">Очистить поиск</string>
     <string name="sort">Сортировка</string>

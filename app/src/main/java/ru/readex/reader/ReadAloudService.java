@@ -318,7 +318,7 @@ public final class ReadAloudService extends Service {
             .setState(state,PlaybackState.PLAYBACK_POSITION_UNKNOWN,state==PlaybackState.STATE_PLAYING?1f:0f)
             .addCustomAction(STOP,getString(R.string.stop),android.R.drawable.ic_menu_close_clear_cancel).build());
         int icon=canPause?android.R.drawable.ic_media_pause:android.R.drawable.ic_media_play;
-        PendingIntent open=PendingIntent.getActivity(this,0,new Intent(this,LibraryActivity.class)
+        PendingIntent open=PendingIntent.getActivity(this,0,new Intent(this,LibraryHomeActivity.class)
             .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP|Intent.FLAG_ACTIVITY_SINGLE_TOP),PendingIntent.FLAG_IMMUTABLE);
         Notification notification=new Notification.Builder(this,CHANNEL).setSmallIcon(ru.readex.reader.R.drawable.book)
             .setContentTitle(title).setContentText(state==PlaybackState.STATE_BUFFERING?getString(R.string.preparing_text):getString(R.string.reading_aloud))

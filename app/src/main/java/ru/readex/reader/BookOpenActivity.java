@@ -18,7 +18,7 @@ public final class BookOpenActivity extends Activity {
         if(Intent.ACTION_VIEW.equals(incoming.getAction())&&isBookUri(uri)){
             // Use the launcher identity for the task, even when it first opens from a file manager.
             Intent library=new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
-                .setClass(this,LibraryActivity.class).putExtra(BOOK_TYPE,incoming.getType())
+                .setComponent(LauncherIcon.current(this).component(this)).putExtra(BOOK_TYPE,incoming.getType())
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK|Intent.FLAG_ACTIVITY_CLEAR_TOP|Intent.FLAG_ACTIVITY_SINGLE_TOP
                     |(incoming.getFlags()&URI_GRANTS));
             library.setClipData(ClipData.newRawUri(null,uri));

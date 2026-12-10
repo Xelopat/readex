@@ -22,9 +22,20 @@
             android:exported="false"/>
         <activity android:name="ru.readex.reader.ReadingSettingsActivity" android:exported="false" android:enableOnBackInvokedCallback="true"/>
         <activity android:name="ru.readex.reader.ReaderActivity" android:exported="false" android:enableOnBackInvokedCallback="true"/>
-        <activity android:name="ru.readex.reader.LibraryActivity" android:exported="true" android:launchMode="singleTop" android:enableOnBackInvokedCallback="true">
+        <activity android:name="ru.readex.reader.LibraryHomeActivity" android:exported="false"
+            android:launchMode="singleTop" android:enableOnBackInvokedCallback="true"/>
+        <activity-alias android:name="ru.readex.reader.LibraryActivity" android:exported="true"
+            android:targetActivity="ru.readex.reader.LibraryHomeActivity" android:icon="@mipmap/pochitay_bookshelf">
             <intent-filter><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent-filter>
-        </activity>
+        </activity-alias>
+        <activity-alias android:name="ru.readex.reader.LauncherStack" android:exported="true" android:enabled="false"
+            android:targetActivity="ru.readex.reader.LibraryHomeActivity" android:icon="@mipmap/pochitay_stack">
+            <intent-filter><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent-filter>
+        </activity-alias>
+        <activity-alias android:name="ru.readex.reader.LauncherOpenBook" android:exported="true" android:enabled="false"
+            android:targetActivity="ru.readex.reader.LibraryHomeActivity" android:icon="@mipmap/pochitay_open_book">
+            <intent-filter><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent-filter>
+        </activity-alias>
         <activity android:name="ru.readex.reader.BookOpenActivity" android:exported="true" android:theme="@android:style/Theme.NoDisplay"
             android:taskAffinity="" android:excludeFromRecents="true">
             <intent-filter>

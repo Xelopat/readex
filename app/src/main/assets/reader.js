@@ -106,7 +106,7 @@ function clearReturn(){
     syncReturnButton()
 }
 function rememberReturn(place){
-    if(!settings.returnSeconds||!readingClock)return
+    if(!settings.returnSeconds||!readingClock||syncReturnButton())return
     save(returnKey(),{...place.position,layout:paceLayout,shownAtActive:appTime()})
     syncReturnButton()
 }

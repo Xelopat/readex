@@ -22,9 +22,9 @@ import android.view.WindowInsetsController;
 import android.view.WindowManager;
 import android.webkit.*;
 import android.widget.FrameLayout;
+import android.widget.TextView;
 import android.widget.Toast;
 import org.json.JSONArray;
-import org.json.JSONException;
 import org.json.JSONObject;
 import java.io.*;
 import java.nio.charset.StandardCharsets;
@@ -39,14 +39,13 @@ public class ReaderActivity extends Surface {
     private Book book;
     private WebView web;
     private View readerSurface;
-    private ReadingStartupView openingBook;
+    private TextView openingBook;
     private long openingGeneration;
+    private long openedAt;
     private final Runnable openingTimeout=this::showOpeningError;
-    private final Runnable resumePreviewTimeout=this::revealBookFrame;
     private final Handler frameChecks=new Handler(Looper.getMainLooper());
     private long frameCheckGeneration;
-    private boolean checkFrameOnFocus,webPaused,recoveringBlankFrame;
-    private String pausedReadingPosition;
+    private boolean checkFrameOnFocus,webPaused;
     private ReadAloudBridge readAloud;
     private PdfRenderer pdf;
     private File pdfCopy, chmCopy;
@@ -71,7 +70,7 @@ public class ReaderActivity extends Surface {
     private int selectionSlop;
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
-        recoveringBlankFrame=state!=null&&state.getBoolean("recovering-blank-frame");
+        openedAt=SystemClock.uptimeMillis();
         pageTone=appearance.paper;
         Intent intent=getIntent();
         book=new Book(intent.getStringExtra("name"),intent.getStringExtra("location"),"","",
@@ -90,7 +89,7 @@ public class ReaderActivity extends Surface {
         web.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
         openingBook=openingBookScreen();
         root.addView(openingBook,new FrameLayout.LayoutParams(-1,-1));
-        showOpeningBook(state!=null||intent.getBooleanExtra("resume",false));
+        showOpeningBook();
         readAloud=new ReadAloudBridge(this,web,book.identity,intent.getStringExtra("title"));
         brightness=new ReadingBrightness(this,root,web);
         readingPen=new ReadingPen(this,web,()->readerReady&&readerCanScroll&&!leaving&&!dialogOpen&&readingSelection==null&&hasWindowFocus());
@@ -105,6 +104,7 @@ public class ReaderActivity extends Surface {
             android.window.OnBackInvokedDispatcher.PRIORITY_DEFAULT,this::backFromReader);
         WebSettings cfg=web.getSettings();cfg.setJavaScriptEnabled(true);cfg.setDomStorageEnabled(true);
         cfg.setTextZoom(100);
+        cfg.setOffscreenPreRaster(true);
         cfg.setAllowContentAccess(false);cfg.setAllowFileAccess(false);cfg.setSupportMultipleWindows(false);
         web.setWebViewClient(new WebViewClient() {
             @Override public boolean shouldOverrideUrlLoading(WebView w,WebResourceRequest r) {
@@ -112,14 +112,15 @@ public class ReaderActivity extends Surface {
                 if(r.isForMainFrame() && "https".equals(uri.getScheme()) && HOST.equals(uri.getHost())){
                     if("/reader-ready".equals(uri.getPath())){
                         readerCanScroll="1".equals(uri.getQueryParameter("scrollable"));
+                        android.util.Log.d("pochitay","Reader ready in "+(SystemClock.uptimeMillis()-openedAt)+" ms"+
+                            ("1".equals(uri.getQueryParameter("prepared"))?" (prepared FB2)":""));
                         readerReady=true;
                         readAloud.refresh();
                         syncReadingClock();
                         showBookFrame();
                     }
                     if("/reader-display".equals(uri.getPath()))showBookFrame();
-                    if("/reader-opening".equals(uri.getPath())&&r.hasGesture())showOpeningBook(false);
-                    if("/reader-cache-page".equals(uri.getPath()))cacheReadingPage(uri.getQueryParameter("at"));
+                    if("/reader-opening".equals(uri.getPath())&&r.hasGesture())showOpeningBook();
                     if("/back".equals(uri.getPath()))exitToLibrary();
                     if("/reader-read".equals(uri.getPath())&&r.hasGesture()){
                         dialogOpen=false;
@@ -202,10 +203,8 @@ public class ReaderActivity extends Surface {
         applyOrientation(orientation);
         configureReaderInsets(root,state!=null,orientation);
     }
-    private void showOpeningBook(boolean resume){
+    private void showOpeningBook(){
         openingGeneration++;
-        openingBook.showPreview(resume?book:null);
-        openingBook.removeCallbacks(resumePreviewTimeout);
         openingBook.setText(R.string.opening_book);
         openingBook.setOnClickListener(null);
         openingBook.setClickable(true);
@@ -213,15 +212,6 @@ public class ReaderActivity extends Surface {
         web.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
         openingBook.removeCallbacks(openingTimeout);
         openingBook.postDelayed(openingTimeout,45000);
-    }
-    private boolean holdResumePreview(){
-        if(!readerReady||menuExpanded||dialogOpen||readingSelection!=null||openingBook.getVisibility()==View.VISIBLE||
-            !openingBook.showMatchingPreview(book,pausedReadingPosition,web.getWidth(),web.getHeight()))return false;
-        openingGeneration++;
-        openingBook.setVisibility(View.VISIBLE);
-        web.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
-        openingBook.postDelayed(resumePreviewTimeout,500);
-        return true;
     }
     private void showBookFrame(){
         if(openingBook.getVisibility()!=View.VISIBLE)return;
@@ -238,9 +228,7 @@ public class ReaderActivity extends Surface {
     private void revealBookFrame(){
         if(isDestroyed()||isFinishing()||openingBook.getVisibility()!=View.VISIBLE)return;
         openingBook.removeCallbacks(openingTimeout);
-        openingBook.removeCallbacks(resumePreviewTimeout);
         openingBook.setVisibility(View.GONE);
-        openingBook.showPreview(null);
         web.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_AUTO);
         web.postInvalidateOnAnimation();
         requestFrameCheck();
@@ -250,12 +238,12 @@ public class ReaderActivity extends Surface {
         checkFrameWhenFocused();
     }
     private void checkFrameWhenFocused(){
-        if(!checkFrameOnFocus||!readerForeground||!hasWindowFocus()||
+        if(!checkFrameOnFocus||!readerReady||!readerForeground||!hasWindowFocus()||
             openingBook.getVisibility()==View.VISIBLE)return;
         checkFrameOnFocus=false;
         long generation=++frameCheckGeneration;
         web.postInvalidateOnAnimation();
-        frameChecks.postAtTime(()->copyReaderFrame(generation,false),this,SystemClock.uptimeMillis()+250);
+        frameChecks.postAtTime(()->copyReaderFrame(generation,false),this,SystemClock.uptimeMillis()+160);
     }
     private boolean canCheckFrame(long generation){
         return generation==frameCheckGeneration&&readerForeground&&hasWindowFocus()&&!leaving&&
@@ -274,21 +262,22 @@ public class ReaderActivity extends Surface {
                 boolean blank=copied&&isPaperFrame(sample);
                 sample.recycle();
                 if(!canCheckFrame(generation))return;
-                if(copied&&!blank){
-                    recoveringBlankFrame=false;
-                }else if(blank&&confirm&&!recoveringBlankFrame){
-                    // The WebView can report a ready document while the window still draws only paper.
-                    recoveringBlankFrame=true;
-                    android.util.Log.w("pochitay","Reader frame stayed blank; reopening saved position");
-                    recreate();
-                }else if(blank&&!confirm&&!recoveringBlankFrame){
+                if(blank&&confirm){
+                    // Nudge the compositor without discarding the DOM or scrolling to an anchor.
+                    if(web.getLayerType()!=View.LAYER_TYPE_SOFTWARE){
+                        android.util.Log.d("pochitay","Repainting the live reader after a blank frame");
+                        web.setLayerType(View.LAYER_TYPE_SOFTWARE,null);
+                    }
+                    web.evaluateJavascript("globalThis.repaintReadingViewport?.()",null);
+                    web.postInvalidateOnAnimation();
+                }else if(blank){
                     web.postVisualStateCallback(generation,new WebView.VisualStateCallback(){
                         @Override public void onComplete(long requestId){
                             if(canCheckFrame(requestId))web.postInvalidateOnAnimation();
                         }
                     });
                     web.postInvalidateOnAnimation();
-                    frameChecks.postAtTime(()->copyReaderFrame(generation,true),this,SystemClock.uptimeMillis()+400);
+                    frameChecks.postAtTime(()->copyReaderFrame(generation,true),this,SystemClock.uptimeMillis()+250);
                 }
             },frameChecks);
         }catch(IllegalArgumentException notDrawn){
@@ -305,7 +294,6 @@ public class ReaderActivity extends Surface {
     }
     private void showOpeningError(){
         if(isDestroyed()||isFinishing()||openingBook.getVisibility()!=View.VISIBLE)return;
-        openingBook.showPreview(null);
         openingBook.setText(R.string.reader_start_failed);
         openingBook.setOnClickListener(v->exitToLibrary());
     }
@@ -383,7 +371,6 @@ public class ReaderActivity extends Surface {
             }
             if(top!=statusInset){
                 statusInset=top;
-                openingBook.setPreviewInset(top);
                 pageTurn.clear();
                 if(readerLaunched)syncStatusInset();
             }
@@ -417,7 +404,14 @@ public class ReaderActivity extends Surface {
             Uri.encode(ReadingSettingsActivity.activeOptions(this))+"&"+Uri.encode(orientation)+"&"+statusInset+"&"+
             (getIntent().getBooleanExtra("metadataEdited",false)?"1":"0")+"&"+
             Uri.encode(new JSONArray(nextTitles==null?Collections.emptyList():nextTitles).toString())+"&"+
-            (readingStatus.isRead(book.identity)?"1":"0"));
+            (readingStatus.isRead(book.identity)?"1":"0")+"&"+preparedBookKey(id));
+    }
+    private String preparedBookKey(String id){
+        String extension=Book.extension(book.name);
+        if(book.isDocument()||!("fb2".equals(extension)||"fbz".equals(extension)))return "";
+        File file=new File(book.location);
+        long modified=file.lastModified(),size=file.length();
+        return modified>0&&size>0?id+":"+modified+":"+size:"";
     }
     private void chooseOrientation(String mode){
         dialogOpen=false;
@@ -595,41 +589,13 @@ public class ReaderActivity extends Surface {
         });
     }
     private void captureProgress(boolean paused,Runnable done){
-        String signature=readerReady?ReadingStartupView.signature(this,book):null;
-        long generation=frameCheckGeneration;
         String pause=paused?"globalThis.setReaderForeground?.(false);":"";
-        web.evaluateJavascript("(()=>{"+pause+"globalThis.checkpointReadingPosition?.();return [globalThis.readingProgress?.(),globalThis.readingPagePosition?.()]})()",result->{
+        web.evaluateJavascript("(()=>{"+pause+"globalThis.checkpointReadingPosition?.();return globalThis.readingProgress?.()})()",result->{
             try{
-                JSONArray state=new JSONArray(result==null?"[]":result);
-                int progress=state.optInt(0,-1);
+                int progress=Integer.parseInt(result);
                 if(progress>=0&&progress<=100)readingStatus.saveProgress(book.identity,progress);
-                String position=state.optString(1,"");
-                if(paused&&!readerForeground&&frameCheckGeneration==generation&&!position.isEmpty())
-                    pausedReadingPosition=position;
-                if(!position.isEmpty())ReadingStartupView.discardIfMoved(this,signature,position);
-            }catch(JSONException ignored){}
+            }catch(NumberFormatException ignored){}
             if(done!=null)done.run();
-        });
-    }
-    private boolean canCaptureReadingPage(){
-        int height=web.getHeight()-statusInset;
-        long pixels=(long)web.getWidth()*height;
-        return readerReady&&openingBook.getVisibility()!=View.VISIBLE&&!menuExpanded&&!dialogOpen&&readingSelection==null
-            &&pageTurn.getVisibility()!=View.VISIBLE&&pixels>0&&pixels<=6000000;
-    }
-    private void cacheReadingPage(String position){
-        if(position==null||position.isEmpty()||position.length()>4096||!readerForeground||leaving||!canCaptureReadingPage())return;
-        web.postVisualStateCallback(0,new WebView.VisualStateCallback(){
-            @Override public void onComplete(long requestId){
-                if(isDestroyed()||!readerForeground||leaving||!canCaptureReadingPage())return;
-                String stillCurrent="globalThis.canCacheReadingPage?.()&&globalThis.readingPagePosition?.()==="+JSONObject.quote(position);
-                web.evaluateJavascript(stillCurrent,result->{
-                    if(!"true".equals(result)||isDestroyed()||!readerForeground||leaving||!canCaptureReadingPage())return;
-                    String signature=ReadingStartupView.signature(ReaderActivity.this,book);
-                    if(signature!=null)ReadingStartupView.save(ReaderActivity.this,signature,position,
-                        ReadingPageTurn.capture(web,statusInset,web.getHeight()-statusInset));
-                });
-            }
         });
     }
     @Override public void onBackPressed(){backFromReader();}
@@ -752,7 +718,6 @@ public class ReaderActivity extends Surface {
     private WebResourceResponse fail(int code){return new WebResourceResponse("text/plain","utf-8",code,"Unavailable",Collections.emptyMap(),new ByteArrayInputStream(new byte[0]));}
     @Override protected void onPause(){
         readerForeground=false;
-        pausedReadingPosition=null;
         frameCheckGeneration++;
         frameChecks.removeCallbacksAndMessages(this);
         syncReadingClock();
@@ -770,7 +735,6 @@ public class ReaderActivity extends Surface {
         openingSettings=false;
         if(brightness!=null)brightness.restore();
         if(web!=null){
-            boolean holdingPreview=holdResumePreview();
             if(webPaused){
                 web.onResume();
                 webPaused=false;
@@ -782,7 +746,6 @@ public class ReaderActivity extends Surface {
             syncReadingOptions();
             readingPen.setActive(true);
             readingButtons.resume();
-            if(holdingPreview)showBookFrame();
         }
         checkFrameWhenFocused();
     }
@@ -790,10 +753,6 @@ public class ReaderActivity extends Surface {
         web.onPause();
         webPaused=true;
         super.onStop();
-    }
-    @Override protected void onSaveInstanceState(Bundle state){
-        state.putBoolean("recovering-blank-frame",recoveringBlankFrame);
-        super.onSaveInstanceState(state);
     }
     @Override void onThemeClockChanged(){
         ReadingAppearance previous=appearance;
@@ -814,7 +773,6 @@ public class ReaderActivity extends Surface {
         frameCheckGeneration++;
         frameChecks.removeCallbacksAndMessages(this);
         openingBook.removeCallbacks(openingTimeout);
-        openingBook.removeCallbacks(resumePreviewTimeout);
         pageTurn.clear();
         brightness.close();
         readAloud.close();

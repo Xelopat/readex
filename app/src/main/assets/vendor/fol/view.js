@@ -76,7 +76,7 @@ const fetchFile = async url => {
     return new File([await res.blob()], new URL(res.url).pathname)
 }
 
-export const makeBook = async file => {
+export const makeBook = async (file, onPreparedFB2) => {
     if (typeof file === 'string') file = await fetchFile(file)
     let book
     if (file.isDirectory) {
@@ -96,7 +96,7 @@ export const makeBook = async file => {
             const { entries } = loader
             const entry = entries.find(entry => entry.filename.toLowerCase().endsWith('.fb2'))
             const blob = await loader.loadBlob((entry ?? entries[0]).filename)
-            book = await makeFB2(blob)
+            book = await makeFB2(blob, onPreparedFB2)
         }
         else {
             const { EPUB } = await import('./epub.js')
@@ -115,7 +115,7 @@ export const makeBook = async file => {
         }
         else if (isFB2(file)) {
             const { makeFB2 } = await import('./fb2.js')
-            book = await makeFB2(file)
+            book = await makeFB2(file, onPreparedFB2)
         }
     }
     if (!book) throw new UnsupportedTypeError('File type not supported')

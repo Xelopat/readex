@@ -11,11 +11,12 @@ import {tapPageDirection,oneHandTapScale,visibleLineAnchor,fastScrollReturn,coll
 import {paintQuoteHighlights} from './reader-highlights.js'
 import {connectImageViewer,prepareIllustrations,settleVisibleIllustrations} from './reader-images.js'
 import {prepareSpeech,visibleSpeechStart} from './reader-speech.js'
+import {readPreparedBook,savePreparedBook} from './prepared-book.js'
 import {localizeDocument,locale,t} from './i18n.js'
 
 localizeDocument()
 const $=id=>document.getElementById(id)
-const [encodedName,id,encodedTitle,encodedAuthor,resuming,encodedOptions,initialOrientation,initialInset,metadataEdited,encodedNextVolumes,wasRead]=location.hash.slice(1).split('&')
+const [encodedName,id,encodedTitle,encodedAuthor,resuming,encodedOptions,initialOrientation,initialInset,metadataEdited,encodedNextVolumes,wasRead,preparedKey]=location.hash.slice(1).split('&')
 const filename=decodeURIComponent(encodedName||'')
 const titleFromLibrary=decodeURIComponent(encodedTitle||'')
 const authorFromLibrary=decodeURIComponent(encodedAuthor||'')
@@ -36,7 +37,7 @@ const percentLabel=new Intl.NumberFormat(locale,{style:'percent'})
 let key='position:'+id
 let book, createBook, fixed, controller, rendering=false, renderQueued=false, position=stored(key,{index:0,offset:0})
 let inPages=position.layout==='pages', scrollAfterLayout=null
-let lastSave=0,saveTimer,previewTimer,lastPreviewPosition
+let lastSave=0,saveTimer
 let numbers, measurement, located, measuringFailed=false
 let stageSize='', resizeTimer
 let pace,paceLayout,paceKey,paceScrollTimer,lastInput=-Infinity,scrollInputAt=-Infinity,foreground=true
@@ -593,16 +594,6 @@ function persistReadingPosition(){
     if(rendering||!controller||!located||sliderPreview)return
     save(key,position)
     lastSave=Date.now()
-    const stamp=globalThis.readingPagePosition()
-    if(stamp!==lastPreviewPosition&&foreground&&globalThis.canCacheReadingPage()){
-        clearTimeout(previewTimer)
-        previewTimer=setTimeout(()=>{
-            if(foreground&&!document.hidden&&globalThis.canCacheReadingPage()&&stamp===globalThis.readingPagePosition()){
-                lastPreviewPosition=stamp
-                location.href='/reader-cache-page?at='+encodeURIComponent(stamp)
-            }
-        },950)
-    }
 }
 function checkpointReadingPosition(){
     if(rendering||!controller||sliderPreview)return
@@ -610,19 +601,14 @@ function checkpointReadingPosition(){
     persistReadingPosition()
 }
 globalThis.checkpointReadingPosition=checkpointReadingPosition
-globalThis.readingPagePosition=()=>!rendering&&controller&&located&&!sliderPreview?key+JSON.stringify(position):''
-globalThis.canCacheReadingPage=()=>!!controller&&!!located&&!rendering&&!sliderPreview&&!navigationPending&&
-    !activePanel&&document.body.classList.contains('reading')&&!document.querySelector('dialog[open]')
 function resumeReadingViewport(){
     scheduleViewportReflow()
     if(foreground&&!document.hidden)controller?.loadVisible?.()
 }
+globalThis.repaintReadingViewport=resumeReadingViewport
 globalThis.setReaderForeground=visible=>{
     foreground=visible
-    if(!visible){
-        waitForReadingMove=true
-        clearTimeout(previewTimer)
-    }
+    if(!visible)waitForReadingMove=true
     resumeReadingViewport()
     resetReadingInterval()
 }
@@ -1815,7 +1801,17 @@ async function start(){
     applyInterfaceFont()
     applyProgressDisplay()
     let file,entry,openingType=type
-    if(type!=='pdf'&&type!=='chm'){
+    let prepared=preparedKey?await readPreparedBook(preparedKey):null
+    if(prepared){
+        try{
+            const {openPreparedFB2}=await import('./vendor/fol/fb2.js')
+            const restored=openPreparedFB2(prepared)
+            if(restored.sections.length)book=restored
+        }catch(error){console.warn(error)}
+        if(!book)prepared=null
+    }
+    const preparedHit=!!book
+    if(!preparedHit&&type!=='pdf'&&type!=='chm'){
         const r=await fetch('/book');if(!r.ok)throw Error(t('file_unavailable'))
         file=new File([await r.blob()],filename.toLowerCase())
     }
@@ -1835,9 +1831,17 @@ async function start(){
         fixed=await imageBook(file,openingType,entry)
         if(!fixed.count)throw Error(t('no_file_pages'))
     }else{
-        createBook=()=>openingType==='chm'?chmBook(filename):openingType==='fb3'?fb3Book(file):
-            docTypes.has(openingType)?makeDocument(file,openingType):makeBook(file)
-        book=await createBook()
+        createBook=async()=>{
+            if(prepared){
+                const {openPreparedFB2}=await import('./vendor/fol/fb2.js')
+                return openPreparedFB2(prepared)
+            }
+            if(openingType==='chm')return chmBook(filename)
+            if(openingType==='fb3')return fb3Book(file)
+            if(docTypes.has(openingType))return makeDocument(file,openingType)
+            return makeBook(file,data=>{prepared=data})
+        }
+        book??=await createBook()
         if(!book.sections?.length)throw Error(t('no_file_sections'))
         const parsedTitle=metadataText(book.metadata?.title)
         if(metadataEdited!=='1'&&electronicTypes.has(openingType)&&parsedTitle&&parsedTitle!==file?.name){
@@ -1869,7 +1873,8 @@ async function start(){
     $('last-page-next').textContent=t(nextVolumeLabel)
     if(controller){
         await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)))
-        location.href='/reader-ready?scrollable='+Number(!bookFixed)
+        location.href='/reader-ready?scrollable='+Number(!bookFixed)+'&prepared='+Number(preparedHit)
+        if(preparedKey&&prepared&&!preparedHit)setTimeout(()=>savePreparedBook(preparedKey,prepared),0)
     }
     new ResizeObserver(scheduleViewportReflow).observe(stage)
 }

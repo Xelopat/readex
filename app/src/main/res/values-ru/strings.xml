@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="app_name">Почитай</string>
     <string name="ui_language_tag">ru</string>
     <string name="from_file_manager">Из файлового менеджера</string>
     <string name="storage_unavailable">Нет доступа к памяти</string>
@@ -44,9 +45,9 @@
     <string name="share_separate_files">Отдельные файлы</string>
     <string name="share_as_zip">Один ZIP-архив</string>
     <string name="preparing_share_archive">Готовим ZIP…</string>
-    <string name="files_count">Файлов · %1$d</string>
-    <string name="books_count">Книг · %1$d</string>
-    <string name="matches_count">Найдено · %1$d</string>
+    <string name="files_count">Файлов — %1$d</string>
+    <string name="books_count">Книг — %1$d</string>
+    <string name="matches_count">Найдено — %1$d</string>
     <string name="no_matches">Совпадений нет</string>
     <string name="empty_archive">Архив пуст</string>
     <string name="empty_group">В группе пока нет книг</string>
@@ -111,15 +112,15 @@
     <string name="exclusion_list">Чёрный список</string>
     <string name="use_defaults">По умолчанию</string>
     <string name="scan_all_folders">Поиск во всех папках</string>
-    <string name="all_files_access_explanation">Разрешите доступ ко всем файлам в настройках Android. pochitay прочитает названия книг во внутренней памяти и на SD-карте.</string>
+    <string name="all_files_access_explanation">Разрешите доступ ко всем файлам в настройках Android. «Почитай» прочитает названия книг во внутренней памяти и на SD-карте.</string>
     <string name="open_android_settings">Открыть настройки</string>
     <string name="scan_failed">Не удалось просканировать память</string>
     <string name="next_volume_unavailable">Следующий том недоступен</string>
     <string name="unsupported_format">Этот формат пока не поддерживается</string>
     <string name="book_actions">Действия с книгой</string>
     <string name="group">Группа</string>
-    <string name="series_with_author">Серия · %1$s</string>
-    <string name="volumes_count">Томов · %1$d</string>
+    <string name="series_with_author">Серия — %1$s</string>
+    <string name="volumes_count">Томов — %1$d</string>
     <string name="cover_of">Обложка: %1$s</string>
     <string name="volume_number">Том %1$s</string>
     <string name="actions_for_book">Действия с книгой: %1$s</string>
@@ -230,7 +231,7 @@
     <string name="reading_profile_exported">Настройки сохранены</string>
     <string name="reading_profile_imported">Настройки загружены</string>
     <string name="reading_profile_export_failed">Не удалось сохранить настройки чтения</string>
-    <string name="reading_profile_invalid">Не удалось загрузить этот файл настроек pochitay</string>
+    <string name="reading_profile_invalid">Не удалось загрузить этот файл настроек «Почитай»</string>
     <string name="reading_profile_missing_media">Файл выбранного фона или шрифта отсутствует</string>
     <string name="reading_bars_visible">Панели показаны</string>
     <string name="reading_bars_hidden">Панели скрыты</string>
@@ -271,7 +272,7 @@
     <string name="restore_defaults_action">Восстановить</string>
     <string name="preview">Предпросмотр</string>
     <string name="text_preview">Предпросмотр текста</string>
-    <string name="custom_color_value">Свой цвет · %1$s</string>
+    <string name="custom_color_value">Свой цвет — %1$s</string>
     <string name="dark_background">Тёмный фон</string>
     <string name="light_background">Светлый фон</string>
     <string name="selected_option">%1$s, выбран</string>

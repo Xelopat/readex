@@ -41,7 +41,7 @@ public class LibraryActivity extends Surface {
     private final LinkedHashMap<String,Book> opened=new LinkedHashMap<>();
     private EditText query;
     private TextView headingTitle,status,empty,selectionTitle;
-    private ReadingStartupView openingBook;
+    private TextView openingBook;
     private Button firstScan;
     private ImageButton librarySettings,sortButton,backButton,shareSelectionButton,selectionMenu;
     private ListView list;
@@ -581,10 +581,10 @@ public class LibraryActivity extends Surface {
             .setNegativeButton(getString(R.string.close),null).show();
     }
     private String displayPath(Book book){
-        if(BookImport.isLocalCopy(this,book))return book.name+" · "+book.subtitle(this);
+        if(BookImport.isLocalCopy(this,book))return book.name+" — "+book.subtitle(this);
         String root=Environment.getExternalStorageDirectory().getAbsolutePath()+"/";
         if(book.identity.startsWith(root))return book.identity.substring(root.length());
-        return book.identity.startsWith("/")?book.identity:book.name+" · "+book.subtitle(this);
+        return book.identity.startsWith("/")?book.identity:book.name+" — "+book.subtitle(this);
     }
     private void setShowCopies(boolean value){
         showCopies=value;
@@ -847,7 +847,7 @@ public class LibraryActivity extends Surface {
         final Set<String> members=new HashSet<>();
         SeriesSuggestion(String name,String key,String author){this.name=name;this.key=key;this.author=author;}
         @Override public String toString(){return name;}
-        String label(boolean ambiguous,String unknownAuthor){return ambiguous?name+" · "+(author.isEmpty()?unknownAuthor:author):name;}
+        String label(boolean ambiguous,String unknownAuthor){return ambiguous?name+" — "+(author.isEmpty()?unknownAuthor:author):name;}
     }
     private static String selectedSeries(AutoCompleteTextView field,String name){
         if(name.isEmpty())return "";
@@ -1280,7 +1280,6 @@ public class LibraryActivity extends Surface {
         Book recent=opened.isEmpty()?null:opened.values().iterator().next();
         Book previous=readingSession.resumeFrom(recent);
         if(previous==null)return;
-        openingBook.showPreview(!previous.isDocument()||readableUris.contains(previous.location)?previous:null);
         openingBook.setVisibility(View.VISIBLE);
         LinkedHashMap<String,Book> candidates=new LinkedHashMap<>();
         candidates.put(previous.identity,previous);
@@ -1384,7 +1383,6 @@ public class LibraryActivity extends Surface {
     }
     private void hideOpeningBook(){
         openingBook.setVisibility(View.GONE);
-        openingBook.showPreview(null);
     }
     @Override public void onBackPressed(){leaveLibrary();}
     @Override protected void onDestroy(){shareWorker.shutdownNow();worker.shutdownNow();covers.close();super.onDestroy();}
@@ -1517,8 +1515,8 @@ public class LibraryActivity extends Surface {
             paintRow(appearance);
             title.setText(book.displayTitle());
             subtitle.setText(book.author.isEmpty()?book.subtitle(LibraryActivity.this):book.author);
-            String volume=volumeOrder&&book.volume>0?getString(R.string.volume_number,java.text.NumberFormat.getInstance(getResources().getConfiguration().getLocales().get(0)).format(book.volume))+" · ":"";
-            details.setText(showCopies?book.type()+" · "+displayPath(book):volume+book.type());
+            String volume=volumeOrder&&book.volume>0?getString(R.string.volume_number,java.text.NumberFormat.getInstance(getResources().getConfiguration().getLocales().get(0)).format(book.volume))+" — ":"";
+            details.setText(showCopies?book.type()+" — "+displayPath(book):volume+book.type());
             bindProgress(rowFiles.get(book.identity));
             if(showActions){
                 bookActions.setContentDescription(getString(R.string.actions_for_book,book.displayTitle()));

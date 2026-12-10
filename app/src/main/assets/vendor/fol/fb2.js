@@ -229,8 +229,7 @@ const template = html => `<?xml version="1.0" encoding="utf-8"?>
 // name of custom ID attribute for TOC items
 const dataID = 'data-foliate-id'
 
-export const makeFB2 = async blob => {
-    const book = {}
+export const makeFB2 = async (blob, onPrepared) => {
     const doc = await parseXML(blob)
     const converter = new FB2Converter(doc)
 
@@ -250,7 +249,7 @@ export const makeFB2 = async blob => {
     }
     const getDate = el => el?.getAttribute('value') ?? getElementText(el)
     const annotation = $('title-info annotation')
-    book.metadata = {
+    const metadata = {
         title: getElementText($('title-info book-title')),
         identifier: getElementText($('document-info id')),
         language: getElementText($('title-info lang')),
@@ -269,10 +268,8 @@ export const makeFB2 = async blob => {
             { annotation: ['div', SECTION] }).innerHTML : null,
         subject: $$('title-info genre').map(getElementText),
     }
-    if ($('coverpage image')) {
-        const src = converter.getImageSrc($('coverpage image'))
-        book.getCover = () => fetch(src).then(res => res.blob())
-    } else book.getCover = () => null
+    const coverImage = $('coverpage image')
+    const cover = coverImage ? converter.getImageSrc(coverImage) : null
 
     // get convert each body
     const bodyData = Array.from(doc.querySelectorAll('body'), body => {
@@ -284,7 +281,6 @@ export const makeFB2 = async blob => {
         }), converted]
     })
 
-    const urls = []
     const sectionData = bodyData[0][0]
         // make a separate section for each section in the first body
         .map(({ el, ids }) => {
@@ -304,28 +300,38 @@ export const makeFB2 = async blob => {
             return { ids, el: body, linear: 'no' }
         }))
         .map(({ ids, titles, el, linear }) => {
-            const str = template(el.outerHTML)
-            const blob = new Blob([str], { type: MIME.XHTML })
-            const url = URL.createObjectURL(blob)
-            urls.push(url)
+            const html = el.outerHTML
             const title = normalizeWhitespace(
                 el.querySelector('.title, .subtitle, p')?.textContent
                 ?? (el.classList.contains('title') ? el.textContent : ''))
             return {
-                ids, title, titles, load: () => url,
-                createDocument: () => new DOMParser().parseFromString(str, MIME.XHTML),
+                ids, title, titles, html,
                 // doo't count image data as it'd skew the size too much
-                size: blob.size - Array.from(el.querySelectorAll('[src]'),
+                size: new Blob([template(html)]).size - Array.from(el.querySelectorAll('[src]'),
                     el => el.getAttribute('src')?.length ?? 0)
                     .reduce((a, b) => a + b, 0),
                 linear,
             }
         })
 
+    const prepared = { metadata, cover, sectionData }
+    const book = openPreparedFB2(prepared)
+    onPrepared?.(prepared)
+    return book
+}
+
+export const openPreparedFB2 = ({ metadata, cover, sectionData }) => {
+    const book = { metadata, getCover: cover ? () => fetch(cover).then(res => res.blob()) : () => null }
+    const urls = new Map()
     const idMap = new Map()
     book.sections = sectionData.map((section, index) => {
-        const { ids, load, createDocument, size, linear } = section
+        const { ids, html, size, linear } = section
         for (const id of ids) if (id) idMap.set(id, index)
+        const load = () => {
+            if (!urls.has(index)) urls.set(index, URL.createObjectURL(new Blob([template(html)], { type: MIME.XHTML })))
+            return urls.get(index)
+        }
+        const createDocument = () => new DOMParser().parseFromString(template(html), MIME.XHTML)
         return { id: index, load, createDocument, size, linear }
     })
 
@@ -354,7 +360,8 @@ export const makeFB2 = async blob => {
     book.isExternal = uri => /^\w+:/i.test(uri)
 
     book.destroy = () => {
-        for (const url of urls) URL.revokeObjectURL(url)
+        for (const url of urls.values()) URL.revokeObjectURL(url)
+        urls.clear()
     }
     return book
 }

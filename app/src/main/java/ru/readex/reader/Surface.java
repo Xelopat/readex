@@ -108,8 +108,8 @@ class Surface extends Activity {
         });
     }
 
-    ReadingStartupView openingBookScreen(){
-        ReadingStartupView loading=new ReadingStartupView(this);
+    TextView openingBookScreen(){
+        TextView loading=new TextView(this);
         loading.setText(R.string.opening_book);
         loading.setTextSize(16);
         loading.setGravity(Gravity.CENTER);

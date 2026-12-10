@@ -164,7 +164,7 @@ final class ReadingButtons implements InputManager.InputDeviceListener {
 
         String label(){
             String key=KeyEvent.keyCodeToString(code).replaceFirst("^KEYCODE_","").replace('_',' ');
-            return deviceName.isEmpty()?key:deviceName+" · "+key;
+            return deviceName.isEmpty()?key:deviceName+" — "+key;
         }
     }
 }

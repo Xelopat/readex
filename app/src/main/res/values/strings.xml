@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name" translatable="false">pochitay</string>
+    <string name="app_name">pochitay</string>
     <string name="ui_language_tag">en</string>
     <string name="from_file_manager">From file manager</string>
     <string name="storage_unavailable">Storage access is unavailable</string>
@@ -45,9 +45,9 @@
     <string name="share_separate_files">Separate files</string>
     <string name="share_as_zip">One ZIP archive</string>
     <string name="preparing_share_archive">Preparing ZIP…</string>
-    <string name="files_count">Files · %1$d</string>
-    <string name="books_count">Books · %1$d</string>
-    <string name="matches_count">Matches · %1$d</string>
+    <string name="files_count">Files — %1$d</string>
+    <string name="books_count">Books — %1$d</string>
+    <string name="matches_count">Matches — %1$d</string>
     <string name="no_matches">No matches</string>
     <string name="empty_archive">The archive is empty</string>
     <string name="empty_group">No books in this group yet</string>
@@ -119,8 +119,8 @@
     <string name="unsupported_format">This format is not supported yet</string>
     <string name="book_actions">Book actions</string>
     <string name="group">Group</string>
-    <string name="series_with_author">Series · %1$s</string>
-    <string name="volumes_count">Volumes · %1$d</string>
+    <string name="series_with_author">Series — %1$s</string>
+    <string name="volumes_count">Volumes — %1$d</string>
     <string name="cover_of">Cover: %1$s</string>
     <string name="volume_number">Volume %1$s</string>
     <string name="actions_for_book">Actions for %1$s</string>
@@ -272,7 +272,7 @@
     <string name="restore_defaults_action">Restore</string>
     <string name="preview">Preview</string>
     <string name="text_preview">Text preview</string>
-    <string name="custom_color_value">Custom color · %1$s</string>
+    <string name="custom_color_value">Custom color — %1$s</string>
     <string name="dark_background">Dark background</string>
     <string name="light_background">Light background</string>
     <string name="selected_option">%1$s, selected</string>

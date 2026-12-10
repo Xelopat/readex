@@ -869,9 +869,26 @@ export class Paginator extends HTMLElement {
         const rect = this.#anchorRect(anchor)
         return rect ? Math.max(0, Math.min(this.textPages - 1, this.#pageOfRect(rect) - 1)) : null
     }
+    get pageAlignment() {
+        return Number(this.#view?.document?.head?.querySelector('style[data-page-alignment]')?.dataset.pageAlignment) || 0
+    }
+    setPageAlignment(pixels) {
+        const doc = this.#view?.document
+        if (!doc?.head) return
+        let spacer = doc.head.querySelector('style[data-page-alignment]')
+        if (!(pixels > 0) || !Number.isFinite(pixels)) {
+            spacer?.remove()
+            return
+        }
+        if (!spacer) {
+            spacer = doc.createElement('style')
+            doc.head.append(spacer)
+        }
+        spacer.dataset.pageAlignment = pixels
+        spacer.textContent = 'html::before{content:""!important;display:block!important;block-size:' + pixels + 'px!important}'
+    }
     async alignPageAt(anchor, direction) {
         if (!this.#view || this.scrolled || this.#vertical) return false
-        const doc = this.#view.document
         const firstRect = this.#anchorRect(anchor)
         const height = this.#container.clientHeight
         if (!firstRect?.height || height <= firstRect.height) return false
@@ -881,17 +898,15 @@ export class Paginator extends HTMLElement {
         }
 
         const page = this.#pageOfRect(firstRect)
-        const spacer = doc.createElement('style')
-        doc.head.append(spacer)
         const measure = pixels => {
-            spacer.textContent = 'html::before{content:""!important;display:block!important;block-size:' + pixels + 'px!important}'
+            this.setPageAlignment(pixels)
             const rect = this.#anchorRect(anchor)
             return rect && this.#pageOfRect(rect)
         }
         // Move the visual line to a column boundary without modifying the book's text or CFI addresses.
         let low = 1, high = Math.floor(height - 1)
         if (measure(high) === page && direction > 0) {
-            spacer.remove()
+            this.setPageAlignment(0)
             return false
         }
         while (low < high) {

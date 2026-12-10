@@ -987,6 +987,10 @@ function mountReaderLayer(layer){
 
 async function paginated(at,overlap,opening){
     const view=document.createElement('foliate-view')
+    const pageLayout=paceLayout
+    let restoredAlignment=0
+    if(!overlap&&!bookFixed&&at.pageLayout===pageLayout&&Number.isFinite(at.pageAlignment))
+        restoredAlignment=Math.max(0,Math.min($('stage').clientHeight-1,at.pageAlignment))
     if(bookFixed)view.dataset.fixed=''
     mountReaderLayer(view)
     if(bookFixed)book.rendition.spread='none'
@@ -994,7 +998,13 @@ async function paginated(at,overlap,opening){
     view.addEventListener('link',e=>{e.preventDefault();openPreview(e.detail.href,e.detail.a.textContent)})
     view.addEventListener('external-link',e=>{e.preventDefault();openPreview(e.detail.href_,e.detail.a.textContent)})
     view.addEventListener('load',({detail:{doc,index}})=>{
-        if(!bookFixed)preparePaginatedDocument(doc,index,true)
+        if(!bookFixed){
+            preparePaginatedDocument(doc,index,true)
+            if(restoredAlignment&&index===at.index){
+                view.renderer.setPageAlignment(restoredAlignment)
+                restoredAlignment=0
+            }
+        }
         paintStoredQuotes(doc,index,view)
         const turn=d=>requestTurn(book.dir==='rtl'?-d:d)
         frameActions(doc,bookFixed?addSwipes(doc,turn):addPageScroll(doc))
@@ -1005,7 +1015,12 @@ async function paginated(at,overlap,opening){
         const current=detail.index
         if(!Number.isInteger(current)||current<0)return
         const local=detail.page??0
-        report({index:current,offset:detail.pages>1?local/(detail.pages-1):0,cfi:detail.cfi},local,detail.pages)
+        const next={index:current,offset:detail.pages>1?local/(detail.pages-1):0,cfi:detail.cfi}
+        if(!bookFixed){
+            next.pageLayout=pageLayout
+            next.pageAlignment=view.renderer.pageAlignment
+        }
+        report(next,local,detail.pages)
     })
     if(!bookFixed){
         configurePaginator(view.renderer,css(false),view.clientWidth,settings)

@@ -37,6 +37,16 @@ final class ReadingStartupView extends TextView {
         invalidate();
     }
 
+    boolean showMatchingPreview(Book book,String position,int width,int height){
+        Frame frame=latest;
+        if(frame==null||position==null||!position.equals(frame.position)||
+            !frame.signature.equals(signature(getContext(),book))||
+            frame.image.getWidth()!=width||frame.image.getHeight()!=height-topInset)return false;
+        preview=frame.image;
+        invalidate();
+        return true;
+    }
+
     void setPreviewInset(int inset){
         if(inset==topInset)return;
         topInset=inset;

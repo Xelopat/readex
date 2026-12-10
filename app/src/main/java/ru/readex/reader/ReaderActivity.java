@@ -41,9 +41,11 @@ public class ReaderActivity extends Surface {
     private ReadingStartupView openingBook;
     private long openingGeneration;
     private final Runnable openingTimeout=this::showOpeningError;
+    private final Runnable resumePreviewTimeout=this::revealBookFrame;
     private final Handler frameChecks=new Handler(Looper.getMainLooper());
     private long frameCheckGeneration;
     private boolean checkFrameOnFocus,webPaused,recoveringBlankFrame;
+    private String pausedReadingPosition;
     private ReadAloudBridge readAloud;
     private PdfRenderer pdf;
     private File pdfCopy, chmCopy;
@@ -199,6 +201,7 @@ public class ReaderActivity extends Surface {
     private void showOpeningBook(boolean resume){
         openingGeneration++;
         openingBook.showPreview(resume?book:null);
+        openingBook.removeCallbacks(resumePreviewTimeout);
         openingBook.setText(R.string.opening_book);
         openingBook.setOnClickListener(null);
         openingBook.setClickable(true);
@@ -207,20 +210,36 @@ public class ReaderActivity extends Surface {
         openingBook.removeCallbacks(openingTimeout);
         openingBook.postDelayed(openingTimeout,45000);
     }
+    private boolean holdResumePreview(){
+        if(!readerReady||menuExpanded||dialogOpen||readingSelection!=null||openingBook.getVisibility()==View.VISIBLE||
+            !openingBook.showMatchingPreview(book,pausedReadingPosition,web.getWidth(),web.getHeight()))return false;
+        openingGeneration++;
+        openingBook.setVisibility(View.VISIBLE);
+        web.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
+        openingBook.postDelayed(resumePreviewTimeout,500);
+        return true;
+    }
     private void showBookFrame(){
         if(openingBook.getVisibility()!=View.VISIBLE)return;
         long generation=openingGeneration;
         web.postVisualStateCallback(generation,new WebView.VisualStateCallback(){
             @Override public void onComplete(long requestId){
-                if(isDestroyed()||isFinishing()||openingGeneration!=requestId)return;
-                openingBook.removeCallbacks(openingTimeout);
-                openingBook.setVisibility(View.GONE);
-                openingBook.showPreview(null);
-                web.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_AUTO);
                 web.postInvalidateOnAnimation();
-                requestFrameCheck();
+                web.postOnAnimation(()->{
+                    if(openingGeneration==requestId)revealBookFrame();
+                });
             }
         });
+    }
+    private void revealBookFrame(){
+        if(isDestroyed()||isFinishing()||openingBook.getVisibility()!=View.VISIBLE)return;
+        openingBook.removeCallbacks(openingTimeout);
+        openingBook.removeCallbacks(resumePreviewTimeout);
+        openingBook.setVisibility(View.GONE);
+        openingBook.showPreview(null);
+        web.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_AUTO);
+        web.postInvalidateOnAnimation();
+        requestFrameCheck();
     }
     private void requestFrameCheck(){
         checkFrameOnFocus=true;
@@ -571,6 +590,7 @@ public class ReaderActivity extends Surface {
     }
     private void captureProgress(boolean paused,Runnable done){
         String signature=readerReady?ReadingStartupView.signature(this,book):null;
+        long generation=frameCheckGeneration;
         String pause=paused?"globalThis.setReaderForeground?.(false);":"";
         web.evaluateJavascript("(()=>{"+pause+"globalThis.checkpointReadingPosition?.();return [globalThis.readingProgress?.(),globalThis.readingPagePosition?.()]})()",result->{
             try{
@@ -578,6 +598,8 @@ public class ReaderActivity extends Surface {
                 int progress=state.optInt(0,-1);
                 if(progress>=0&&progress<=100)readingStatus.saveProgress(book.identity,progress);
                 String position=state.optString(1,"");
+                if(paused&&!readerForeground&&frameCheckGeneration==generation&&!position.isEmpty())
+                    pausedReadingPosition=position;
                 if(!position.isEmpty())ReadingStartupView.discardIfMoved(this,signature,position);
             }catch(JSONException ignored){}
             if(done!=null)done.run();
@@ -724,6 +746,7 @@ public class ReaderActivity extends Surface {
     private WebResourceResponse fail(int code){return new WebResourceResponse("text/plain","utf-8",code,"Unavailable",Collections.emptyMap(),new ByteArrayInputStream(new byte[0]));}
     @Override protected void onPause(){
         readerForeground=false;
+        pausedReadingPosition=null;
         frameCheckGeneration++;
         frameChecks.removeCallbacksAndMessages(this);
         syncReadingClock();
@@ -741,6 +764,7 @@ public class ReaderActivity extends Surface {
         openingSettings=false;
         if(brightness!=null)brightness.restore();
         if(web!=null){
+            boolean holdingPreview=holdResumePreview();
             if(webPaused){
                 web.onResume();
                 webPaused=false;
@@ -752,6 +776,7 @@ public class ReaderActivity extends Surface {
             syncReadingOptions();
             readingPen.setActive(true);
             readingButtons.resume();
+            if(holdingPreview)showBookFrame();
         }
         checkFrameWhenFocused();
     }
@@ -783,6 +808,7 @@ public class ReaderActivity extends Surface {
         frameCheckGeneration++;
         frameChecks.removeCallbacksAndMessages(this);
         openingBook.removeCallbacks(openingTimeout);
+        openingBook.removeCallbacks(resumePreviewTimeout);
         pageTurn.clear();
         brightness.close();
         readAloud.close();

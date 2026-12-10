@@ -51,7 +51,6 @@ body.reading .compact-progress { height:var(--compact-height); display:flex; ali
 #return-to-reading svg { width:23px; height:23px; pointer-events:none; }
 #position { padding-inline:8px; white-space:nowrap; color:var(--ink); text-align:center; font-variant-numeric:tabular-nums; }
 button, a { border:0; background:var(--chip); color:var(--ink); font-family:inherit; font-size:14px; font-weight:600; min-width:36px; min-height:36px; border-radius:10px; padding:0 9px; }
-#previous,#next { display:grid; place-items:center; font-size:25px; background:transparent; }
 button:disabled { opacity:.4 }
 main { overflow:hidden; min-height:0; position:relative; }
 #loading { padding:24px; line-height:1.5; }

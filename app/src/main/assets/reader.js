@@ -54,7 +54,7 @@ let speechPreparation
 let scrollLockedUntil=0
 
 globalThis.setReadAloudActive=active=>{
-    $('read-aloud').textContent=active?t('stop_reading'):t('read_aloud')
+    $('read-aloud').querySelector('span').textContent=active?t('stop_reading'):t('read_aloud')
 }
 addEventListener('message',({data,ports})=>{
     if(data!=='readex-start-tts'||ports.length!==1||!createBook||!controller)return
@@ -321,7 +321,6 @@ function paintPages(){
     badge.ariaLabel=page?(total?t('page_position',page,total):t('page_number',page)):badge.textContent
     $('position').disabled=$('page-slider').disabled=!total
     $('jump-menu').disabled=!total
-    $('next').ariaLabel=atEnd()&&hasNextVolume?t(nextVolumeLabel):t('next_page')
     $('last-page-next').hidden=!(bookFixed&&hasNextVolume&&atEnd())
     $('compact-track').hidden=!$('last-page-next').hidden
     $('page-slider').max=total||1
@@ -1786,8 +1785,6 @@ async function start(){
         $('word-query').blur()
         void runWordSearch(query)
     }
-    $('previous').onclick=()=>requestTurn(-1)
-    $('next').onclick=()=>requestTurn(1)
     $('position').onclick=openJump
     $('reading-time').onclick=openReadingStats
     const slider=$('page-slider')

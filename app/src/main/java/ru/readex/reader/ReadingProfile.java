@@ -31,44 +31,29 @@ import org.json.JSONException;
 import org.json.JSONObject;
 
 final class ReadingProfile {
-    private static final String DOCUMENT="settings.json", FORMAT="readex-reading-settings";
-    private static final int VERSION=1, MAX_SETTINGS_BYTES=64*1024;
+    private static final String DOCUMENT="settings.json", READING="reading.json", FORMAT="readex-reading-settings";
+    private static final int VERSION=2, MAX_SETTINGS_BYTES=64*1024, MAX_READING_BYTES=12*1024*1024;
 
     final JSONObject options;
     final String orientation;
+    final JSONObject readerRecords, bookStatuses;
 
     static final class MissingMedia extends IOException {}
 
-    private ReadingProfile(JSONObject options,String orientation){
+    private ReadingProfile(JSONObject options,String orientation,JSONObject readerRecords,JSONObject bookStatuses){
         this.options=options;
         this.orientation=orientation;
+        this.readerRecords=readerRecords;
+        this.bookStatuses=bookStatuses;
     }
 
-    static void exportFile(Context context,Uri uri,JSONObject settings,JSONObject defaults,JSONObject catalog,String orientation)
+    static void exportFile(Context context,Uri uri,JSONObject settings,JSONObject defaults,JSONObject catalog,String orientation,
+                           JSONObject readerRecords)
             throws IOException,JSONException {
-        JSONObject options=portable(settings,defaults,catalog);
-        Set<String> media=mediaKeys(options);
-        JSONObject names=new JSONObject();
-        SharedPreferences savedNames=ReadingMedia.mediaNames(context);
-        for(String key:media){
-            String name=savedNames.getString(key,null);
-            if(name==null||!fileFor(context,key).isFile())throw new MissingMedia();
-            names.put(key,name);
-        }
-        JSONObject manifest=new JSONObject().put("format",FORMAT).put("version",VERSION)
-            .put("options",options).put("orientation",orientation).put("media",names);
-
         File archive=File.createTempFile("reading-profile-",null,context.getCacheDir());
         try{
-            try(ZipOutputStream zip=new ZipOutputStream(new FileOutputStream(archive))){
-                zip.putNextEntry(new ZipEntry(DOCUMENT));
-                zip.write(manifest.toString().getBytes(StandardCharsets.UTF_8));
-                zip.closeEntry();
-                for(String key:media){
-                    zip.putNextEntry(new ZipEntry(key));
-                    try(InputStream source=new FileInputStream(fileFor(context,key))){copy(source,zip,ReadingMedia.MAX_BYTES);}
-                    zip.closeEntry();
-                }
+            try(OutputStream target=new FileOutputStream(archive)){
+                write(context,target,settings,defaults,catalog,orientation,readerRecords);
             }
             try(InputStream source=new FileInputStream(archive);
                 OutputStream target=context.getContentResolver().openOutputStream(uri,"wt")){
@@ -78,17 +63,59 @@ final class ReadingProfile {
         }finally{archive.delete();}
     }
 
+    static void write(Context context,OutputStream target,JSONObject settings,JSONObject defaults,JSONObject catalog,
+                      String orientation,JSONObject readerRecords) throws IOException,JSONException {
+        JSONObject options=portable(settings,defaults,catalog);
+        Set<String> media=mediaKeys(options);
+        JSONObject names=new JSONObject();
+        SharedPreferences savedNames=ReadingMedia.mediaNames(context);
+        for(String key:media){
+            String name=savedNames.getString(key,null);
+            if(name==null||!fileFor(context,key).isFile())throw new MissingMedia();
+            names.put(key,name);
+        }
+        JSONObject manifest=new JSONObject().put("format",FORMAT).put("version",readerRecords==null?1:VERSION)
+            .put("options",options).put("orientation",orientation).put("media",names);
+        try(ZipOutputStream zip=new ZipOutputStream(target)){
+            zip.putNextEntry(new ZipEntry(DOCUMENT));
+            zip.write(manifest.toString().getBytes(StandardCharsets.UTF_8));
+            zip.closeEntry();
+            if(readerRecords!=null){
+                JSONObject reading=new JSONObject().put("reader",readerRecords).put("statuses",new ReadingStatus(context).backup());
+                byte[] readingBytes=reading.toString().getBytes(StandardCharsets.UTF_8);
+                if(readingBytes.length>MAX_READING_BYTES)throw new IOException();
+                zip.putNextEntry(new ZipEntry(READING));
+                zip.write(readingBytes);
+                zip.closeEntry();
+            }
+            for(String key:media){
+                zip.putNextEntry(new ZipEntry(key));
+                try(InputStream source=new FileInputStream(fileFor(context,key))){copy(source,zip,ReadingMedia.MAX_BYTES);}
+                zip.closeEntry();
+            }
+        }
+    }
+
     static ReadingProfile importFile(Context context,Uri uri,JSONObject defaults,JSONObject catalog) throws IOException,JSONException {
-        Map<String,File> staged=new LinkedHashMap<>();
         try(InputStream source=context.getContentResolver().openInputStream(uri)){
             if(source==null)throw new IOException();
+            return read(context,source,defaults,catalog,true,false);
+        }
+    }
+
+    static ReadingProfile read(Context context,InputStream source,JSONObject defaults,JSONObject catalog,
+                               boolean applyMedia,boolean settingsOnly) throws IOException,JSONException {
+        Map<String,File> staged=new LinkedHashMap<>();
+        try{
             try(ZipInputStream zip=new ZipInputStream(source)){
                 ZipEntry entry=zip.getNextEntry();
                 if(entry==null||entry.isDirectory()||!DOCUMENT.equals(entry.getName()))throw new IOException();
                 ByteArrayOutputStream content=new ByteArrayOutputStream();
                 copy(zip,content,MAX_SETTINGS_BYTES);
                 JSONObject manifest=new JSONObject(new String(content.toByteArray(),StandardCharsets.UTF_8));
-                if(!FORMAT.equals(manifest.optString("format"))||manifest.optInt("version")!=VERSION)throw new IOException();
+                int version=manifest.optInt("version");
+                if(!FORMAT.equals(manifest.optString("format"))||(version!=1&&version!=VERSION))throw new IOException();
+                if(settingsOnly&&version!=1)throw new IOException();
                 String orientation=manifest.optString("orientation","system");
                 if(!oneOf(orientation,"system","portrait","landscape"))throw new IOException();
                 JSONObject options=portable(manifest.getJSONObject("options"),defaults,catalog);
@@ -100,7 +127,18 @@ final class ReadingProfile {
                     if(!(label instanceof String)||((String)label).isEmpty()||((String)label).length()>100||
                         ((String)label).matches("(?s).*\\p{Cntrl}.*"))throw new IOException();
                 }
-                for(entry=zip.getNextEntry();entry!=null;entry=zip.getNextEntry()){
+                JSONObject readerRecords=null, bookStatuses=null;
+                entry=zip.getNextEntry();
+                if(version==VERSION){
+                    if(entry==null||entry.isDirectory()||!READING.equals(entry.getName()))throw new IOException();
+                    content.reset();
+                    copy(zip,content,MAX_READING_BYTES);
+                    JSONObject reading=new JSONObject(new String(content.toByteArray(),StandardCharsets.UTF_8));
+                    readerRecords=reading.getJSONObject("reader");
+                    bookStatuses=ReadingStatus.validateBackup(reading.getJSONObject("statuses"));
+                    entry=zip.getNextEntry();
+                }
+                for(;entry!=null;entry=zip.getNextEntry()){
                     String key=entry.getName();
                     if(entry.isDirectory()||!media.contains(key)||staged.containsKey(key))throw new IOException();
                     File file=File.createTempFile("profile-media-",null,ReadingMedia.directory(context));
@@ -109,8 +147,8 @@ final class ReadingProfile {
                     validateMedia(context,key,file);
                 }
                 if(staged.size()!=media.size())throw new IOException();
-                installMedia(context,staged,names);
-                return new ReadingProfile(options,orientation);
+                if(applyMedia)installMedia(context,staged,names);
+                return new ReadingProfile(options,orientation,readerRecords,bookStatuses);
             }
         }finally{for(File file:staged.values())file.delete();}
     }

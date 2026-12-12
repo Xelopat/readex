@@ -7,7 +7,16 @@ import android.content.Intent;
 import android.content.res.ColorStateList;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
+import android.graphics.BitmapShader;
+import android.graphics.Canvas;
 import android.graphics.Color;
+import android.graphics.ColorFilter;
+import android.graphics.Matrix;
+import android.graphics.Paint;
+import android.graphics.PixelFormat;
+import android.graphics.Rect;
+import android.graphics.RectF;
+import android.graphics.Shader;
 import android.graphics.drawable.GradientDrawable;
 import android.graphics.drawable.Drawable;
 import android.graphics.drawable.RippleDrawable;
@@ -417,6 +426,9 @@ public final class ReadingSettingsActivity extends Surface {
                 });
                 break;
             case PROFILE:
+                navigationRow(R.string.transfer_title,null,()->startActivityForResult(new Intent(this,LibraryTransferActivity.class)
+                    .putExtra(LibraryTransferActivity.BOOK,getIntent().getStringExtra(LibraryTransferActivity.BOOK))
+                    .putExtra(LibraryTransferActivity.ENTRY,getIntent().getStringExtra(LibraryTransferActivity.ENTRY)),LibraryTransferActivity.RESULT_TRANSFER));
                 hint(R.string.reading_profile_detail);
                 navigationRow(R.string.reading_profile_export,null,()->pickProfile(EXPORT_PROFILE));
                 navigationRow(R.string.reading_profile_import,null,()->pickProfile(IMPORT_PROFILE));
@@ -427,6 +439,7 @@ public final class ReadingSettingsActivity extends Surface {
     }
     @Override public void onBackPressed(){navigateBack();}
     private void navigateBack(){
+        if(page==Page.PROFILE&&importing)return;
         if(page==null){finish();return;}
         if(waitingForKey>=0){waitForRemoteKey(-1);return;}
         if(tapZoneEditor!=null){
@@ -577,7 +590,7 @@ public final class ReadingSettingsActivity extends Surface {
         row.setPadding(0,dp(7),0,dp(7));
         row.setMinimumHeight(dp(50));
         if(leading!=null){
-            LinearLayout.LayoutParams swatch=new LinearLayout.LayoutParams(dp(36),dp(32));
+            LinearLayout.LayoutParams swatch=new LinearLayout.LayoutParams(dp(32),dp(32));
             swatch.setMarginEnd(dp(12));
             row.addView(leading,swatch);
         }
@@ -747,14 +760,10 @@ public final class ReadingSettingsActivity extends Surface {
         TextView name=text("",13,MUTED);
         ImageView swatch=new ImageView(this);
         swatch.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
-        swatch.setScaleType(ImageView.ScaleType.CENTER_CROP);
-        swatch.setClipToOutline(true);
-        bindAppearance(swatch,a->{
-            swatch.setBackground(colorSwatch(a.paper));
-            swatch.setForeground(colorSwatch(Color.TRANSPARENT));
-        });
+        swatch.setScaleType(ImageView.ScaleType.FIT_XY);
         if(dark){nightBackground=name;nightSwatch=swatch;}
         else{dayBackground=name;daySwatch=swatch;}
+        bindAppearance(swatch,a->updateBackgroundRow(dark));
         updateBackgroundRow(dark);
         settingsRow(title,name,swatch,true,()->showBackgrounds(getString(title),dark));
     }
@@ -794,9 +803,10 @@ public final class ReadingSettingsActivity extends Surface {
             .setNegativeButton(getString(R.string.cancel),null).show();
     }
     private Drawable backgroundSwatch(Background option){
+        int base=option.color==null?appearance.paper:option.color;
         if(!option.texture.isEmpty()){
             Bitmap bitmap=backgroundThumbnails.computeIfAbsent(option.id,id->ReadingAppearance.loadTexture(this,option.texture));
-            if(bitmap!=null)return ReadingAppearance.textureTile(getResources(),bitmap);
+            if(bitmap!=null)return imageSwatch(bitmap,base);
         }
         if(option.color!=null)return colorSwatch(option.color);
         Bitmap bitmap=backgroundThumbnails.computeIfAbsent(option.id,id->{
@@ -804,7 +814,44 @@ public final class ReadingSettingsActivity extends Surface {
             thumbnail.inSampleSize=8;
             return BitmapFactory.decodeFile(ReadingMedia.file(this,ReadingMedia.BACKGROUND,id).getAbsolutePath(),thumbnail);
         });
-        return bitmap==null?colorSwatch(appearance.paper):new android.graphics.drawable.BitmapDrawable(getResources(),bitmap);
+        return bitmap==null?colorSwatch(base):imageSwatch(bitmap,base);
+    }
+
+    private Drawable imageSwatch(Bitmap bitmap,int base){
+        int radius=dp(5),stroke=dp(1),line=appearance.line;
+        return new Drawable(){
+            private final Paint paint=new Paint(Paint.ANTI_ALIAS_FLAG|Paint.FILTER_BITMAP_FLAG);
+            private final RectF area=new RectF();
+            private final BitmapShader image=new BitmapShader(bitmap,Shader.TileMode.CLAMP,Shader.TileMode.CLAMP);
+            private int alpha=255;
+            @Override protected void onBoundsChange(Rect bounds){
+                area.set(bounds);
+                area.inset(stroke/2f,stroke/2f);
+                float scale=Math.max(area.width()/bitmap.getWidth(),area.height()/bitmap.getHeight());
+                Matrix matrix=new Matrix();
+                matrix.setScale(scale,scale);
+                matrix.postTranslate(area.centerX()-bitmap.getWidth()*scale/2,area.centerY()-bitmap.getHeight()*scale/2);
+                image.setLocalMatrix(matrix);
+            }
+            @Override public void draw(Canvas canvas){
+                paint.setStyle(Paint.Style.FILL);
+                paint.setShader(null);
+                paint.setColor(base);
+                paint.setAlpha(alpha);
+                canvas.drawRoundRect(area,radius,radius,paint);
+                paint.setShader(image);
+                canvas.drawRoundRect(area,radius,radius,paint);
+                paint.setShader(null);
+                paint.setStyle(Paint.Style.STROKE);
+                paint.setStrokeWidth(stroke);
+                paint.setColor(line);
+                paint.setAlpha(alpha);
+                canvas.drawRoundRect(area,radius,radius,paint);
+            }
+            @Override public void setAlpha(int alpha){this.alpha=alpha;invalidateSelf();}
+            @Override public void setColorFilter(ColorFilter filter){paint.setColorFilter(filter);invalidateSelf();}
+            @Override public int getOpacity(){return PixelFormat.TRANSLUCENT;}
+        };
     }
     private GradientDrawable colorSwatch(int color){
         GradientDrawable swatch=new GradientDrawable();
@@ -991,12 +1038,13 @@ public final class ReadingSettingsActivity extends Surface {
         boolean export=request==EXPORT_PROFILE;
         Intent selector=new Intent(export?Intent.ACTION_CREATE_DOCUMENT:Intent.ACTION_OPEN_DOCUMENT)
             .addCategory(Intent.CATEGORY_OPENABLE).setType("application/zip");
-        if(export)selector.putExtra(Intent.EXTRA_TITLE,"pochitay-settings.zip");
+        if(export)selector.putExtra(Intent.EXTRA_TITLE,"pochitay-backup.zip");
         try{startActivityForResult(selector,request);}
         catch(ActivityNotFoundException e){Toast.makeText(this,R.string.file_picker_unavailable,Toast.LENGTH_SHORT).show();}
     }
     @Override protected void onActivityResult(int request,int result,Intent data){
         super.onActivityResult(request,result,data);
+        if(request==LibraryTransferActivity.RESULT_TRANSFER && result==RESULT_OK){finish();return;}
         if(result!=RESULT_OK||data==null)return;
         Uri uri=data.getData();
         if(uri==null)return;
@@ -1030,31 +1078,49 @@ public final class ReadingSettingsActivity extends Surface {
     private void transferProfile(Uri uri,boolean export){
         importing=true;
         Context context=getApplicationContext();
-        String snapshot=settings.toString();
-        String orientation=ReaderActivity.savedOrientation(context);
         Toast.makeText(this,export?R.string.reading_profile_exporting:R.string.reading_profile_importing,Toast.LENGTH_SHORT).show();
+        if(export){
+            String snapshot=settings.toString();
+            String orientation=ReaderActivity.savedOrientation(context);
+            ReadingBackup.exportState(context,records->new Thread(()->{
+                try{
+                    ReadingProfile.exportFile(context,uri,new JSONObject(snapshot),defaults,catalog,orientation,
+                        new JSONObject(records==null?"null":records));
+                    runOnUiThread(()->finishProfile(null,true,null));
+                }catch(IOException|JSONException|SecurityException failure){
+                    runOnUiThread(()->finishProfile(null,true,failure));
+                }
+            },"readex-profile-export").start());
+            return;
+        }
         new Thread(()->{
             try{
-                ReadingProfile loaded=null;
-                if(export)ReadingProfile.exportFile(context,uri,new JSONObject(snapshot),defaults,catalog,orientation);
-                else loaded=ReadingProfile.importFile(context,uri,defaults,catalog);
-                ReadingProfile profile=loaded;
+                ReadingProfile profile=ReadingProfile.importFile(context,uri,defaults,catalog);
                 runOnUiThread(()->{
-                    importing=false;
-                    if(isDestroyed()||isFinishing())return;
-                    if(profile!=null)applyProfile(profile);
-                    Toast.makeText(this,export?R.string.reading_profile_exported:R.string.reading_profile_imported,Toast.LENGTH_SHORT).show();
+                    if(profile.readerRecords==null){finishProfile(profile,false,null);return;}
+                    ReadingBackup.importState(context,profile.readerRecords,result->{
+                        if(!"true".equals(result)){finishProfile(null,false,new IOException());return;}
+                        new ReadingStatus(context).restoreBackup(profile.bookStatuses);
+                        finishProfile(profile,false,null);
+                    });
                 });
             }catch(IOException|JSONException|SecurityException failure){
-                runOnUiThread(()->{
-                    importing=false;
-                    if(isDestroyed()||isFinishing())return;
-                    int error=export?R.string.reading_profile_export_failed:R.string.reading_profile_invalid;
-                    Toast.makeText(this,failure instanceof ReadingProfile.MissingMedia?
-                        R.string.reading_profile_missing_media:error,Toast.LENGTH_LONG).show();
-                });
+                runOnUiThread(()->finishProfile(null,false,failure));
             }
-        },"readex-profile-transfer").start();
+        },"readex-profile-import").start();
+    }
+
+    private void finishProfile(ReadingProfile profile,boolean export,Exception failure){
+        importing=false;
+        if(profile!=null)applyProfile(profile);
+        if(isDestroyed()||isFinishing())return;
+        if(failure!=null){
+            int message=export?R.string.reading_profile_export_failed:R.string.reading_profile_invalid;
+            if(failure instanceof ReadingProfile.MissingMedia)message=R.string.reading_profile_missing_media;
+            Toast.makeText(this,message,Toast.LENGTH_LONG).show();
+            return;
+        }
+        Toast.makeText(this,export?R.string.reading_profile_exported:R.string.reading_profile_imported,Toast.LENGTH_SHORT).show();
     }
     private void applyProfile(ReadingProfile profile){
         for(String key:REMOTE_KEYS){
@@ -1066,7 +1132,7 @@ public final class ReadingSettingsActivity extends Surface {
         ReadingThemeSchedule.resolve(this,settings);
         storeOptions(this,settings);
         ReaderActivity.storeOrientation(this,profile.orientation);
-        recreate();
+        if(!isDestroyed()&&!isFinishing())recreate();
     }
     private void restoreDefaults(){
         try{settings=new JSONObject(defaults.toString());}

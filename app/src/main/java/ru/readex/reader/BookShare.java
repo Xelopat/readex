@@ -70,6 +70,19 @@ public final class BookShare extends ContentProvider {
         }
     }
 
+    static Transfer shareTransfer(Context context,File file) throws IOException {
+        File directory=archiveDirectory(context);
+        if(!directory.isDirectory()&&!directory.mkdirs())throw new IOException();
+        File shared=File.createTempFile("pochitay-transfer-",".zip",directory);
+        try{
+            if(!file.renameTo(shared))throw new IOException();
+            return register(context,Collections.singletonList(new Book("pochitay-transfer.zip",shared.getAbsolutePath())),shared);
+        }catch(IOException|RuntimeException failure){
+            shared.delete();
+            throw failure;
+        }
+    }
+
     private static synchronized Transfer register(Context context,List<Book> files,File packed) throws IOException {
         long now=System.currentTimeMillis();
         SharedPreferences prefs=shares(context);

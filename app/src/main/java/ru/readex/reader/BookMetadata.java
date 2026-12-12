@@ -16,7 +16,7 @@ import java.util.zip.ZipFile;
 
 final class BookMetadata {
     private static final int HEADER_LIMIT = 2 * 1024 * 1024;
-    private static final int CONTAINER_LIMIT = 64 * 1024 * 1024;
+    static final int CONTAINER_LIMIT = 64 * 1024 * 1024;
     private static final Set<String> MOBI = new HashSet<>(Arrays.asList("mobi", "prc", "azw", "azw3"));
     private static final Set<String> CONTAINERS = new HashSet<>(Arrays.asList("epub", "fbz", "fb3", "cbz", "zip", "docx", "odt"));
 
@@ -75,6 +75,7 @@ final class BookMetadata {
                 byte[] chunk = new byte[8192];
                 int read, total = 0;
                 while ((read = in.read(chunk)) != -1) {
+                    if(Thread.currentThread().isInterrupted())throw new InterruptedIOException();
                     if ((total += read) > CONTAINER_LIMIT) return null;
                     out.write(chunk, 0, read);
                 }

@@ -1538,6 +1538,7 @@ static Int64 _chm_decompress_region(struct chmFile *h,
     /* data request not satisfied, so... start up the decompressor machine */
     if (! h->lzx_state)
     {
+        /* Pochitay, 2026-11-25: use the compiler builtin for Android. */
         int window_size = __builtin_ffs(h->window_size) - 1;
         h->lzx_last_block = -1;
         h->lzx_state = LZXinit(window_size);

@@ -1,0 +1,8 @@
+CHMLib by Jed Wing
+https://github.com/jedwin/CHMLib/tree/2bef8d063ec7d88a8de6fd9f0513ea42ac0fa21f
+
+CHMLib is licensed under the GNU Lesser General Public License, version 2.1 or later.
+Its LZX decompressor retains the license and CHMLib distribution exception stated in lzx.c.
+Pochitay includes an Android adaptation of the call to ffs in chm_lib.c, recorded
+on 2026-11-25, and builds libreadex_chm.so from the sources and JNI integration in
+app/src/main/cpp.

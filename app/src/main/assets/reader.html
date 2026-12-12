@@ -4,6 +4,11 @@
 <title>pochitay</title><link rel="stylesheet" href="./reader.css"><style id="interface-font"></style></head>
 <body class="reading">
 <main id="stage" data-i18n-aria-label="book_text"><p id="loading" role="status" data-i18n="opening_book"></p></main>
+<div id="punctuation-selection" hidden>
+<button type="button" class="selection-handle" data-selection-edge="start" data-i18n-aria-label="selection_start"></button>
+<button type="button" class="selection-handle" data-selection-edge="end" data-i18n-aria-label="selection_end"></button>
+<button type="button" data-save-selection data-i18n="save_quote"></button>
+</div>
 <nav class="reader-panel top-menu" data-i18n-aria-label="reading_menu">
 <a href="/back" data-i18n-aria-label="back_to_library">‹</a>
 <div class="book-heading"><div id="title"></div><div id="author" hidden></div></div>
@@ -51,9 +56,12 @@
 <div id="reading-speed-comparison" hidden><p id="reading-speed-rank"></p><progress id="reading-speed-meter" max="1" value="0" aria-labelledby="reading-speed-rank"></progress></div>
 </dialog>
 <dialog id="bookmarks"><div class="dialog-title"><strong data-i18n="bookmarks"></strong><button type="button" data-close data-i18n-aria-label="close_bookmarks">×</button></div>
-<form id="bookmark-form"><input id="bookmark-note" maxlength="160" data-i18n-placeholder="note_optional" data-i18n-aria-label="bookmark_note"><button type="submit" data-i18n="add"></button></form>
+<form id="bookmark-form"><input id="bookmark-note" maxlength="160" data-i18n-placeholder="note_optional" data-i18n-aria-label="bookmark_note"><button id="bookmark-new-color" class="bookmark-color" type="button" aria-haspopup="dialog"></button><button type="submit" data-i18n="add"></button></form>
 <div id="bookmark-feedback" hidden><span id="bookmark-feedback-text" role="status"></span><button id="bookmark-undo" type="button" data-i18n="undo"></button></div>
 <p id="bookmarks-empty" data-i18n="bookmarks_empty"></p><div id="bookmark-entries"></div></dialog>
+<dialog id="bookmark-colors" aria-labelledby="bookmark-colors-title">
+<div class="dialog-title"><strong id="bookmark-colors-title" data-i18n="bookmark_color"></strong><button type="button" data-close data-i18n-aria-label="close">×</button></div>
+<div id="bookmark-color-options"></div></dialog>
 <dialog id="series-end" aria-labelledby="series-end-title"><div class="dialog-title"><strong id="series-end-title"></strong><button type="button" data-close data-i18n-aria-label="close"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg></button></div>
 <p id="series-end-book" hidden></p><div id="series-end-choices" hidden></div><button id="series-end-action" type="button"></button></dialog>
 <dialog id="orientation"><div class="dialog-title"><strong data-i18n="screen_orientation"></strong><button type="button" data-close data-i18n-aria-label="close">×</button></div>

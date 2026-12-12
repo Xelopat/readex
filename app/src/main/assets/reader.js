@@ -8,18 +8,22 @@ import {scrollGuard} from './scroll-guard.js'
 import {defaults,appearanceCatalog,normalizeOptions,layoutSettings,readerCss,backgroundStyle,darkTheme,fontStyle} from './reader-appearance.js'
 import {searchBook} from './reader-search.js'
 import {tapPageDirection,oneHandTapScale,visibleLineAnchor,fastScrollReturn,collectChapterTargets,chapterMarkRatios} from './reader-navigation.js'
-import {paintQuoteHighlights} from './reader-highlights.js'
+import {bookmarkColor,bookmarkColors,defaultBookmarkColor,paintQuoteHighlights} from './reader-highlights.js'
+import {createPunctuationSelection} from './reader-selection.js'
 import {connectImageViewer,prepareIllustrations,settleVisibleIllustrations} from './reader-images.js'
 import {prepareSpeech,visibleSpeechStart} from './reader-speech.js'
 import {readPreparedBook,savePreparedBook} from './prepared-book.js'
+import {readingBackupRevision} from './reading-backup.js'
 import {localizeDocument,locale,t} from './i18n.js'
 
 localizeDocument()
 const $=id=>document.getElementById(id)
-const [encodedName,id,encodedTitle,encodedAuthor,resuming,encodedOptions,initialOrientation,initialInset,metadataEdited,encodedNextVolumes,wasRead,preparedKey]=location.hash.slice(1).split('&')
+const [encodedName,id,encodedTitle,encodedAuthor,resuming,encodedOptions,initialOrientation,initialInset,metadataEdited,
+    encodedNextVolumes,wasRead,preparedKey]=location.hash.slice(1).split('&')
 const filename=decodeURIComponent(encodedName||'')
 const titleFromLibrary=decodeURIComponent(encodedTitle||'')
 const authorFromLibrary=decodeURIComponent(encodedAuthor||'')
+const openingNote=JSON.parse(new URLSearchParams(location.search).get('note')??'null')
 const nextVolumes=JSON.parse(decodeURIComponent(encodedNextVolumes||'%5B%5D'))
 const hasNextVolume=nextVolumes.length>0
 const nextVolumeLabel=nextVolumes.length>1?'choose_next_volume':'next_volume'
@@ -29,6 +33,10 @@ const imageTypes=new Set('pdf djvu djv cbz cbr'.split(' '))
 const docTypes=new Set('txt md htm html xhtml doc docx odt rtf'.split(' '))
 const stored=(key,def)=>{try{return JSON.parse(localStorage.getItem(key))??def}catch{return def}}
 const save=(key,value)=>localStorage.setItem(key,JSON.stringify(value))
+const openedBackupRevision=localStorage.getItem(readingBackupRevision)
+let reloadingReadingBackup=false
+const hasRestoredReadingBackup=()=>reloadingReadingBackup||localStorage.getItem(readingBackupRevision)!==openedBackupRevision
+globalThis.prepareReadingBackupReload=()=>{reloadingReadingBackup=true}
 function launchOptions(){
     try{return JSON.parse(decodeURIComponent(encodedOptions||''))}catch{return {}}
 }
@@ -51,8 +59,10 @@ let activePanel
 let chapterTargetsPromise,chapterPages=new Map(),chapterMarkSignature,chapterMarkTotal
 let navigationId=0,navigationPending=0
 let sliderPreview, removedBookmark
+let newBookmarkColor=defaultBookmarkColor
 let speechPreparation
 let scrollLockedUntil=0
+const punctuationSelection=createPunctuationSelection($('punctuation-selection'),$('stage'),bookmarkSelectedText,syncDialogState)
 
 globalThis.setReadAloudActive=active=>{
     $('read-aloud').querySelector('span').textContent=active?t('stop_reading'):t('read_aloud')
@@ -230,6 +240,7 @@ function reconcileFinished(from){
     }
 }
 globalThis.readingProgress=()=>{
+    if(hasRestoredReadingBackup())return null
     if(rendering||!controller||!located||sliderPreview)return null
     return progressPercent(pageNumber(),numbers?.total)
 }
@@ -358,7 +369,7 @@ function paintChapterMarks(){
 function syncDialogState(){
     resetReadingInterval()
     const dialog=document.querySelector('dialog[open]')
-    const visible=!!dialog
+    const visible=!!dialog||punctuationSelection.isActive()
     if(visible===overlayOpen)return
     overlayOpen=visible
     location.href='/reader-overlay?open='+Number(visible)+(dialog?.id==='image-viewer'?'&image=1':'')
@@ -448,6 +459,8 @@ function appendSeriesContinuation(parent,interactive=true){
 }
 function showBookmarks(){
     $('bookmark-note').value=''
+    newBookmarkColor=defaultBookmarkColor
+    setBookmarkColorButton($('bookmark-new-color'),newBookmarkColor)
     clearBookmarkUndo()
     paintBookmarks()
     showDialog($('bookmarks'))
@@ -461,6 +474,29 @@ function clearBookmarkUndo(){
 function paintStoredQuotes(doc,index,nav){
     paintQuoteHighlights(doc,index,stored(bookmarkKey(),[]),cfi=>nav.resolveCFI(cfi))
 }
+function setBookmarkColorButton(button,color){
+    const name=bookmarkColor(color)
+    button.style.setProperty('--bookmark-color',bookmarkColors[name])
+    button.ariaLabel=t('bookmark_color_value',t('bookmark_color_'+name))
+}
+function chooseBookmarkColor(button,current,change){
+    const dialog=$('bookmark-colors'), options=$('bookmark-color-options')
+    options.replaceChildren(...Object.entries(bookmarkColors).map(([name,value])=>{
+        const option=document.createElement('button')
+        option.type='button'
+        option.className='bookmark-color-option'
+        option.textContent=t('bookmark_color_'+name)
+        option.style.setProperty('--bookmark-color',value)
+        option.setAttribute('aria-pressed',String(name===bookmarkColor(current)))
+        option.onclick=()=>{
+            change(name)
+            setBookmarkColorButton(button,name)
+            dialog.close()
+        }
+        return option
+    }))
+    showDialog(dialog)
+}
 function paintBookmarks(){
     const bookmarks=stored(bookmarkKey(),[])
     $('bookmarks-empty').hidden=bookmarks.length>0
@@ -469,7 +505,8 @@ function paintBookmarks(){
     bookmarks.forEach((bookmark,i)=>{
         const row=document.createElement('div'), jump=document.createElement('button'), remove=document.createElement('button')
         row.className='bookmark-entry'
-        const place=bookmark.page?t('page_number',bookmark.page):t('section_number',bookmark.position.index+1)
+        const place=bookmark.unlocated?t('bookmark_fragment_unlocated'):
+            bookmark.page?t('page_number',bookmark.page):t('section_number',bookmark.position.index+1)
         const description=bookmark.note||bookmark.quote||place
         jump.textContent=description
         if(description!==place){
@@ -482,6 +519,17 @@ function paintBookmarks(){
             setControlsVisible(false)
             void jumpWithReturn(reader=>reader.goToPosition(bookmark.position))
         }
+        jump.disabled=!!bookmark.unlocated
+        const color=document.createElement('button')
+        color.type='button'
+        color.className='bookmark-color'
+        color.setAttribute('aria-haspopup','dialog')
+        setBookmarkColorButton(color,bookmark.color)
+        color.onclick=()=>chooseBookmarkColor(color,bookmark.color,name=>{
+            bookmark.color=name
+            save(bookmarkKey(),bookmarks)
+            controller?.refreshHighlights?.()
+        })
         const removal=bookmark.note?'delete_note':bookmark.quote?'delete_quote':'delete_bookmark'
         remove.textContent=t('delete');remove.ariaLabel=t(removal,description)
         remove.onclick=()=>{
@@ -494,19 +542,19 @@ function paintBookmarks(){
             controller?.refreshHighlights?.()
             $('bookmark-undo').focus()
         }
-        row.append(jump,remove);entries.append(row)
+        row.append(jump,color,remove);entries.append(row)
     })
 }
 function storeBookmark(bookmark){
     if(removedBookmark?.key===bookmarkKey())removedBookmark.index++
     const bookmarks=stored(bookmarkKey(),[])
-    bookmarks.unshift(bookmark)
+    bookmarks.unshift({...bookmark,bookTitle:$('title').textContent,bookAuthor:$('author').textContent})
     save(bookmarkKey(),bookmarks)
 }
 function addBookmark(){
     if(!controller||!located)return
     const note=$('bookmark-note')
-    storeBookmark({position:{...position},page:pageNumber(),note:note.value.trim()})
+    storeBookmark({position:{...position},page:pageNumber(),note:note.value.trim(),color:newBookmarkColor})
     note.value='';note.blur()
     paintBookmarks()
 }
@@ -525,13 +573,14 @@ function excerptBookmark(nav,index,excerpt,offset,local){
     try{highlightCfi=nav.getCFI(index,excerpt.range)}catch{}
     return {position:{index,offset,cfi},page:local==null?null:numbers?.number(index,local),quote:excerpt.quote,highlightCfi}
 }
-globalThis.bookmarkSelectedText=()=>{
+function bookmarkSelectedText(){
     const bookmark=controller?.selectedBookmark?.()
     if(!bookmark)return false
     storeBookmark(bookmark)
     controller.refreshHighlights?.()
     return true
 }
+globalThis.bookmarkSelectedText=bookmarkSelectedText
 function jumpToPage(page){
     const target=numbers?.locate(Number(page))
     if(!target||!controller)return false
@@ -591,7 +640,7 @@ function openJump(){
 function persistReadingPosition(){
     clearTimeout(saveTimer)
     saveTimer=null
-    if(rendering||!controller||!located||sliderPreview)return
+    if(rendering||!controller||!located||sliderPreview||hasRestoredReadingBackup())return
     save(key,position)
     lastSave=Date.now()
 }
@@ -765,7 +814,7 @@ function toggleNight(){
     controller?.style?.()
 }
 globalThis.readingOptions=()=>({options:settings,defaults,catalog:{...appearanceCatalog,
-    tapZoneScale:oneHandTapScale},typography:!fixed&&!bookFixed})
+    tapZoneScale:oneHandTapScale},typography:!fixed&&!bookFixed,entry:activeArchiveEntry})
 globalThis.setReadingOrientation=mode=>{screenOrientation=mode}
 function applyProgressDisplay(){
     const hidden=settings.progressDisplay==='hidden'
@@ -877,10 +926,14 @@ function keepFirstWordSelection(doc){
         x>=rect.left-gap&&x<=rect.right+gap&&y>=rect.top&&y<=rect.bottom)
     const apply=selection=>{
         if(!touch||!selection)return
-        const {range,time}=touch
+        const {range,time,punctuation}=touch
         touch=null
         clearTimeout(punctuationTimer)
         if(performance.now()-time>1800||!range.startContainer.isConnected)return
+        if(punctuation){
+            if(selection.type!=='Range')punctuationSelection.show(doc,range)
+            return
+        }
         const actual=selection.rangeCount?selection.getRangeAt(0):null
         if(actual?.startContainer!==range.startContainer||actual.endContainer!==range.endContainer||
             actual.startOffset!==range.startOffset||actual.endOffset!==range.endOffset){
@@ -906,7 +959,7 @@ function keepFirstWordSelection(doc){
                 range.setStart(node,firstCharacter.index)
                 range.setEnd(node,firstCharacter.index+firstCharacter[0].length)
                 if(hits(range,x,y,3)){
-                    touch={range,x,y,time:performance.now()}
+                    touch={range,x,y,punctuation:true,time:performance.now()}
                     punctuationTimer=setTimeout(()=>apply(doc.getSelection()),550)
                     break
                 }
@@ -945,6 +998,7 @@ function preparePaginatedDocument(doc,index,interactive){
         appendSeriesContinuation(doc.body,interactive)
 }
 function frameActions(doc,swiped){
+    doc.addEventListener('pointerdown',punctuationSelection.dismiss,{capture:true,passive:true})
     keepFirstWordSelection(doc)
     const illustration=event=>!bookFixed&&event.target.closest?.('img,svg.readex-illustration')
     const openImage=(event,image)=>{
@@ -1530,6 +1584,35 @@ async function runWordSearch(query){
         }
     }
 }
+async function locateTransferredNotes(){
+    if(!createBook)return
+    const target=bookmarkKey(), notes=stored(target,[]).filter(note=>note.unlocated==='search'&&note.transferId&&note.quote)
+    if(!notes.length)return
+    const signal=new AbortController().signal
+    const normalize=text=>text.trim().replace(/\s+/gu,' ').normalize('NFC')
+    for(const note of notes){
+        let found=null
+        try{
+            for await(const hit of searchBook(createBook,note.quote,signal)){
+                if(normalize(hit.match)!==normalize(note.quote))continue
+                if(found){found=null;break}
+                found=hit
+            }
+        }catch{continue}
+        if(reloadingReadingBackup||target!==bookmarkKey())return
+        const current=stored(target,[])
+        const bookmark=current.find(value=>value.transferId===note.transferId&&value.unlocated==='search')
+        if(!bookmark)continue
+        if(found){
+            bookmark.position={index:found.index,offset:0,cfi:found.cfi}
+            bookmark.highlightCfi=found.cfi
+            delete bookmark.unlocated
+        }else bookmark.unlocated='missing'
+        save(target,current)
+    }
+    controller?.refreshHighlights?.()
+    if($('bookmarks').open)paintBookmarks()
+}
 let previewBook, previewSection, previewId=0
 function releasePreview(){
     $('preview-content').replaceChildren()
@@ -1600,6 +1683,7 @@ async function openPreview(href,label){
 globalThis.closeReadingDialog=()=>{
     const dialog=Array.from(document.querySelectorAll('dialog[open]')).at(-1)
     if(dialog){dialog.close();return true}
+    if(punctuationSelection.dismiss())return true
     if(dismissPanel())return true
     if(document.body.classList.contains('reading'))return false
     toggleControls()
@@ -1641,6 +1725,7 @@ async function measureLayout(width,height,signal){
 }
 async function render(gesture,overlap,opening=false){
     if(rendering){renderQueued=true;return}
+    punctuationSelection.dismiss()
     rendering=true
     const stage=$('stage')
     const previous=controller
@@ -1708,7 +1793,25 @@ function scheduleViewportReflow(){
         stage.clientWidth+'x'+stage.clientHeight!==stageSize
     if(needsReflow())resizeTimer=setTimeout(()=>{if(needsReflow())void render()},200)
 }
-let bookFixed=false
+let bookFixed=false,activeArchiveEntry=''
+async function bindReadingContent(file,entry){
+    try{
+        let hash
+        if(file&&file.size<=16*1024*1024){
+            const digest=await crypto.subtle.digest('SHA-256',await file.arrayBuffer())
+            hash=Array.from(new Uint8Array(digest),byte=>byte.toString(16).padStart(2,'0')).join('')
+        }else if(type!=='rar'){
+            const response=await fetch('/reader-content-hash'+(entry?'?entry='+encodeURIComponent(entry):''))
+            if(response.ok)hash=await response.text()
+        }
+        if(hash){
+            const {linkReadingContent}=await import('./reading-backup.js')
+            linkReadingContent(localStorage,key,hash)
+        }
+    }catch(error){console.warn(error)}
+    position=stored(key,{index:0,offset:0})
+    inPages=position.layout==='pages'
+}
 const electronicTypes=new Set('epub fb2 fbz fb3 mobi prc azw azw3'.split(' '))
 async function selectEntry(file){
     const entries=(await archiveEntries(file,type)).filter(e=>{
@@ -1717,6 +1820,10 @@ async function selectEntry(file){
     })
     if(!entries.length)throw Error(t('archive_empty'))
     if(entries.length===1)return entries[0]
+    if(openingNote?.entry){
+        const entry=entries.find(item=>item.name===openingNote.entry)
+        if(entry)return entry
+    }
     if(resuming==='1'){
         const previous=stored('archive-entry:'+id,'')
         const entry=entries.find(item=>item.name===previous)
@@ -1747,6 +1854,7 @@ async function start(){
     },true)
     $('night').onclick=toggleNight
     $('bookmarks-menu').onclick=showBookmarks
+    $('bookmark-new-color').onclick=e=>chooseBookmarkColor(e.currentTarget,newBookmarkColor,name=>{newBookmarkColor=name})
     $('bookmark-form').onsubmit=e=>{e.preventDefault();addBookmark()}
     $('bookmark-undo').onclick=()=>{
         if(!removedBookmark||removedBookmark.key!==bookmarkKey())return
@@ -1833,6 +1941,7 @@ async function start(){
     if(type==='zip'||type==='rar'){
         const selected=await selectEntry(file)
         entry=selected.name;openingType=fileType(entry)
+        activeArchiveEntry=entry
         save('archive-entry:'+id,entry)
         if(metadataEdited!=='1')heading(entry.split('/').pop(),'')
         key+=':'+entry;position=stored(key,{index:0,offset:0})
@@ -1841,6 +1950,16 @@ async function start(){
             const extracted=await selected.load()
             file=new File([extracted],entry.toLowerCase())
         }
+    }
+    await bindReadingContent(entry&&openingType==='pdf'?null:file,entry)
+    if(openingNote?.entry===(entry??'')&&openingNote.position){
+        const target=openingNote.position
+        const moved=['index','offset','cfi'].some(field=>position[field]!==target[field])
+        if(moved&&settings.returnSeconds&&stored(key,null)&&!stored(returnKey(),null)){
+            save(returnKey(),{...position,shownAt:Date.now()})
+        }
+        position={...target,layout:position.layout??target.layout}
+        inPages=position.layout==='pages'
     }
     if(imageTypes.has(openingType)){
         fixed=await imageBook(file,openingType,entry)
@@ -1879,6 +1998,7 @@ async function start(){
         viewport.observe(stage)
     })
     await render(null,null,true)
+    void locateTransferredNotes()
     $('settings').disabled=false
     $('bookmarks-menu').disabled=$('read-mark').disabled=!controller
     $('read-aloud').hidden=!!fixed||bookFixed

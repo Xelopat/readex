@@ -1,0 +1,128 @@
+package ru.readex.reader;
+
+import android.content.Context;
+import android.os.Handler;
+import android.os.Looper;
+import android.webkit.RenderProcessGoneDetail;
+import android.webkit.ValueCallback;
+import android.webkit.WebResourceError;
+import android.webkit.WebResourceRequest;
+import android.webkit.WebResourceResponse;
+import android.webkit.WebView;
+import android.webkit.WebViewClient;
+
+import org.json.JSONObject;
+
+import java.io.ByteArrayInputStream;
+import java.io.IOException;
+import java.util.Arrays;
+import java.util.List;
+import java.util.UUID;
+
+/** Provides one-shot access to the reader's existing DOM storage on the UI thread. */
+final class ReadingBackup extends WebViewClient {
+    private static final String PAGE=ReaderActivity.ROOT+"/reading-backup.html";
+    private static final List<String> ASSETS=Arrays.asList("/reading-backup.html","/reading-backup.js","/reader-appearance.js",
+        "/reading-palette.json","/i18n.js","/i18n/en.js","/i18n/ru.js");
+    private static String lastRestore;
+    private final Context context;
+    private final WebView view;
+    private final Handler handler=new Handler(Looper.getMainLooper());
+    private final Runnable timeout=()->finish(null);
+    private final String operation;
+    private final ValueCallback<String> complete;
+    private boolean started,finished;
+
+    static void exportState(Context context,ValueCallback<String> complete){
+        new ReadingBackup(context,"globalThis.exportReadingBackup()",complete);
+    }
+
+    static void readNotes(Context context,ValueCallback<String> complete){
+        new ReadingBackup(context,"globalThis.readLibraryNotes()",complete);
+    }
+
+    static void transferSnapshot(Context context,ValueCallback<String> complete){
+        new ReadingBackup(context,"globalThis.transferSnapshot()",complete);
+    }
+
+    static void validateState(Context context,JSONObject records,ValueCallback<String> complete){
+        new ReadingBackup(context,"globalThis.validateReadingBackup("+parse(records)+")",complete);
+    }
+
+    static void importState(Context context,JSONObject records,ValueCallback<String> complete){
+        importState(context,records,false,complete);
+    }
+
+    static void importState(Context context,JSONObject records,boolean preferLocal,ValueCallback<String> complete){
+        String revision=UUID.randomUUID().toString();
+        new ReadingBackup(context,"globalThis.importReadingBackup("+parse(records)+","+
+            JSONObject.quote(revision)+","+preferLocal+")",result->{
+                if("true".equals(result))lastRestore=revision;
+                complete.onReceiveValue(result);
+            });
+    }
+
+    private static String parse(JSONObject records){return "JSON.parse("+JSONObject.quote(records.toString())+")";}
+
+    static String lastRestore(){return lastRestore;}
+
+    private ReadingBackup(Context context,String operation,ValueCallback<String> complete){
+        this.context=context;
+        this.operation=operation;
+        this.complete=complete;
+        view=new WebView(context);
+        view.getSettings().setJavaScriptEnabled(true);
+        view.getSettings().setDomStorageEnabled(true);
+        view.getSettings().setAllowFileAccess(false);
+        view.getSettings().setAllowContentAccess(false);
+        view.setWebViewClient(this);
+        handler.postDelayed(timeout,15000);
+        view.loadUrl(PAGE);
+    }
+
+    @Override public boolean shouldOverrideUrlLoading(WebView view,WebResourceRequest request){return true;}
+
+    @Override public WebResourceResponse shouldInterceptRequest(WebView view,WebResourceRequest request){
+        String path=request.getUrl().getPath();
+        if("GET".equals(request.getMethod())&&path!=null&&ASSETS.contains(path)&&
+            (ReaderActivity.ROOT+path).equals(request.getUrl().toString())){
+            String mime=path.endsWith(".html")?"text/html":path.endsWith(".json")?"application/json":"application/javascript";
+            try{
+                return new WebResourceResponse(mime,"UTF-8",context.getAssets().open(path.substring(1)));
+            }catch(IOException ignored){}
+        }
+        return new WebResourceResponse("text/plain","UTF-8",new ByteArrayInputStream(new byte[0]));
+    }
+
+    @Override public void onPageFinished(WebView view,String url){
+        if(started||finished||!PAGE.equals(url))return;
+        started=true;
+        runWhenReady();
+    }
+
+    private void runWhenReady(){
+        if(finished)return;
+        view.evaluateJavascript("globalThis.readingBackupReady===true",ready->{
+            if(finished)return;
+            if("true".equals(ready))view.evaluateJavascript(operation,this::finish);
+            else handler.postDelayed(this::runWhenReady,50);
+        });
+    }
+
+    @Override public void onReceivedError(WebView view,WebResourceRequest request,WebResourceError error){
+        if(request.isForMainFrame())finish(null);
+    }
+
+    @Override public boolean onRenderProcessGone(WebView view,RenderProcessGoneDetail detail){
+        finish(null);
+        return true;
+    }
+
+    private void finish(String result){
+        if(finished)return;
+        finished=true;
+        handler.removeCallbacks(timeout);
+        view.destroy();
+        complete.onReceiveValue(result);
+    }
+}

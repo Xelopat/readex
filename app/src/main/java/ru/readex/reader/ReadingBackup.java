@@ -45,6 +45,20 @@ final class ReadingBackup extends WebViewClient {
         new ReadingBackup(context,"globalThis.transferSnapshot()",complete);
     }
 
+    static void readBinding(Context context,String id,ValueCallback<String> complete){
+        new ReadingBackup(context,"globalThis.readBinding("+JSONObject.quote(id)+")",complete);
+    }
+
+    static void relink(Context context,String previous,String replacement,String entry,String digest,boolean exact,
+                       ValueCallback<String> complete){
+        String revision=UUID.randomUUID().toString();
+        new ReadingBackup(context,"globalThis.relinkReading("+JSONObject.quote(previous)+","+JSONObject.quote(replacement)+","+
+            JSONObject.quote(entry)+","+JSONObject.quote(digest)+","+exact+","+JSONObject.quote(revision)+")",result->{
+                if("true".equals(result))lastRestore=revision;
+                complete.onReceiveValue(result);
+            });
+    }
+
     static void validateState(Context context,JSONObject records,ValueCallback<String> complete){
         new ReadingBackup(context,"globalThis.validateReadingBackup("+parse(records)+")",complete);
     }

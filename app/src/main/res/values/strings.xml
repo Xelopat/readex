@@ -56,6 +56,14 @@
     <string name="from_file_manager">From file manager</string>
     <string name="storage_unavailable">Storage access is unavailable</string>
     <string name="book_file_unavailable">The book file is unavailable</string>
+    <string name="last_book_unavailable">This book is unavailable. Select its file again to resume reading.</string>
+    <string name="recent_books">Recent books</string>
+    <string name="choose_book_again">Choose file again</string>
+    <string name="replacement_unavailable">Could not use that file. Choose the book in its original format.</string>
+    <string name="replacement_unverified">The original contents could not be verified. Continue only if this is the same edition.</string>
+    <string name="replacement_same_edition">Use same edition</string>
+    <string name="replacement_different">This file has different contents. You can keep your notes and quotes, and the reader will look for the quoted text in this edition.</string>
+    <string name="replacement_keep_notes">Keep notes</string>
     <string name="opening_book">Opening book…</string>
     <string name="reader_start_failed">Couldn’t open the reading screen. Tap to return to the library.</string>
     <string name="prepare_share_failed">Could not prepare the file</string>
@@ -132,6 +140,7 @@
     <string name="library_layout">Library layout</string>
     <string name="library_view_details">Detailed list</string>
     <string name="library_view_covers">Cover grid</string>
+    <string name="library_cover_collection">%1$s · %2$d</string>
     <string name="library_view_compact">Compact list</string>
     <string name="group_by_series">Group books by series</string>
     <string name="show_custom_groups">Show books in custom groups</string>
@@ -205,6 +214,12 @@
     <string name="tts_timeout">The text-to-speech engine did not respond</string>
     <string name="prepare_speech_failed">Could not prepare text for reading aloud</string>
     <string name="reading_aloud">Reading aloud</string>
+    <string name="sleep_timer">Sleep timer</string>
+    <string name="sleep_remaining">About %1$d min left</string>
+    <string name="sleep_chapter">End of chapter</string>
+    <string name="sleep_start">Start</string>
+    <string name="sleep_restart">Restart</string>
+    <string name="sleep_disable">Turn off</string>
     <string name="tts_unavailable">The system text-to-speech engine is unavailable</string>
     <string name="no_text_to_read">There is no text to read aloud here</string>
     <string name="speech_playback_failed">Could not play the narration</string>

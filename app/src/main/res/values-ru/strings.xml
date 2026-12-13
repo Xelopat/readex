@@ -56,6 +56,14 @@
     <string name="from_file_manager">Из файлового менеджера</string>
     <string name="storage_unavailable">Нет доступа к памяти</string>
     <string name="book_file_unavailable">Файл книги недоступен</string>
+    <string name="last_book_unavailable">Книга недоступна. Выберите её файл заново, чтобы продолжить чтение.</string>
+    <string name="recent_books">Недавние книги</string>
+    <string name="choose_book_again">Выбрать файл заново</string>
+    <string name="replacement_unavailable">Не удалось использовать файл. Выберите книгу в исходном формате.</string>
+    <string name="replacement_unverified">Не удалось сверить содержимое. Продолжайте, только если это то же издание.</string>
+    <string name="replacement_same_edition">Это то же издание</string>
+    <string name="replacement_different">Содержимое файла отличается. Можно перенести заметки и выписки. Читалка попробует найти цитаты в этом издании.</string>
+    <string name="replacement_keep_notes">Перенести заметки</string>
     <string name="opening_book">Открываем книгу…</string>
     <string name="reader_start_failed">Не удалось открыть читалку. Нажмите, чтобы вернуться в библиотеку.</string>
     <string name="prepare_share_failed">Не удалось подготовить файл</string>
@@ -132,6 +140,7 @@
     <string name="library_layout">Вид библиотеки</string>
     <string name="library_view_details">Подробный список</string>
     <string name="library_view_covers">Обложки</string>
+    <string name="library_cover_collection">%1$s · %2$d</string>
     <string name="library_view_compact">Компактный список</string>
     <string name="group_by_series">Объединять книги по сериям</string>
     <string name="show_custom_groups">Объединять книги в ручные группы</string>
@@ -205,6 +214,12 @@
     <string name="tts_timeout">Движок озвучки не ответил</string>
     <string name="prepare_speech_failed">Не удалось подготовить текст для озвучки</string>
     <string name="reading_aloud">Чтение вслух</string>
+    <string name="sleep_timer">Таймер сна</string>
+    <string name="sleep_remaining">До остановки ≈ %1$d мин</string>
+    <string name="sleep_chapter">До конца главы</string>
+    <string name="sleep_start">Включить</string>
+    <string name="sleep_restart">Заново</string>
+    <string name="sleep_disable">Выключить</string>
     <string name="tts_unavailable">Системный движок озвучки недоступен</string>
     <string name="no_text_to_read">Здесь нет текста для озвучки</string>
     <string name="speech_playback_failed">Не удалось воспроизвести озвучку</string>

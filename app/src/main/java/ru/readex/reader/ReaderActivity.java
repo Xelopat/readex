@@ -35,6 +35,9 @@ public class ReaderActivity extends Surface {
         NEXT_VOLUME_TITLES="next-volume-titles";
     static final String OPEN_NOTE="open-note";
     static final int NEXT_VOLUME_RESULT=RESULT_FIRST_USER;
+    static final int RECENT_BOOK_RESULT=RESULT_FIRST_USER+1;
+    static final String RECENT_BOOK_ID="recent-book-id",RECENT_BOOK_IDS="recent-book-ids",
+        RECENT_BOOK_LABELS="recent-book-labels";
     private static final String STATE_DENSITY="reader-density";
     private static final String STATE_DISPLAY_SETTLE_UNTIL="reader-display-settle-until";
     private static final long DISPLAY_SETTLE_MS=250;
@@ -151,6 +154,8 @@ public class ReaderActivity extends Surface {
                         android.util.Log.d("pochitay","Reader ready in "+(SystemClock.uptimeMillis()-openedAt)+" ms"+
                             ("1".equals(uri.getQueryParameter("prepared"))?" (prepared FB2)":""));
                         readerReady=true;
+                        if(getIntent().hasExtra(RECENT_BOOK_IDS))
+                            web.evaluateJavascript("document.getElementById('recent-books').hidden=false",null);
                         readAloud.refresh();
                         syncReadingClock();
                         showBookFrame();
@@ -169,7 +174,7 @@ public class ReaderActivity extends Surface {
                         try{index=Integer.parseInt(choice);}catch(NumberFormatException ignored){}
                         if(choices!=null&&index>=0&&index<choices.size()){
                             if("1".equals(uri.getQueryParameter("finished")))readingStatus.markFinished(Collections.singleton(book.identity));
-                            leaveReader(choices.get(index));
+                            leaveReader(NEXT_VOLUME_RESULT,new Intent().putExtra(NEXT_VOLUME_ID,choices.get(index)));
                         }
                     }
                     if("/reader-bars".equals(uri.getPath())){
@@ -196,6 +201,8 @@ public class ReaderActivity extends Surface {
                     }
                     if("/reader-share".equals(uri.getPath())&&r.hasGesture())BookShare.openChooser(ReaderActivity.this,book);
                     if("/reader-tts".equals(uri.getPath())&&r.hasGesture()&&readerReady)readAloud.toggle();
+                    if("/reader-sleep".equals(uri.getPath())&&r.hasGesture()&&readerReady)readAloud.chooseSleepTimer();
+                    if("/reader-recent".equals(uri.getPath())&&r.hasGesture()&&readerReady)chooseRecentBook();
                     if("/reader-orientation".equals(uri.getPath())&&r.hasGesture())chooseOrientation(uri.getQueryParameter("mode"));
                     if("/reader-turn".equals(uri.getPath()))beginPageTurn(uri);
                     if("/reader-turn-interrupt".equals(uri.getPath()))pageTurn.clear();
@@ -221,6 +228,11 @@ public class ReaderActivity extends Surface {
                 String path=u.getPath();
                 try {
                     if("/favicon.ico".equals(path))return fail(404);
+                    if("/reader-spoken-position-applied".equals(path)){
+                        String session=u.getQueryParameter("session");
+                        runOnUiThread(()->readAloud.positionApplied(session));
+                        return response("text/plain",new ByteArrayInputStream(new byte[0]));
+                    }
                     if("/book".equals(path))return response("application/octet-stream",stream());
                     if("/reader-content-hash".equals(path)){
                         String entry=u.getQueryParameter("entry");
@@ -622,10 +634,18 @@ public class ReaderActivity extends Surface {
             if(!"true".equals(result)&&!isFinishing())exitToLibrary();
         });
     }
-    private void exitToLibrary(){
-        leaveReader(null);
+    private void chooseRecentBook(){
+        ArrayList<String> ids=getIntent().getStringArrayListExtra(RECENT_BOOK_IDS);
+        ArrayList<String> labels=getIntent().getStringArrayListExtra(RECENT_BOOK_LABELS);
+        if(leaving||ids==null||labels==null||ids.size()!=labels.size()||ids.isEmpty())return;
+        dialog().setTitle(R.string.recent_books).setItems(labels.toArray(new String[0]),(d,index)->
+            leaveReader(RECENT_BOOK_RESULT,new Intent().putExtra(RECENT_BOOK_ID,ids.get(index))))
+            .setNegativeButton(R.string.cancel,null).show();
     }
-    private void leaveReader(String next){
+    private void exitToLibrary(){
+        leaveReader(RESULT_CANCELED,null);
+    }
+    private void leaveReader(int result,Intent next){
         if(leaving)return;
         leaving=true;
         if(next==null)new ReadingSession(this).leave(book.location);
@@ -633,7 +653,7 @@ public class ReaderActivity extends Surface {
         readingPen.setActive(false);
         readingButtons.cancel();
         captureProgress(false,()->{
-            if(next!=null)setResult(NEXT_VOLUME_RESULT,new Intent().putExtra(NEXT_VOLUME_ID,next));
+            if(next!=null)setResult(result,next);
             finish();
         });
     }
@@ -810,7 +830,9 @@ public class ReaderActivity extends Surface {
                 });
             }else{
                 web.evaluateJavascript("globalThis.setReaderForeground?.(true);globalThis.setReadingOrientation?.("+
-                    JSONObject.quote(orientation)+")",null);
+                    JSONObject.quote(orientation)+")",ignored->{
+                        if(!isFinishing()&&!isDestroyed())readAloud.refresh();
+                    });
                 syncReadingOptions();
             }
             readingPen.setActive(true);

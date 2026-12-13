@@ -60,12 +60,40 @@ let chapterTargetsPromise,chapterPages=new Map(),chapterMarkSignature,chapterMar
 let navigationId=0,navigationPending=0
 let sliderPreview, removedBookmark
 let newBookmarkColor=defaultBookmarkColor
-let speechPreparation
+let speechPreparation,pendingSpeechPosition,applyingSpeechSession
 let scrollLockedUntil=0
 const punctuationSelection=createPunctuationSelection($('punctuation-selection'),$('stage'),bookmarkSelectedText,syncDialogState)
 
-globalThis.setReadAloudActive=active=>{
+globalThis.setReadAloudActive=(active,timed)=>{
     $('read-aloud').querySelector('span').textContent=active?t('stop_reading'):t('read_aloud')
+    $('sleep-timer').hidden=!active
+    $('sleep-timer').querySelector('span').textContent=t(timed?'sleep_timer_on':'sleep_timer')
+}
+globalThis.resumeAfterSpeech=cursor=>{
+    pendingSpeechPosition=cursor
+    void resumeSpeechPosition()
+}
+async function resumeSpeechPosition(){
+    if(!pendingSpeechPosition||!controller||rendering||!foreground||document.hidden)return
+    const {entry,index,cfi,session}=pendingSpeechPosition
+    if(entry!==activeArchiveEntry||!book?.sections[index]||applyingSpeechSession===session)return
+    const active=controller
+    const target={index,offset:0,cfi,layout:position.layout}
+    applyingSpeechSession=session
+    try{
+        if(activePanel?.contains($('read-aloud')))dismissPanel()
+        await active.goToPosition(target)
+        if(active!==controller)return
+        active.capturePosition?.()
+        if(position.index===index&&cfi)position={...position,cfi}
+        persistReadingPosition()
+        if(pendingSpeechPosition?.session===session)pendingSpeechPosition=null
+        await fetch('/reader-spoken-position-applied?session='+encodeURIComponent(session))
+    }catch(error){console.warn(error)}
+    finally{
+        if(applyingSpeechSession===session)applyingSpeechSession=null
+        if(active!==controller)void resumeSpeechPosition()
+    }
 }
 addEventListener('message',({data,ports})=>{
     if(data!=='readex-start-tts'||ports.length!==1||!createBook||!controller)return
@@ -73,12 +101,13 @@ addEventListener('message',({data,ports})=>{
     speechPreparation?.abort()
     const preparation=speechPreparation=new AbortController()
     const start=controller.speechPosition?.()
+    const entry=activeArchiveEntry
     if(!start){port.postMessage(JSON.stringify({done:true,error:true}));port.close();return}
     port.onmessage=()=>preparation.abort()
     const send=value=>{
-        if(!preparation.signal.aborted)port.postMessage(JSON.stringify(value))
+        if(!preparation.signal.aborted)port.postMessage(JSON.stringify({...value,entry}))
     }
-    void prepareSpeech(createBook,start,setTextLanguage,send,preparation.signal)
+    void prepareSpeech(createBook,start,setTextLanguage,send,preparation.signal,chapterTargetsPromise)
         .then(()=>send({done:true})).catch(()=>send({done:true,error:true})).finally(()=>port.close())
 })
 
@@ -653,6 +682,7 @@ globalThis.checkpointReadingPosition=checkpointReadingPosition
 function resumeReadingViewport(){
     scheduleViewportReflow()
     if(foreground&&!document.hidden)controller?.loadVisible?.()
+    void resumeSpeechPosition()
 }
 globalThis.repaintReadingViewport=resumeReadingViewport
 globalThis.setReaderForeground=visible=>{
@@ -1192,15 +1222,20 @@ async function continuous(at,opening){
     function displayChapterError(error){
         console.error(error)
     }
-    function applyHeight(index,height){
+    function applyHeight(index,height,frame){
         const host=chapters[index]
         if(!host||!height)return
         const before=canvas.scrollTop
+        const oldHeight=host.offsetHeight
+        const beforeViewport=oldHeight>0&&host.offsetTop+oldHeight<=before+1
+        if(frame)frame.style.height=height+'px'
         host.style.minHeight=height+'px'
         if(!hasNextVolume&&index===readingOrder.at(-1)){
             const screen=canvas.clientHeight
             if(screen)canvas.style.paddingBottom=Math.ceil(Math.ceil(height/screen)*screen-height)+'px'
         }
+        // Earlier chapters can finish loading after a jump, while the visible chapter stays the same.
+        if(beforeViewport)canvas.scrollTop=before+host.offsetHeight-oldHeight
         if(Math.abs(canvas.scrollTop-before)>1){
             tracking.reset()
             resetReadingInterval()
@@ -1244,8 +1279,7 @@ async function continuous(at,opening){
                         const resize=()=>{
                             if(closed||canvas.hasAttribute('data-replacing')||active.get(index)!==entry)return
                             const h=Math.max(60,doc.body.getBoundingClientRect().height)
-                            frame.style.height=h+'px'
-                            applyHeight(index,h)
+                            applyHeight(index,h,frame)
                             if(canvas.clientHeight)numbers.update(index,Math.max(1,Math.ceil(h/canvas.clientHeight)))
                             capture()
                         }
@@ -1478,9 +1512,10 @@ async function images(at){
     function capture(){
         if(surface.hasAttribute('data-replacing'))return
         const position=surface.scrollTop
+        const bottom=surface.scrollHeight-surface.clientHeight
         let lo=0,hi=slots.length-1
         while(lo<hi){const mid=Math.ceil((lo+hi)/2);if(slots[mid].offsetTop<=position)lo=mid;else hi=mid-1}
-        index=lo
+        index=bottom>2&&bottom-position<=2?slots.length-1:lo
         const fraction=Math.max(0,Math.min(1,(position-slots[index].offsetTop)/Math.max(1,slots[index].offsetHeight)))
         report({index,offset:fraction},fraction)
     }
@@ -1500,6 +1535,7 @@ async function images(at){
     show(initialIndex,at.offset)
     for(const slot of slots)observer.observe(slot)
     return {goToPage:({index})=>show(index),goToPosition:({index,offset})=>show(index,offset),capturePosition:capture,
+        currentPageImage:()=>active.get(slots[index]),
         scrollByPen:(pixels,track)=>{if(track)tracking.input();surface.scrollTop+=pixels},
         isAtEnd:()=>!!active.get(slots.at(-1))?.naturalWidth&&surface.scrollHeight-surface.scrollTop-surface.clientHeight<=2,
         resetScrollTracking:tracking.reset,close:()=>{closed=true;observer.disconnect();for(const slot of active.keys())remove(slot)}}
@@ -1539,6 +1575,7 @@ async function paginatedImages(at){
     })
     await show(at.index??0)
     return {step:d=>show(index+d),goToPage:({index})=>show(index),goToPosition:({index})=>show(index),
+        currentPageImage:()=>surface.querySelector('img'),
         isAtEnd:()=>displayed&&index===fixed.count-1,close:()=>{closed=true;release(url)}}
 }
 
@@ -1778,6 +1815,7 @@ async function render(gesture,overlap,opening=false){
     }
     finally{
         rendering=false
+        void resumeSpeechPosition()
         trackReading()
         if(renderQueued){
             gesture?.release?.()
@@ -1872,6 +1910,12 @@ async function start(){
     $('settings').onclick=()=>nativeMenuAction('/reader-settings')
     $('share-book').onclick=()=>nativeMenuAction('/reader-share')
     $('read-aloud').onclick=()=>nativeMenuAction('/reader-tts')
+    $('sleep-timer').onclick=()=>nativeMenuAction('/reader-sleep')
+    $('recent-books').onclick=()=>nativeMenuAction('/reader-recent')
+    $('zoom-page').onclick=()=>{
+        const image=controller?.currentPageImage?.()
+        if(image?.naturalWidth)showIllustration(image,2.5)
+    }
     $('help-menu').onclick=()=>showDialog($('help'))
     const orientationChoices=document.querySelectorAll('[data-orientation]')
     $('orientation-menu').onclick=()=>{
@@ -2003,6 +2047,7 @@ async function start(){
     $('bookmarks-menu').disabled=$('read-mark').disabled=!controller
     $('read-aloud').hidden=!!fixed||bookFixed
     $('read-aloud').disabled=!controller
+    $('zoom-page').hidden=!fixed||!controller
     $('next-volume').hidden=!controller||!hasNextVolume
     $('next-volume').querySelector('span').textContent=t(nextVolumeLabel)
     $('last-page-next').textContent=t(nextVolumeLabel)

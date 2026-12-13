@@ -56,7 +56,7 @@ main { overflow:hidden; min-height:0; position:relative; }
 #loading { padding:24px; line-height:1.5; }
 foliate-view { display:block; width:100%; max-width:780px; height:100%; margin-inline:auto; }
 foliate-view[data-fixed] { padding-inline:20px; }
-.scroll { position:relative; height:100%; overflow:auto; overscroll-behavior:contain; }
+.scroll { position:relative; height:100%; overflow:auto; overscroll-behavior:contain; overflow-anchor:none; }
 .chapter { position:relative; max-width:780px; margin:auto; }
 .chapter iframe { display:block; border:0; width:100%; }
 .image-reader { position:relative; height:100%; overflow:auto; text-align:center; }

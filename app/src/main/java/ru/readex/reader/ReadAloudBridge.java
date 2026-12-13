@@ -1,11 +1,14 @@
 package ru.readex.reader;
 
+import android.app.AlertDialog;
 import android.content.BroadcastReceiver;
+import android.content.SharedPreferences;
 import android.content.Context;
 import android.content.Intent;
 import android.content.IntentFilter;
 import android.net.Uri;
 import android.os.Build;
+import android.os.SystemClock;
 import android.webkit.WebMessage;
 import android.webkit.WebMessagePort;
 import android.webkit.WebView;
@@ -24,6 +27,7 @@ final class ReadAloudBridge {
     private final String book, title;
     private WebMessagePort port;
     private String session;
+    private AlertDialog timerDialog;
     private final BroadcastReceiver status=new BroadcastReceiver(){
         @Override public void onReceive(Context context,Intent intent){
             if(!ReadAloudService.reads(book))closePort();
@@ -39,7 +43,47 @@ final class ReadAloudBridge {
     }
 
     void refresh(){
-        web.evaluateJavascript("globalThis.setReadAloudActive?.("+ReadAloudService.reads(book)+")",null);
+        SleepTimer timer=ReadAloudService.timerFor(book);
+        if(timer==null&&timerDialog!=null)timerDialog.dismiss();
+        web.evaluateJavascript("globalThis.setReadAloudActive?.("+(timer!=null)+","+
+            (timer!=null&&timer.mode()!=SleepTimer.OFF)+")",null);
+        String position=ReadAloudService.finishedPosition(host,book);
+        if(position!=null)web.evaluateJavascript("globalThis.resumeAfterSpeech?.(JSON.parse("+JSONObject.quote(position)+"))",null);
+    }
+
+    void chooseSleepTimer(){
+        SleepTimer timer=ReadAloudService.timerFor(book);
+        if(timer==null||timerDialog!=null)return;
+        SharedPreferences prefs=host.getSharedPreferences("read-aloud",Context.MODE_PRIVATE);
+        boolean enabled=timer.mode()!=SleepTimer.OFF;
+        int selected=SleepTimer.optionIndex(enabled?timer.mode():prefs.getInt("lastTimer",30));
+        String[] options=new String[SleepTimer.OPTIONS.length];
+        for(int i=0;i<options.length;i++){
+            int choice=SleepTimer.OPTIONS[i];
+            options[i]=choice==SleepTimer.CHAPTER?host.getString(R.string.sleep_chapter):host.getString(R.string.short_minutes,choice);
+        }
+        String heading=host.getString(R.string.sleep_timer);
+        if(timer.mode()>0)heading=host.getString(R.string.sleep_remaining,
+            (timer.remaining(SystemClock.elapsedRealtime())+59_999)/60_000);
+        AlertDialog.Builder builder=host.dialog().setTitle(heading)
+            .setSingleChoiceItems(options,Math.max(0,selected),null)
+            .setNegativeButton(R.string.cancel,null)
+            .setPositiveButton(enabled?R.string.sleep_restart:R.string.sleep_start,(dialog,which)->{
+                if(timer!=ReadAloudService.timerFor(book))return;
+                int choice=SleepTimer.OPTIONS[((AlertDialog)dialog).getListView().getCheckedItemPosition()];
+                prefs.edit().putInt("lastTimer",choice).apply();
+                submit(command(ReadAloudService.TIMER).putExtra(ReadAloudService.TIMER,choice));
+            });
+        if(enabled)builder.setNeutralButton(R.string.sleep_disable,(dialog,which)->{
+            if(timer==ReadAloudService.timerFor(book))
+                submit(command(ReadAloudService.TIMER).putExtra(ReadAloudService.TIMER,SleepTimer.OFF));
+        });
+        timerDialog=builder.show();
+        timerDialog.setOnDismissListener(dialog->timerDialog=null);
+    }
+
+    void positionApplied(String session){
+        ReadAloudService.clearFinishedPosition(host,book,session);
     }
 
     void toggle(){
@@ -68,7 +112,7 @@ final class ReadAloudBridge {
 
     private void receive(String data){
         try{
-            if(data==null||data.length()>40_000)throw new JSONException("Invalid speech batch");
+            if(data==null||data.length()>200_000)throw new JSONException("Invalid speech batch");
             JSONObject message=new JSONObject(data);
             if(message.optBoolean("done")){
                 finish(message.optBoolean("error"));
@@ -77,14 +121,25 @@ final class ReadAloudBridge {
             JSONArray parts=message.getJSONArray("parts");
             if(parts.length()>12)throw new JSONException("Too many utterances");
             ArrayList<String> text=new ArrayList<>(parts.length());
+            ArrayList<String> anchors=new ArrayList<>(parts.length());
+            String entry=message.getString("entry");
+            int index=message.getInt("index");
+            int chapter=message.optInt("chapter",index);
+            if(index<0||entry.length()>16_384)throw new JSONException("Invalid speech location");
             for(int i=0;i<parts.length();i++){
-                String part=parts.getString(i);
+                JSONObject utterance=parts.getJSONObject(i);
+                String part=utterance.getString("text");
+                String anchor=utterance.getString("cfi");
                 if(part.length()>500)throw new JSONException("Utterance too long");
-                if(!part.trim().isEmpty())text.add(part);
+                if(!part.trim().isEmpty()){
+                    text.add(part);
+                    anchors.add(anchor.length()<=4096?anchor:"");
+                }
             }
             String language=message.optString("language");
             if(!text.isEmpty())submit(command(ReadAloudService.APPEND).putExtra("language",language)
-                .putStringArrayListExtra("parts",text));
+                .putExtra("index",index).putExtra("chapter",chapter).putExtra("entry",entry)
+                .putStringArrayListExtra("parts",text).putStringArrayListExtra("anchors",anchors));
         }catch(JSONException e){finish(true);}
     }
 
@@ -112,6 +167,7 @@ final class ReadAloudBridge {
     }
 
     void close(){
+        if(timerDialog!=null)timerDialog.dismiss();
         host.unregisterReceiver(status);
         if(port!=null)finish(true);
     }

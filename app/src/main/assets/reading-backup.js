@@ -44,6 +44,56 @@ export function linkReadingContent(storage,key,digest){
     storage.setItem('reading-source:'+digest,key)
 }
 
+export function readBinding(storage,id){
+    const entry=storage.getItem('archive-entry:'+id)??''
+    const key='position:'+id+(entry?':'+entry:'')
+    return {entry,digest:storage.getItem('reading-content:'+key)??''}
+}
+
+export function relinkReading(storage,previous,replacement,entry,digest,exact,revision){
+    const suffix=entry?':'+entry:''
+    const from='position:'+previous+suffix
+    const to='position:'+replacement+suffix
+    if(!positionKey.test(from)||!positionKey.test(to)||digest&&!/^[a-f0-9]{64}$/.test(digest))
+        throw new Error('Invalid reading binding')
+    const bookmarks='bookmarks:'
+    const binding='reading-content:'+to
+    const targetDigest=storage.getItem(binding)
+    const different=!!(digest&&targetDigest&&targetDigest!==digest)
+    const read=key=>JSON.parse(storage.getItem(key))
+    const previousPosition=read(from)
+    const previousNotes=read(bookmarks+from)??[]
+    const linked=digest?storage.getItem('reading-source:'+digest):null
+    const alternate=linked&&linked!==to&&positionKey.test(linked)?linked:null
+    const targetPosition=(different?null:read(to))??(alternate?read(alternate):null)
+    const currentNotes=(different?null:read(bookmarks+to))??(alternate?read(bookmarks+alternate):null)??[]
+    const changes=new Map([[readingBackupRevision,revision]])
+    if(different){
+        const detached='position:'+targetDigest.replace(/^(.{8})(.{4})(.{4})(.{4})(.{12}).*$/,'$1-$2-$3-$4-$5')
+        for(const prefix of ['',bookmarks]){
+            const value=storage.getItem(prefix+to)
+            if(value!==null)changes.set(prefix+detached,value)
+            changes.set(prefix+to,null)
+        }
+        changes.set('reading-source:'+targetDigest,detached)
+    }
+    const resume=exact&&position(previousPosition)?previousPosition:targetPosition
+    if(position(resume))changes.set(to,JSON.stringify(resume))
+    const notes=exact?previousNotes:previousNotes.filter(note=>note.quote?.trim()||note.note?.trim()).map(note=>{
+        const {page,highlightCfi,...copy}=note
+        return {...copy,position:{index:0,offset:0},
+            transferId:note.transferId??JSON.stringify(['relink',from,note]),
+            unlocated:note.quote?.trim()?'search':'missing'}
+    })
+    if(notes.length||currentNotes.length)changes.set(bookmarks+to,JSON.stringify(mergeBookmarks(notes,currentNotes,false)))
+    if(entry)changes.set('archive-entry:'+replacement,entry)
+    if(digest){
+        changes.set(binding,digest)
+        changes.set('reading-source:'+digest,to)
+    }
+    writeChanges(storage,changes)
+}
+
 export function exportReadingBackup(storage){
     const records={}
     for(let i=0;i<storage.length;i++){
@@ -119,11 +169,16 @@ export function importReadingBackup(storage,records,revision,preferLocal=false){
         if(previous!==next)changes.set(key,next)
     }
     changes.set(readingBackupRevision,revision)
+    writeChanges(storage,changes)
+}
+
+function writeChanges(storage,changes){
     const previous=new Map()
     try{
         for(const [key,value] of changes){
             const old=storage.getItem(key)
-            storage.setItem(key,value)
+            if(value===null)storage.removeItem(key)
+            else storage.setItem(key,value)
             previous.set(key,old)
         }
     }catch(error){

@@ -1,6 +1,11 @@
 package ru.readex.reader;
 
+import android.app.AlertDialog;
 import android.content.res.ColorStateList;
+import android.text.SpannableString;
+import android.text.Spanned;
+import android.text.style.ForegroundColorSpan;
+import android.text.style.RelativeSizeSpan;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
 import android.graphics.drawable.RippleDrawable;
@@ -25,6 +30,8 @@ import org.json.JSONObject;
 import java.io.File;
 import java.io.IOException;
 import java.util.ArrayList;
+import java.util.LinkedHashSet;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -47,7 +54,7 @@ public final class LibraryTransferActivity extends Surface {
     private Book current;
     private String entry;
     private boolean rarContainer;
-    private ArrayList<String> selection;
+    private ArrayList<String> selection,initialSelection;
     private LibraryTransfer.Preview preview;
     private LibraryTransfer.Item manual;
     private File exported;
@@ -64,7 +71,8 @@ public final class LibraryTransferActivity extends Surface {
         entry=getIntent().getStringExtra(ENTRY);
         rarContainer=entry!=null&&!entry.isEmpty()&&current!=null&&current.type().equals("RAR");
         if(entry==null || current!=null && !current.type().equals("ZIP"))entry="";
-        selection=getIntent().getStringArrayListExtra(BOOKS);
+        initialSelection=getIntent().getStringArrayListExtra(BOOKS);
+        selection=initialSelection;
         LinearLayout root=new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
         scroll=new ScrollView(this);
@@ -80,6 +88,7 @@ public final class LibraryTransferActivity extends Surface {
     private void home() {
         clearPreview();
         if(exported!=null){exported.delete();exported=null;}
+        if(initialSelection!=null){chooseExport();return;}
         heading(R.string.transfer_title);
         text(getString(R.string.transfer_intro));
         button(R.string.transfer_create,this::chooseExport);
@@ -89,8 +98,16 @@ public final class LibraryTransferActivity extends Surface {
     private void chooseExport() {
         heading(R.string.transfer_create);
         if(current!=null) text(entry.isEmpty()?current.displayTitle():entry);
-        else text(getString(selection==null?R.string.transfer_whole_library:R.string.files_selected_count,
-            selection==null?0:selection.size()));
+        else {
+            Button selected=button(R.string.transfer_whole_library,null);
+            selected.setText(exportLabel());
+            selected.setGravity(Gravity.START|Gravity.CENTER_VERTICAL);
+            selected.setCompoundDrawablePadding(dp(10));
+            android.graphics.drawable.Drawable arrow=getDrawable(R.drawable.library_disclosure).mutate();
+            arrow.setTint(appearance.accent);
+            selected.setCompoundDrawablesRelativeWithIntrinsicBounds(null,null,arrow,null);
+            selected.setOnClickListener(v->chooseBooks(selected));
+        }
         if(rarContainer)text(getString(R.string.transfer_rar_archive));
         CheckBox[] sections=sectionChoices(LibraryTransfer.ALL,current!=null?7:LibraryTransfer.ALL);
         TextView privacy=text(getString(R.string.transfer_private_notes));
@@ -103,7 +120,85 @@ public final class LibraryTransferActivity extends Surface {
         };
         for(CheckBox check:sections)if(check!=null)check.setOnCheckedChangeListener((v,value)->update.run());
         update.run();
-        button(R.string.transfer_settings_only,()->beginExport(LibraryTransfer.SETTINGS));
+        if(initialSelection==null)button(R.string.transfer_settings_only,()->beginExport(LibraryTransfer.SETTINGS));
+    }
+
+    private String exportLabel(){
+        return selection==null?getString(R.string.transfer_whole_library):
+            getString(R.string.files_selected_count,selection.size());
+    }
+
+    private void chooseBooks(Button button){
+        button.setEnabled(false);
+        // Keep the original scope. Unchecking a file here must not change the library selection.
+        work(()->{
+            Map<String,Book> library=LibraryTransfer.library(this);
+            BookEdits edits=new BookEdits(this);
+            List<Book> books=new ArrayList<>();
+            for(String id:initialSelection==null?library.keySet():initialSelection){
+                Book book=library.get(id);
+                if(book!=null)books.add(edits.apply(book));
+            }
+            return books;
+        },books->{
+            button.setEnabled(true);
+            if(page!=R.string.transfer_create||!button.isAttachedToWindow())return;
+            if(books.isEmpty()){alert(R.string.no_books_found);return;}
+            Set<String> selected=selection==null?null:new LinkedHashSet<>(selection);
+            boolean[] checked=new boolean[books.size()];
+            CharSequence[] labels=new CharSequence[books.size()];
+            Map<String,Integer> titles=new HashMap<>();
+            for(Book book:books)titles.merge(book.displayTitle(),1,Integer::sum);
+            for(int i=0;i<books.size();i++){
+                Book book=books.get(i);
+                checked[i]=selected==null||selected.contains(book.identity);
+                String title=book.displayTitle();
+                String detail=book.author;
+                if(titles.get(title)>1){
+                    String root=android.os.Environment.getExternalStorageDirectory().getAbsolutePath()+"/";
+                    detail=book.identity.startsWith(root)?book.identity.substring(root.length()):book.name;
+                }
+                SpannableString line=new SpannableString(detail.isEmpty()?title:title+"\n"+detail);
+                if(line.length()>title.length()){
+                    int start=title.length()+1;
+                    line.setSpan(new RelativeSizeSpan(.84f),start,line.length(),Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+                    line.setSpan(new ForegroundColorSpan(appearance.muted),start,line.length(),Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+                }
+                labels[i]=line;
+            }
+            AlertDialog picker=dialog().setTitle(R.string.transfer_book_list)
+                .setMultiChoiceItems(labels,checked,null)
+                .setNeutralButton(R.string.select_all,null)
+                .setNegativeButton(R.string.cancel,null)
+                .setPositiveButton(R.string.apply,(d,w)->{
+                    ArrayList<String> ids=new ArrayList<>();
+                    for(int i=0;i<checked.length;i++)if(checked[i])ids.add(books.get(i).identity);
+                    selection=ids;
+                    button.setText(exportLabel());
+                }).show();
+            Button all=picker.getButton(AlertDialog.BUTTON_NEUTRAL);
+            Runnable refresh=()->{
+                int count=0;
+                for(boolean value:checked)if(value)count++;
+                picker.setTitle(getString(R.string.files_selected_count,count));
+                picker.getButton(AlertDialog.BUTTON_POSITIVE).setEnabled(count>0);
+                all.setText(count==checked.length?R.string.unselect_all:R.string.select_all);
+            };
+            picker.getListView().setOnItemClickListener((parent,view,index,id)->{
+                checked[index]=picker.getListView().isItemChecked(index);
+                refresh.run();
+            });
+            all.setOnClickListener(v->{
+                boolean add=false;
+                for(boolean value:checked)if(!value){add=true;break;}
+                for(int i=0;i<checked.length;i++){
+                    checked[i]=add;
+                    picker.getListView().setItemChecked(i,add);
+                }
+                refresh.run();
+            });
+            refresh.run();
+        });
     }
 
     private void beginExport(int sections) {
@@ -441,7 +536,7 @@ public final class LibraryTransferActivity extends Surface {
             button.setTypeface(a.typeface,primary?Typeface.BOLD:Typeface.NORMAL);
             button.setPadding(dp(14),dp(12),dp(14),dp(12));
         });
-        button.setOnClickListener(view->action.run());
+        if(action!=null)button.setOnClickListener(view->action.run());
         LinearLayout.LayoutParams box=new LinearLayout.LayoutParams(-1,-2);
         box.topMargin=dp(10);
         pane.addView(button,box);
@@ -501,7 +596,8 @@ public final class LibraryTransferActivity extends Surface {
 
     @Override public void onBackPressed() {
         if(applying)return;
-        if(page==R.string.transfer_create||page==R.string.transfer_restore||page==R.string.transfer_ready)home();
+        if(initialSelection!=null&&page==R.string.transfer_create)finish();
+        else if(page==R.string.transfer_create||page==R.string.transfer_restore||page==R.string.transfer_ready)home();
         else super.onBackPressed();
     }
 

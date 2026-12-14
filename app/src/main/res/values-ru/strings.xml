@@ -1,7 +1,13 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="select_all">Выбрать всё</string>
+    <string name="unselect_all">Снять всё</string>
+    <string name="transfer_book_list">Книги в ZIP</string>
+    <string name="book_sources">Файлы и папки</string>
+    <string name="layout_list">Список</string>
+    <string name="layout_compact">Компактно</string>
+    <string name="scan_disabled">Поиск на устройстве выключен</string>
     <string name="scan_report">Итоги поиска книг</string>
-    <string name="scan_problems">Пропуски (%1$d) ›</string>
     <string name="scan_extra">Ещё записей — %1$d</string>
     <string name="scan_folder_denied">Не удалось прочитать папку. Проверь доступ.</string>
     <string name="scan_file_denied">Файл недоступен</string>
@@ -102,10 +108,9 @@
     <string name="app_update_check_failed">Не удалось проверить обновления. Проверьте подключение и попробуйте ещё раз.</string>
     <string name="app_update_no_browser">Браузер для скачивания обновления недоступен.</string>
     <string-array name="app_release_notes">
-        <item>В режиме обложек серии и группы открываются на отдельной полке. В списках они раскрываются на месте.</item>
-        <item>Серии, группы и копии можно показывать вместе. Группы книги отмечаются в одном списке.</item>
-        <item>Заметки и цитаты открываются с верхней панели библиотеки.</item>
-        <item>В итогах поиска видны пропущенные файлы и причины. Экран переноса использует тему читалки.</item>
+        <item>Открытие файлов, папки, поиск книг и исключения собраны под значком папки.</item>
+        <item>Удерживай серию или группу, чтобы выбрать отдельные книги или всю полку.</item>
+        <item>Список книг в ZIP можно проверить и изменить перед сохранением.</item>
     </string-array>
     <string name="launcher_icon">Значок приложения</string>
     <string name="launcher_icon_bookshelf">Корешки</string>
@@ -124,8 +129,8 @@
     <string name="delete">Удалить</string>
     <string name="restore">Вернуть</string>
     <string name="deleting_books">Удаляем выбранные книги…</string>
-    <string name="selection_copies">Книг %1$d, файлов %2$d</string>
-    <string name="files_selected_count">Выбрано %1$d</string>
+    <string name="selection_copies">Книг: %1$d\nФайлов: %2$d</string>
+    <string name="files_selected_count">Выбрано: %1$d</string>
     <string name="clear_selection">Снять выделение</string>
     <string name="selection_actions">Действия с выбранными книгами</string>
     <string name="book_selected">Выбрана</string>
@@ -134,9 +139,9 @@
     <string name="share_separate_files">Отдельные файлы</string>
     <string name="share_as_zip">Один ZIP-архив</string>
     <string name="preparing_share_archive">Готовим ZIP…</string>
-    <string name="files_count">Файлов — %1$d</string>
-    <string name="books_count">Книг — %1$d</string>
-    <string name="matches_count">Найдено — %1$d</string>
+    <string name="files_count">Файлов: %1$d</string>
+    <string name="books_count">Книг: %1$d</string>
+    <string name="matches_count">Найдено: %1$d</string>
     <string name="no_matches">Совпадений нет</string>
     <string name="empty_archive">Архив пуст</string>
     <string name="empty_group">В группе пока нет книг</string>
@@ -152,10 +157,10 @@
     <string name="library_layout">Вид библиотеки</string>
     <string name="library_view_details">Подробный список</string>
     <string name="library_view_covers">Обложки</string>
-    <string name="library_cover_collection">%1$s — %2$d</string>
+    <string name="library_cover_collection">%1$s: %2$d</string>
     <string name="library_view_compact">Компактный список</string>
     <string name="group_by_series">Объединять книги по сериям</string>
-    <string name="show_custom_groups">Объединять книги в ручные группы</string>
+    <string name="show_custom_groups">Показывать мои группы</string>
     <string name="show_copies_separately">Показывать копии отдельно</string>
     <string name="files">Файлы</string>
     <string name="done">Готово</string>
@@ -202,7 +207,7 @@
     <string name="add_exclusion">Добавить</string>
     <string name="exclusion_list">Чёрный список</string>
     <string name="use_defaults">По умолчанию</string>
-    <string name="scan_all_folders">Поиск во всех папках</string>
+    <string name="scan_all_folders">Искать на всём устройстве</string>
     <string name="all_files_access_explanation">Разрешите доступ ко всем файлам в настройках Android. «Почитай» прочитает названия книг во внутренней памяти и на SD-карте.</string>
     <string name="open_android_settings">Открыть настройки</string>
     <string name="scan_failed">Не удалось просканировать память</string>
@@ -211,7 +216,7 @@
     <string name="book_actions">Действия с книгой</string>
     <string name="group">Группа</string>
     <string name="series_with_author">Серия — %1$s</string>
-    <string name="volumes_count">Томов — %1$d</string>
+    <string name="volumes_count">Томов: %1$d</string>
     <string name="collection_expanded">Раскрыто</string>
     <string name="collection_collapsed">Свёрнуто</string>
     <string name="collection_selected_count">%1$s, выбрано %2$d</string>

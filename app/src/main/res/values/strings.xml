@@ -1,7 +1,13 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="select_all">Select all</string>
+    <string name="unselect_all">Deselect all</string>
+    <string name="transfer_book_list">Books in ZIP</string>
+    <string name="book_sources">Files and folders</string>
+    <string name="layout_list">List</string>
+    <string name="layout_compact">Compact</string>
+    <string name="scan_disabled">Device scan is off</string>
     <string name="scan_report">Book scan report</string>
-    <string name="scan_problems">Scan issues (%1$d) ›</string>
     <string name="scan_extra">%1$d more entries</string>
     <string name="scan_folder_denied">Could not read the folder. Check access.</string>
     <string name="scan_file_denied">File unavailable</string>
@@ -102,10 +108,9 @@
     <string name="app_update_check_failed">Couldn’t check for updates. Check your connection and try again.</string>
     <string name="app_update_no_browser">No browser is available to download the update.</string>
     <string-array name="app_release_notes">
-        <item>In cover view, series and groups open on a separate shelf. In lists they expand in place.</item>
-        <item>Series, custom groups and separate copies can be shown together. Edit multiple memberships at once.</item>
-        <item>Open notes and quotes from the library toolbar.</item>
-        <item>See skipped files in the scan report. Backup and restore use the reader theme.</item>
+        <item>Open files, manage folders, scan settings and exclusions from the folder button.</item>
+        <item>Hold a series or group to pick individual books or select the entire shelf.</item>
+        <item>Review and adjust the books in a ZIP before exporting.</item>
     </string-array>
     <string name="launcher_icon">App icon</string>
     <string name="launcher_icon_bookshelf">Spines</string>
@@ -134,9 +139,9 @@
     <string name="share_separate_files">Separate files</string>
     <string name="share_as_zip">One ZIP archive</string>
     <string name="preparing_share_archive">Preparing ZIP…</string>
-    <string name="files_count">Files — %1$d</string>
-    <string name="books_count">Books — %1$d</string>
-    <string name="matches_count">Matches — %1$d</string>
+    <string name="files_count">Files: %1$d</string>
+    <string name="books_count">Books: %1$d</string>
+    <string name="matches_count">Matches: %1$d</string>
     <string name="no_matches">No matches</string>
     <string name="empty_archive">The archive is empty</string>
     <string name="empty_group">No books in this group yet</string>
@@ -152,7 +157,7 @@
     <string name="library_layout">Library layout</string>
     <string name="library_view_details">Detailed list</string>
     <string name="library_view_covers">Cover grid</string>
-    <string name="library_cover_collection">%1$s — %2$d</string>
+    <string name="library_cover_collection">%1$s: %2$d</string>
     <string name="library_view_compact">Compact list</string>
     <string name="group_by_series">Group books by series</string>
     <string name="show_custom_groups">Show books in custom groups</string>
@@ -211,7 +216,7 @@
     <string name="book_actions">Book actions</string>
     <string name="group">Group</string>
     <string name="series_with_author">Series — %1$s</string>
-    <string name="volumes_count">Volumes — %1$d</string>
+    <string name="volumes_count">Volumes: %1$d</string>
     <string name="collection_expanded">Expanded</string>
     <string name="collection_collapsed">Collapsed</string>
     <string name="collection_selected_count">%1$s, %2$d selected</string>

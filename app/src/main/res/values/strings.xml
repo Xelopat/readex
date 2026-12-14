@@ -110,6 +110,7 @@
     <string name="app_update_check_failed">Couldn’t check for updates. Check your connection and try again.</string>
     <string name="app_update_no_browser">No browser is available to download the update.</string>
     <string-array name="app_release_notes">
+        <item>Auto-scroll now lets WebView animate the text between reading position updates.</item>
         <item>Auto-scroll requests 60 Hz to reduce power use while maintaining your reading pace.</item>
         <item>Auto-read scrolls in smaller steps and eases into speed changes as text density varies.</item>
         <item>Recent books now shows covers, authors and reading progress.</item>

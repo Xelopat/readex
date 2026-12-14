@@ -80,3 +80,48 @@ test('final fractional scroll is committed on pause and the end cannot run away'
     atBottom.finish()
     assert.equal(layer.style.transform,'')
 })
+
+test('compositor motion preserves fractional progress on late ticks and partial pause',()=>{
+    let y=200,now=0,current
+    const density=1.875
+    const surface={
+        get scrollTop(){return y},
+        set scrollTop(value){y=Math.round(value*density)/density},
+        scrollHeight:5000,clientHeight:800
+    }
+    const layer={style:{},ownerDocument:{timeline:{get currentTime(){return now}}},
+        animate(frames,options){
+            assert.equal(options.easing,'linear')
+            assert.equal(options.fill,'both')
+            const start=-parseFloat(frames[0].transform.split(',')[1])
+            assert.ok(Math.abs(y+start-(200+now*.014))<1e-6)
+            current={get currentTime(){return now-this.startTime},cancel(){current=null}}
+            return current
+        }
+    }
+    const motion=scrollMotion(surface,layer)
+    for(const delta of [500,512,730,510,550,600,520,560]){
+        assert.ok(motion.animate(14))
+        now+=delta
+        assert.ok(Math.abs(motion.checkpoint()-delta*.014)<1e-6)
+        assert.equal(current,null)
+    }
+    motion.animate(14)
+    now+=247
+    motion.finish()
+    assert.equal(current,null)
+    assert.ok(Math.abs(y-200-now*.014)<=.5/density)
+    assert.equal(layer.style.willChange,'')
+})
+
+test('delayed compositor checkpoint cannot scroll past the last line',()=>{
+    const layer={style:{},ownerDocument:{timeline:{currentTime:0}},animate:()=>({currentTime:6000,cancel(){}})}
+    const surface={scrollHeight:920,clientHeight:800,scrollTop:115}
+    const motion=scrollMotion(surface,layer)
+    assert.ok(motion.animate(20))
+    assert.equal(motion.checkpoint(),5)
+    assert.equal(surface.scrollTop,120)
+    assert.equal(motion.animate(20),false)
+    motion.finish()
+    assert.equal(surface.scrollTop,120)
+})

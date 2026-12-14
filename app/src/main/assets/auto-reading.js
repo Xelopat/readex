@@ -14,7 +14,19 @@ export function screenSeconds(words,wpm){
 // Keep the viewport on real scroll coordinates for bookmarks, chapter loading
 // and resume. Between commits only the content layer moves, at subpixel precision.
 export function scrollMotion(surface,layer){
-    let shift=0,stalled=0
+    let shift=0,stalled=0,animation,rate,duration
+    // A transform animation runs on the compositor between position saves.
+    // Use its own time, including on pause, instead of assuming that timers
+    // have fired on schedule.
+    function sample(){
+        if(!animation)return 0
+        const elapsed=Math.min(duration,Math.max(0,animation.currentTime??0))
+        const distance=elapsed*rate
+        shift+=distance
+        animation.cancel()
+        animation=null
+        return distance
+    }
     layer.style.willChange='transform'
     function commit(){
         const before=surface.scrollTop
@@ -26,6 +38,27 @@ export function scrollMotion(surface,layer){
         return moved>0
     }
     return {
+        animate:typeof layer.animate==='function'?velocity=>{
+            rate=velocity/1000
+            const left=surface.scrollHeight-surface.clientHeight-surface.scrollTop-shift
+            if(left<=0)return false
+            // Leave headroom for delayed callbacks but never run past the end.
+            duration=Math.min(1200,left/rate)
+            const transform=y=>'translate3d(0,'+(-y)+'px,0)'
+            animation=layer.animate([
+                {transform:transform(shift)},
+                {transform:transform(shift+rate*duration)}
+            ],{duration,fill:'both',easing:'linear'})
+            // Align successive segments to the same frame clock, avoiding a
+            // one-frame hold each time the scroll position is committed.
+            animation.startTime=layer.ownerDocument.timeline.currentTime
+            return true
+        }:null,
+        checkpoint(){
+            const distance=sample()
+            if(!commit()&&shift>=1)return null
+            return distance
+        },
         move(delta){
             shift+=delta
             if(shift>=8){
@@ -36,6 +69,7 @@ export function scrollMotion(surface,layer){
             return true
         },
         finish(){
+            sample()
             commit()
             layer.style.transform=''
             layer.style.willChange=''
@@ -143,6 +177,30 @@ export function createAutoReading({preferences,save,context,screenWords,ready,en
         const height=$('stage').clientHeight
         let last,velocity=height/seconds(),target=velocity,distance=0
         motion=beginScroll()
+        const updateTarget=()=>{
+            if(distance<height/3)return
+            distance=0
+            // A few lines next to an illustration must not accelerate the
+            // whole viewport several times over.
+            target=Math.max(velocity*.8,Math.min(velocity*1.25,height/seconds()))
+        }
+        if(motion.animate){
+            const checkpoint=now=>{
+                if(!ready()||end()){stop();return}
+                if(last!=null){
+                    const moved=motion.checkpoint()
+                    if(moved==null||end()){stop();return}
+                    distance+=moved
+                    updateTarget()
+                    velocity+=(target-velocity)*(1-Math.exp(-(now-last)/2000))
+                }
+                last=now
+                if(!motion.animate(velocity)){stop();return}
+                timer=setTimeout(()=>{frame=requestAnimationFrame(checkpoint)},500)
+            }
+            frame=requestAnimationFrame(checkpoint)
+            return
+        }
         const tick=now=>{
             if(!scrollFrameDue(now,last)){
                 frame=requestAnimationFrame(tick)
@@ -154,12 +212,7 @@ export function createAutoReading({preferences,save,context,screenWords,ready,en
             velocity=step.speed
             if(!motion.move(step.pixels)){stop();return}
             distance+=step.pixels
-            if(distance>=height/3){
-                distance=0
-                // A few lines next to an illustration must not accelerate the
-                // whole viewport several times over.
-                target=Math.max(velocity*.8,Math.min(velocity*1.25,height/seconds()))
-            }
+            updateTarget()
             frame=requestAnimationFrame(tick)
         }
         frame=requestAnimationFrame(tick)

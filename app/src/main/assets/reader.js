@@ -8,8 +8,8 @@ import {scrollGuard} from './scroll-guard.js'
 import {defaults,appearanceCatalog,normalizeOptions,layoutSettings,readerCss,backgroundStyle,darkTheme,fontStyle} from './reader-appearance.js'
 import {searchBook} from './reader-search.js'
 import {tapPageDirection,oneHandTapScale,visibleLineAnchor,fastScrollReturn,collectChapterTargets,chapterMarkRatios} from './reader-navigation.js'
-import {bookmarkColor,bookmarkColors,defaultBookmarkColor,paintQuoteHighlights} from './reader-highlights.js'
-import {createPunctuationSelection} from './reader-selection.js'
+import {bookmarkColor,bookmarkColors,defaultBookmarkColor,paintQuoteHighlights,quoteAtPoint} from './reader-highlights.js'
+import {createPunctuationSelection,keepFirstWordSelection} from './reader-selection.js'
 import {connectImageViewer,prepareIllustrations,settleVisibleIllustrations} from './reader-images.js'
 import {prepareSpeech,visibleSpeechStart} from './reader-speech.js'
 import {readPreparedBook,savePreparedBook} from './prepared-book.js'
@@ -507,13 +507,59 @@ function appendSeriesContinuation(parent,interactive=true){
     continuation.attachShadow({mode:'closed'}).append(button)
     parent.append(continuation)
 }
+function sizeBookmarkSheet(){
+    const dialog=$('quote-editor').open?$('quote-editor'):$('bookmarks'),view=window.visualViewport
+    if(!dialog.open||!view)return
+    const keyboard=Math.max(0,innerHeight-view.height-view.offsetTop)
+    dialog.style.setProperty('--keyboard',keyboard+'px')
+}
+window.visualViewport?.addEventListener('resize',sizeBookmarkSheet)
+window.visualViewport?.addEventListener('scroll',sizeBookmarkSheet)
+function openQuote(target){
+    const source=bookmarkKey(),dialog=$('quote-editor')
+    const note=$('quote-note'),color=$('quote-color')
+    let chosen=bookmarkColor(target.color)
+    const updateColor=name=>{
+        chosen=name
+        setBookmarkColorButton(color,name)
+        dialog.style.setProperty('--quote-color',bookmarkColors[name])
+    }
+    updateColor(chosen)
+    color.onclick=()=>chooseBookmarkColor(color,chosen,updateColor)
+    $('quote-text').textContent=target.quote
+    note.value=target.note||''
+    $('quote-form').onsubmit=event=>{
+        event.preventDefault()
+        if(source!==bookmarkKey())return
+        const bookmarks=stored(source,[])
+        const current=bookmarks.find(b=>target.noteId?b.noteId===target.noteId:
+            b.quote===target.quote&&b.position.index===target.position.index&&
+            b.position.cfi===target.position.cfi&&b.highlightCfi===target.highlightCfi)
+        if(current){
+            current.note=note.value.trim()
+            current.color=chosen
+            save(source,bookmarks)
+            controller?.refreshHighlights?.()
+        }
+        dialog.close()
+    }
+    $('quote-menu').onclick=()=>{
+        dialog.close()
+        setControlsVisible(true)
+    }
+    showDialog(dialog)
+    $('quote-text').scrollTop=0
+    sizeBookmarkSheet()
+}
 function showBookmarks(){
     $('bookmark-note').value=''
     newBookmarkColor=defaultBookmarkColor
     setBookmarkColorButton($('bookmark-new-color'),newBookmarkColor)
     clearBookmarkUndo()
     paintBookmarks()
+    $('bookmark-entries').scrollTop=0
     showDialog($('bookmarks'))
+    sizeBookmarkSheet()
 }
 const bookmarkKey=()=>'bookmarks:'+key
 function clearBookmarkUndo(){
@@ -549,19 +595,23 @@ function chooseBookmarkColor(button,current,change){
 }
 function paintBookmarks(){
     const bookmarks=stored(bookmarkKey(),[])
-    $('bookmarks-empty').hidden=bookmarks.length>0
+    $('bookmark-count').textContent=bookmarks.length||''
+    $('bookmarks-empty').hidden=bookmarks.length>0||!!removedBookmark
     const entries=$('bookmark-entries')
     entries.replaceChildren()
     bookmarks.forEach((bookmark,i)=>{
         const row=document.createElement('div'), jump=document.createElement('button'), remove=document.createElement('button')
         row.className='bookmark-entry'
+        jump.className='bookmark-jump'
         const place=bookmark.unlocated?t('bookmark_fragment_unlocated'):
             bookmark.page?t('page_number',bookmark.page):t('section_number',bookmark.position.index+1)
         const description=bookmark.note||bookmark.quote||place
-        jump.textContent=description.length>200?description.slice(0,200).replace(/[\uD800-\uDBFF]$/,'')+'…':description
+        const summary=document.createElement('span')
+        summary.textContent=description
+        jump.append(summary)
         if(description!==place){
             const detail=document.createElement('small')
-            detail.textContent=place
+            detail.textContent=bookmark.page&&!bookmark.unlocated?t('page_short',bookmark.page):place
             jump.append(detail)
         }
         jump.onclick=()=>{
@@ -609,6 +659,7 @@ function addBookmark(){
     storeBookmark({position:{...position},page:pageNumber(),note:note.value.trim(),color:newBookmarkColor})
     note.value='';note.blur()
     paintBookmarks()
+    $('bookmark-entries').scrollTop=0
 }
 function selectedExcerpt(doc){
     const selection=doc?.getSelection()
@@ -973,74 +1024,7 @@ function tapPageAt(x){
     if(direction)requestTurn(direction)
     else toggleControls()
 }
-function keepFirstWordSelection(doc){
-    let touch, punctuationTimer
-    const hits=(range,x,y,gap=0)=>[...range.getClientRects()].some(rect=>
-        x>=rect.left-gap&&x<=rect.right+gap&&y>=rect.top&&y<=rect.bottom)
-    const apply=selection=>{
-        if(!touch||!selection)return
-        const {range,time,punctuation}=touch
-        touch=null
-        clearTimeout(punctuationTimer)
-        if(performance.now()-time>1800||!range.startContainer.isConnected)return
-        if(punctuation){
-            if(selection.type!=='Range')punctuationSelection.show(doc,range)
-            return
-        }
-        const actual=selection.rangeCount?selection.getRangeAt(0):null
-        if(actual?.startContainer!==range.startContainer||actual.endContainer!==range.endContainer||
-            actual.startOffset!==range.startOffset||actual.endOffset!==range.endOffset){
-            selection.setBaseAndExtent(range.startContainer,range.startOffset,range.endContainer,range.endOffset)
-        }
-    }
-    doc.addEventListener('touchstart',event=>{
-        touch=null
-        clearTimeout(punctuationTimer)
-        if(event.touches.length!==1)return
-        const {clientX:x,clientY:y}=event.touches[0]
-        const selection=doc.getSelection()
-        if(selection?.type==='Range'&&hits(selection.getRangeAt(0),x,y,4))return
-        const at=doc.elementFromPoint(x,y),paragraph=at?.closest('p')
-        if(!paragraph||at.closest('a[href]'))return
-        const words=doc.createTreeWalker(paragraph,NodeFilter.SHOW_TEXT)
-        let seenFirstCharacter=false
-        for(let node=words.nextNode();node;node=words.nextNode()){
-            const firstCharacter=node.data.match(/\S/u)
-            if(!firstCharacter)continue
-            if(!seenFirstCharacter&&!/[\p{L}\p{N}]/u.test(firstCharacter[0])){
-                const range=doc.createRange()
-                range.setStart(node,firstCharacter.index)
-                range.setEnd(node,firstCharacter.index+firstCharacter[0].length)
-                if(hits(range,x,y,3)){
-                    touch={range,x,y,punctuation:true,time:performance.now()}
-                    punctuationTimer=setTimeout(()=>apply(doc.getSelection()),550)
-                    break
-                }
-            }
-            seenFirstCharacter=true
-            const first=node.data.match(/[\p{L}\p{M}\p{N}]+(?:[’'-][\p{L}\p{M}\p{N}]+)*/u)
-            if(!first)continue
-            const range=doc.createRange()
-            range.setStart(node,first.index)
-            range.setEnd(node,first.index+first[0].length)
-            if(hits(range,x,y,3))touch={range,x,y,time:performance.now()}
-            break
-        }
-    },{passive:true})
-    doc.addEventListener('touchmove',event=>{
-        if(!touch)return
-        const point=event.touches[0]
-        if(event.touches.length!==1||Math.hypot(point.clientX-touch.x,point.clientY-touch.y)>8){
-            touch=null
-            clearTimeout(punctuationTimer)
-        }
-    },{passive:true})
-    doc.addEventListener('touchend',()=>clearTimeout(punctuationTimer),{passive:true})
-    doc.addEventListener('selectionchange',()=>{
-        const selection=doc.getSelection()
-        if(selection?.type==='Range')apply(selection)
-    })
-}
+const selectionDelay=Number(new URLSearchParams(location.search).get('hold'))||500
 function prepareReadingDocument(doc){
     setTextLanguage(doc)
     prepareIllustrations(doc)
@@ -1051,8 +1035,11 @@ function preparePaginatedDocument(doc,index,interactive){
         appendSeriesContinuation(doc.body,interactive)
 }
 function frameActions(doc,swiped){
-    doc.addEventListener('pointerdown',punctuationSelection.dismiss,{capture:true,passive:true})
-    keepFirstWordSelection(doc)
+    let dismissedSelection=false
+    doc.addEventListener('pointerdown',()=>{
+        dismissedSelection=punctuationSelection.dismiss()
+    },{capture:true,passive:true})
+    keepFirstWordSelection(doc,punctuationSelection,selectionDelay)
     const illustration=event=>!bookFixed&&event.target.closest?.('img,svg.readex-illustration')
     const openImage=(event,image)=>{
         if(!image||!showIllustration(image))return false
@@ -1065,8 +1052,8 @@ function frameActions(doc,swiped){
     })
     doc.addEventListener('click',event=>{
         const selection=doc.getSelection()
-        if(selection?.type!=='Range')return
-        selection.removeAllRanges()
+        if(!dismissedSelection&&selection?.type!=='Range')return
+        if(!punctuationSelection.isActive())selection?.removeAllRanges()
         event.preventDefault()
         event.stopImmediatePropagation()
     },{capture:true})
@@ -1079,6 +1066,13 @@ function frameActions(doc,swiped){
         }
         if(e.target.closest?.('a[href]'))return
         if(openImage(e,illustration(e)))return
+        const quote=quoteAtPoint(doc,e.clientX,e.clientY)
+        if(quote){
+            e.preventDefault()
+            e.stopImmediatePropagation()
+            openQuote(quote)
+            return
+        }
         const frame=doc.defaultView?.frameElement
         const viewport=$('stage').getBoundingClientRect()
         const x=(e.clientX+(frame?.getBoundingClientRect().left??viewport.left)-viewport.left)/viewport.width
@@ -1132,8 +1126,9 @@ async function paginated(at,overlap,opening){
     if(!bookFixed){
         configurePaginator(view.renderer,css(false),view.clientWidth,settings)
         const swiped=addPageScroll(view)
+        keepFirstWordSelection(view,punctuationSelection,selectionDelay,()=>view.renderer.getContents()[0]?.doc)
         view.addEventListener('click',event=>{
-            if(swiped()||dismissPanel())return
+            if(swiped()||punctuationSelection.isActive()||dismissPanel())return
             const stage=$('stage').getBoundingClientRect()
             tapPageAt((event.clientX-stage.left)/stage.width)
         })

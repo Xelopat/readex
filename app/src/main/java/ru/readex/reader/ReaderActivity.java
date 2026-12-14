@@ -458,7 +458,7 @@ public class ReaderActivity extends Surface {
         // A changed fragment alone keeps the existing reader document and its in-memory position.
         String backup=readingBackupRevision==null?"":"&backup="+Uri.encode(readingBackupRevision);
         String anchor=note==null?"":"&note="+Uri.encode(note);
-        web.loadUrl(ROOT+"/reader.html?lang="+getString(R.string.ui_language_tag)+backup+anchor+"#"+Uri.encode(book.name)+"&"+id+"&"+
+        web.loadUrl(ROOT+"/reader.html?lang="+getString(R.string.ui_language_tag)+"&hold="+ViewConfiguration.getLongPressTimeout()+backup+anchor+"#"+Uri.encode(book.name)+"&"+id+"&"+
             Uri.encode(getIntent().getStringExtra("title")==null?book.name:getIntent().getStringExtra("title"))+"&"+
             Uri.encode(getIntent().getStringExtra("author")==null?"":getIntent().getStringExtra("author"))+"&"+
             (recreated||getIntent().getBooleanExtra("resume",false)?"1":"0")+"&"+

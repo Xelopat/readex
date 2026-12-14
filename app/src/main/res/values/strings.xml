@@ -110,10 +110,8 @@
     <string name="app_update_check_failed">Couldn’t check for updates. Check your connection and try again.</string>
     <string name="app_update_no_browser">No browser is available to download the update.</string>
     <string-array name="app_release_notes">
-        <item>Hold a series or group to select all its books in place.</item>
-        <item>Choose a folder when refreshing with device-wide scanning off.</item>
-        <item>Restored the original paper texture and refreshed series covers and bookmarks.</item>
-        <item>Identical files are preserved separately during transfer.</item>
+        <item>Improved selection at the start of paragraphs, including dashes, quotation marks and drop caps.</item>
+        <item>Bookmarks are more compact. Tap a highlighted quote to add a note or change its color.</item>
     </string-array>
     <string name="launcher_icon">App icon</string>
     <string name="launcher_icon_bookshelf">Spines</string>

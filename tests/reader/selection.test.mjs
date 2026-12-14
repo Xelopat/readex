@@ -1,7 +1,68 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {paintQuoteHighlights,quoteAtPoint} from '../../app/src/main/assets/reader-highlights.js'
-import {openingTokens} from '../../app/src/main/assets/reader-selection.js'
+import {tapPageDirection} from '../../app/src/main/assets/reader-navigation.js'
+import {openingTokens,tokenAt,toolbarY,selectionBand,selectionSpeed,wordBoundary} from '../../app/src/main/assets/reader-selection.js'
+
+test('pressing inside a word preserves hyphens, accents and punctuation boundaries',()=>{
+    for(const text of ['Привет','кое-кто','Книга','читатель','e\u0301lan','📚','по\u00adчитай']){
+        const line='Я — '+text+'!'
+        for(let i=4;i<4+text.length;i++)assert.deepEqual(tokenAt(line,i),[4,4+text.length])
+        assert.deepEqual(tokenAt(line,2),[2,3])
+        assert.equal(tokenAt(line,3),undefined)
+        assert.deepEqual(tokenAt(line,line.length-1),[line.length-1,line.length])
+    }
+})
+
+test('toolbar moves below the top line, above the bottom line and between distant handles',()=>{
+    assert.equal(toolbarY(24,46,24,730),78)
+    assert.equal(toolbarY(705,730,24,730),625)
+    assert.equal(toolbarY(100,120,24,730),152)
+    const y=toolbarY(25,729,24,730)
+    assert.ok(y>80&&y+48<675)
+})
+
+test('tap boundaries use actual screen percentages in both orientations and hand layouts',()=>{
+    for(const width of [320,360,411,720,1080,1440,2340]){
+        const direction=(x,scheme)=>tapPageDirection(x/width,scheme,false,.65,.15,.24,.18)
+        for(const x of [Math.floor(width*.24)-1,Math.ceil(width*.24)+1,Math.floor(width*.42)-1,Math.ceil(width*.42)+1]){
+            const expected=x<width*.24?1:x<width*.42?-1:0
+            assert.equal(direction(x,'left'),expected)
+            assert.equal(direction(width-x,'right'),expected)
+        }
+        assert.equal(direction(.65*width-1,'standard'),-1)
+        assert.equal(direction(.65*width+1,'standard'),0)
+        assert.equal(direction(.85*width-1,'standard'),0)
+        assert.equal(direction(.85*width+1,'standard'),1)
+    }
+})
+
+test('continuous selection fills the line endings and paragraph gap in either direction',()=>{
+    const first={x:57,top:40,bottom:63},last={x:110,top:175,bottom:198}
+    assert.deepEqual(selectionBand(first,last,12,348),[
+        [57,40],[348,40],[348,172],[110,172],[110,198],[12,198],[12,66],[57,66]])
+    const rtl=selectionBand(first,last,12,348,true)
+    assert.equal(rtl[1][0],12)
+    assert.equal(rtl[5][0],348)
+    assert.deepEqual(selectionBand(first,{...first,x:62},12,348),[[57,40],[62,40],[62,63],[57,63]])
+})
+
+test('edge scrolling is symmetric, accelerates and stops away from either edge',()=>{
+    assert.equal(Math.abs(selectionSpeed(300,24,704)),0)
+    assert.equal(selectionSpeed(670,24,704),-selectionSpeed(58,24,704))
+    assert.ok(selectionSpeed(695,24,704)>selectionSpeed(670,24,704))
+    assert.equal(selectionSpeed(770,24,704),selectionSpeed(704,24,704))
+})
+
+test('initial sweep snaps the moving boundary outward without including adjacent punctuation',()=>{
+    const line='— Кто-то, прочитай!'
+    assert.equal(wordBoundary(line,4,-1),2)
+    assert.equal(wordBoundary(line,4,1),8)
+    assert.equal(wordBoundary(line,13,1),18)
+    assert.equal(wordBoundary(line,13,-1),10)
+    assert.equal(wordBoundary(line,1,1),1)
+    assert.equal(wordBoundary(line,8,1),8)
+})
 
 const targets=text=>openingTokens(text).map(([start,end])=>text.slice(start,end))
 

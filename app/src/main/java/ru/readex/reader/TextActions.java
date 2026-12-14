@@ -1,0 +1,238 @@
+package ru.readex.reader;
+
+import android.app.SearchManager;
+import android.content.*;
+import android.content.pm.*;
+import android.graphics.drawable.Drawable;
+import android.view.*;
+import android.widget.*;
+import java.util.*;
+import java.util.function.Consumer;
+
+/** Device-local bindings. Never deserialize or launch arbitrary components from a book or a backup. */
+final class TextActions {
+    static final String BOOKMARK="bookmark", COPY="copy", TRANSLATE="translate", SHARE="share", WEB="web";
+    private static final String PREFS="selection-toolbar", SLOTS="slots", HIDDEN="hidden", TRANSLATOR="translator";
+    private final SharedPreferences prefs;
+    private final Set<String> hidden;
+    private final ArrayList<Item> order=new ArrayList<>();
+    private final ArrayList<Item> translators=new ArrayList<>();
+    private final Surface host;
+    private final LinkedHashMap<String,Item> items=new LinkedHashMap<>();
+    final ArrayList<Item> pinned=new ArrayList<>();
+    final Item more;
+    static final class Item {
+        final String id,label;
+        final int drawable;
+        final ResolveInfo app;
+        Item(String id,String label,int drawable,ResolveInfo app){
+            this.id=id;this.label=label;this.drawable=drawable;this.app=app;
+        }
+        Drawable icon(Context c,int tint){
+            if(app!=null)return app.loadIcon(c.getPackageManager());
+            Drawable d=c.getDrawable(drawable).mutate();
+            d.setTint(tint);
+            return d;
+        }
+    }
+
+    private Item builtin(String id,int label,int drawable){
+        Item item=new Item(id,host.getString(label),drawable,null);
+        items.put(id,item);
+        return item;
+    }
+    private static Intent processText(){
+        return new Intent(Intent.ACTION_PROCESS_TEXT).setType("text/plain");
+    }
+    TextActions(Surface host){
+        this.host=host;
+        prefs=host.getSharedPreferences(PREFS,0);
+        hidden=new HashSet<>(prefs.getStringSet(HIDDEN,Collections.emptySet()));
+        builtin(BOOKMARK,R.string.add_bookmark,R.drawable.selection_bookmark);
+        builtin(COPY,R.string.text_selection_copy,R.drawable.selection_copy);
+        builtin(TRANSLATE,R.string.text_selection_translate,R.drawable.selection_translate);
+        builtin(SHARE,R.string.text_selection_share,R.drawable.library_share);
+        builtin(WEB,R.string.text_selection_web,R.drawable.selection_search);
+        more=new Item("more",host.getString(R.string.text_selection_more),R.drawable.library_more,null);
+        PackageManager pm=host.getPackageManager();
+        List<ResolveInfo> apps=pm.queryIntentActivities(processText(),PackageManager.MATCH_DEFAULT_ONLY);
+        for(ResolveInfo info:apps){
+            ActivityInfo a=info.activityInfo;
+            // PackageManager already resolves enabled components, including per-user
+            // overrides for activities disabled in the original manifest (e.g. Gemini).
+            if(!a.exported||a.permission!=null&&host.checkSelfPermission(a.permission)!=PackageManager.PERMISSION_GRANTED)continue;
+            String key=new ComponentName(a.packageName,a.name).flattenToString();
+            String label=info.loadLabel(pm).toString().replaceAll("[\\r\\n]+"," ").trim();
+            Item item=new Item(key,label,0,info);
+            items.put(key,item);
+            if(a.packageName.equals("com.samsung.android.app.interpreter")||a.packageName.contains("translat")||
+                label.toLowerCase(Locale.ROOT).matches(".*(перевести|перевод|translate).*"))translators.add(item);
+        }
+        for(String id:prefs.getString(SLOTS,"bookmark|copy|translate|share").split("\\|")){
+            Item item=items.get(id);
+            if(item!=null&&!hidden.contains(id)&&!pinned.contains(item)&&pinned.size()<4)pinned.add(item);
+        }
+        for(String id:prefs.getString("order","").split("\\|")){
+            Item item=items.get(id);
+            if(item!=null&&!order.contains(item))order.add(item);
+        }
+        for(Item item:items.values())if(!order.contains(item))order.add(item);
+        if(pinned.isEmpty()&&!hasOverflow())hidden.remove(COPY);
+    }
+    static void reset(Context c){c.getSharedPreferences(PREFS,0).edit().clear().apply();}
+    List<Item> overflowItems(){
+        ArrayList<Item> other=new ArrayList<>(order);
+        other.removeAll(pinned);
+        other.removeIf(item->hidden.contains(item.id));
+        return other;
+    }
+    List<Item> hiddenItems(){
+        ArrayList<Item> result=new ArrayList<>();
+        for(Item item:items.values())if(hidden.contains(item.id))result.add(item);
+        return result;
+    }
+    void overflow(Consumer<Item> run){
+        List<Item> other=overflowItems();
+        if(!other.isEmpty())choose(R.string.text_selection_actions,other,null,run);
+    }
+    boolean hasOverflow(){return !overflowItems().isEmpty();}
+
+    private void store(Runnable refresh){
+        ArrayList<String> ids=new ArrayList<>();
+        for(Item selected:pinned)ids.add(selected.id);
+        ArrayList<String> sorted=new ArrayList<>();
+        for(Item item:order)sorted.add(item.id);
+        prefs.edit().putString(SLOTS,String.join("|",ids)).putString("order",String.join("|",sorted))
+            .putStringSet(HIDDEN,new HashSet<>(hidden)).apply();
+        refresh.run();
+    }
+    void move(Item item,boolean toBar,Item target,Runnable refresh){
+        if(item==target)return;
+        List<Item> other=overflowItems();
+        boolean wasPinned=pinned.contains(item);
+        List<Item> destination=toBar?pinned:other;
+        int index=target==null?destination.size():destination.indexOf(target);
+        if(index<0)return;
+        if(toBar&&!wasPinned&&pinned.size()==4){
+            // The row under the finger trades places with the incoming action.
+            Item replaced=pinned.set(Math.min(index,3),item);
+            other.set(other.indexOf(item),replaced);
+        }else{
+            pinned.remove(item);
+            other.remove(item);
+            destination.add(Math.min(index,destination.size()),item);
+        }
+        order.removeAll(other);
+        order.addAll(0,other);
+        store(refresh);
+    }
+    void configure(Item item,Runnable refresh){
+        boolean onBar=pinned.contains(item);
+        String[] places={host.getString(onBar&&pinned.size()>1?R.string.text_selection_swap:R.string.text_selection_toolbar),
+            host.getString(R.string.text_selection_more),host.getString(R.string.text_selection_hide)};
+        int current=onBar?0:hidden.contains(item.id)?2:1;
+        host.dialog().setTitle(item.label).setSingleChoiceItems(places,current,(dialog,index)->{
+            dialog.dismiss();
+            if(index==0&&(onBar||pinned.size()==4)){
+                if(onBar&&pinned.size()==1)return;
+                choose(onBar?R.string.text_selection_swap:R.string.text_selection_replace,pinned,null,old->{
+                    if(onBar)Collections.swap(pinned,pinned.indexOf(item),pinned.indexOf(old));
+                    else pinned.set(pinned.indexOf(old),item);
+                    hidden.remove(item.id);
+                    store(refresh);
+                });
+                return;
+            }
+            if(index==current)return;
+            if(index==2&&pinned.size()+overflowItems().size()==1){toast(R.string.text_selection_last);return;}
+            pinned.remove(item);
+            if(index==0)pinned.add(item);
+            if(index==2)hidden.add(item.id);else hidden.remove(item.id);
+            store(refresh);
+        }).setNegativeButton(android.R.string.cancel,null).show();
+    }
+
+    private Item preferred(){
+        Item item=items.get(prefs.getString(TRANSLATOR,""));
+        return translators.contains(item)?item:null;
+    }
+    String translatorLabel(){
+        if(translators.size()<2&&preferred()==null)return null;
+        Item item=preferred();
+        return item==null?host.getString(R.string.text_selection_ask):item.label;
+    }
+    void chooseTranslator(Runnable refresh){
+        ArrayList<Item> choices=new ArrayList<>(translators);
+        choices.add(0,new Item("",host.getString(R.string.text_selection_ask),R.drawable.selection_translate,null));
+        choose(R.string.text_selection_translator,choices,preferred()==null?choices.get(0):preferred(),item->{
+            prefs.edit().putString(TRANSLATOR,item.id).apply();
+            refresh.run();
+        });
+    }
+    private void choose(int title,List<Item> options,Item selected,Consumer<Item> run){
+        ArrayAdapter<Item> adapter=new ArrayAdapter<Item>(host,0,options){
+            @Override public View getView(int i,View recycled,ViewGroup parent){
+                Item item=options.get(i);
+                TextView name=new TextView(host);
+                name.setText(item.label);
+                name.setTypeface(host.appearance.typeface);
+                name.setTextSize(16);
+                name.setTextColor(host.appearance.ink);
+                name.setGravity(Gravity.CENTER_VERTICAL);
+                name.setMinHeight(host.dp(52));
+                name.setPaddingRelative(host.dp(22),host.dp(8),host.dp(16),host.dp(8));
+                name.setCompoundDrawablePadding(host.dp(14));
+                Drawable icon=item.icon(host,host.appearance.accent);
+                icon.setBounds(0,0,host.dp(24),host.dp(24));
+                name.setCompoundDrawablesRelative(icon,null,null,null);
+                if(item==selected)name.setBackgroundColor(host.appearance.pressed);
+                return name;
+            }
+        };
+        android.app.AlertDialog.Builder picker=host.dialog().setTitle(title);
+        CheckBox remember=new CheckBox(host);
+        if(options==translators){
+            remember.setText(R.string.text_selection_remember);
+            remember.setTextColor(host.appearance.ink);
+            LinearLayout footer=new LinearLayout(host);
+            footer.setPadding(host.dp(18),0,host.dp(18),0);
+            footer.addView(remember,new LinearLayout.LayoutParams(-1,host.dp(50)));
+            picker.setView(footer);
+        }
+        picker.setAdapter(adapter,(d,i)->{
+            Item choice=options.get(i);
+            if(remember.isChecked())prefs.edit().putString(TRANSLATOR,choice.id).apply();
+            run.accept(choice);
+        })
+            .setNegativeButton(android.R.string.cancel,null).show();
+    }
+    void send(Item item,String text,Runnable done){
+        if(text==null||text.isEmpty())return;
+        if(text.length()>100000){toast(R.string.text_selection_long);return;}
+        if(TRANSLATE.equals(item.id)){
+            Item preferred=preferred();
+            if(preferred!=null)send(preferred,text,done);
+            else if(translators.isEmpty())toast(R.string.text_selection_no_translation);
+            else if(translators.size()==1)send(translators.get(0),text,done);
+            else choose(R.string.text_selection_translate,translators,null,t->send(t,text,done));
+            return;
+        }
+        try{
+            if(COPY.equals(item.id)){
+                host.getSystemService(ClipboardManager.class).setPrimaryClip(ClipData.newPlainText("",text));
+                if(android.os.Build.VERSION.SDK_INT<33)toast(R.string.text_selection_copied);
+            }else if(WEB.equals(item.id)){
+                host.startActivity(new Intent(Intent.ACTION_WEB_SEARCH).putExtra(SearchManager.QUERY,text));
+            }else if(SHARE.equals(item.id)){
+                Intent send=new Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT,text);
+                host.startActivity(Intent.createChooser(send,null));
+            }else if(item.app!=null){
+                ActivityInfo a=item.app.activityInfo;
+                host.startActivity(processText().setClassName(a.packageName,a.name)
+                    .putExtra(Intent.EXTRA_PROCESS_TEXT_READONLY,true).putExtra(Intent.EXTRA_PROCESS_TEXT,text));
+            }else return;
+            done.run();
+        }catch(ActivityNotFoundException|SecurityException e){toast(R.string.text_selection_unavailable);}
+    }
+    private void toast(int id){Toast.makeText(host,id,Toast.LENGTH_SHORT).show();}
+}

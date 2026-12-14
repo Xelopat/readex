@@ -3,7 +3,7 @@ import {t} from './i18n.js'
 const asset=async name=>(await fetch(new URL(name,import.meta.url))).json()
 const [themeData,fontCatalog]=await Promise.all([asset('./reading-palette.json'),asset('./font-catalog.json')])
 const palette={...themeData.light,...themeData.dark}
-export const defaults={theme:'paper',dayTheme:'paper',nightTheme:'night',themeScheduleEnabled:false,themeDarkAt:1320,themeLightAt:420,textColorDay:null,textColorNight:null,face:'sans',font:18,leading:1.4,indent:1.25,align:'justify',hyphenation:true,inline:12,block:9,guard:false,guardConfigured:true,volumeKeys:'system',volumeHoldScroll:true,remoteForwardKey:null,remoteBackKey:null,tapZones:'standard',tapZoneLeftWidth:32,tapZoneRightWidth:32,keepScreenOn:false,hideStatusBar:false,hideNavigationBar:false,progressDisplay:'pages',chapterMarks:true,returnSeconds:30,returnScrollScreens:2,penScroll:'off',penHoldSpeed:160,penMotionSensitivity:100}
+export const defaults={theme:'paper',dayTheme:'paper',nightTheme:'night',themeScheduleEnabled:false,themeDarkAt:1320,themeLightAt:420,textColorDay:null,textColorNight:null,face:'sans',font:18,leading:1.4,indent:1.25,align:'justify',hyphenation:true,inline:12,block:9,guard:false,guardConfigured:true,systemSelection:false,volumeKeys:'system',volumeHoldScroll:true,remoteForwardKey:null,remoteBackKey:null,tapZones:'standard',tapZoneLeftWidth:32,tapZoneRightWidth:32,tapZoneNextWidth:24,tapZonePreviousWidth:18,keepScreenOn:false,hideStatusBar:false,hideNavigationBar:false,progressDisplay:'pages',chapterMarks:true,returnSeconds:30,returnScrollScreens:2,penScroll:'off',penHoldSpeed:160,penMotionSensitivity:100}
 const fonts={
     sans:[t('system_sans'),'system-ui,sans-serif'],
     serif:[t('system_serif'),'"Noto Serif",serif'],
@@ -42,12 +42,21 @@ export function normalizeOptions(values){
         options[key]=Number.isFinite(width)?Math.min(maxTapTotal-minTapWidth,Math.max(minTapWidth,Math.round(width))):defaults[key]
     }
     options.tapZoneRightWidth=Math.min(options.tapZoneRightWidth,maxTapTotal-options.tapZoneLeftWidth)
+    // Older versions scaled the two regular widths when one-handed controls were used.
+    const handWidth=(key,legacy)=>{
+        const value=Number(values[key]??legacy)
+        return Number.isFinite(value)?Math.min(70,Math.max(10,Math.round(value))):defaults[key]
+    }
+    options.tapZoneNextWidth=handWidth('tapZoneNextWidth',options.tapZoneRightWidth*.75)
+    options.tapZonePreviousWidth=Math.min(80-options.tapZoneNextWidth,
+        handWidth('tapZonePreviousWidth',options.tapZoneLeftWidth*.5625))
     delete options.tapZoneWidth
     if(!['off','hold','motion'].includes(options.penScroll))options.penScroll=defaults.penScroll
     const holdSpeed=Number(options.penHoldSpeed??defaults.penHoldSpeed)
     options.penHoldSpeed=Number.isFinite(holdSpeed)?Math.min(480,Math.max(40,Math.round(holdSpeed/10)*10)):defaults.penHoldSpeed
     const motionSensitivity=Number(options.penMotionSensitivity??defaults.penMotionSensitivity)
     options.penMotionSensitivity=Number.isFinite(motionSensitivity)?Math.min(250,Math.max(50,Math.round(motionSensitivity/25)*25)):defaults.penMotionSensitivity
+    options.systemSelection=options.systemSelection===true
     options.keepScreenOn=options.keepScreenOn===true
     for(const key of ['hideStatusBar','hideNavigationBar'])
         options[key]=(values[key]??values.hideSystemBars)===true

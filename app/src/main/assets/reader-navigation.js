@@ -1,11 +1,9 @@
-export const oneHandTapScale={next:.75,previous:.5625}
-
-export function tapPageDirection(x,scheme,rtl=false,leftWidth=.32,rightWidth=leftWidth){
+// Fractions of the entire reading viewport, measured from the active edge.
+export function tapPageDirection(x,scheme,rtl=false,leftWidth=.32,rightWidth=leftWidth,next=.24,previous=.18){
     if(scheme==='left'||scheme==='right'){
         const edge=scheme==='left'?x:1-x
-        const next=rightWidth*oneHandTapScale.next
         if(edge<next)return 1
-        if(edge<next+leftWidth*oneHandTapScale.previous)return -1
+        if(edge<next+previous)return -1
         return 0
     }
     const direction=x<leftWidth?-1:x>1-rightWidth?1:0

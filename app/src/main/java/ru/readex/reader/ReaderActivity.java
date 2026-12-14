@@ -73,6 +73,7 @@ public class ReaderActivity extends Surface {
     private static final int BOOKMARK_SELECTION_ACTION=0x52444558;
     private int pageTone=PAPER,coverColor=PANEL_COLOR,statusInset;
     private boolean menuExpanded,readerLaunched,readerReady,readerCanScroll,hideStatusBar,hideNavigationBar,leaving;
+    private SelectionToolbar selectionToolbar;
     private ActionMode readingSelection;
     private boolean readerForeground;
     private String readingBackupRevision;
@@ -139,6 +140,7 @@ public class ReaderActivity extends Surface {
             !leaving&&!openingSettings&&!dialogOpen&&readingSelection==null,()->readerCanScroll,
             ()->!ReadAloudService.reads(book.identity));
         pageTurn=new ReadingPageTurn(this,root,web);
+        selectionToolbar=new SelectionToolbar(this,root,web);
         selectionSlop=ViewConfiguration.get(this).getScaledTouchSlop();
         loadCoverColor();
         WebSettings cfg=web.getSettings();cfg.setJavaScriptEnabled(true);cfg.setDomStorageEnabled(true);
@@ -189,7 +191,13 @@ public class ReaderActivity extends Surface {
                         paintStatusIcons();
                         if("1".equals(uri.getQueryParameter("save"))&&r.hasGesture())saveReadingOptions();
                     }
+                    if("/reader-selection".equals(uri.getPath())&&readerReady){
+                        dialogOpen=true;
+                        readingButtons.cancel();
+                        selectionToolbar.position(uri);
+                    }
                     if("/reader-overlay".equals(uri.getPath())){
+                        selectionToolbar.hide();
                         dialogOpen="1".equals(uri.getQueryParameter("open"));
                         if(dialogOpen){
                             readingButtons.cancel();
@@ -691,6 +699,7 @@ public class ReaderActivity extends Surface {
         if(web!=null)web.evaluateJavascript("globalThis.setReadingClock?.("+activeAppMillis()+","+readerForeground+")",null);
     }
     @Override public boolean dispatchTouchEvent(MotionEvent event) {
+        if(selectionToolbar!=null)selectionToolbar.touch(event);
         ActionMode selection=selectionTap(event);
         if(selection!=null){
             MotionEvent cancel=MotionEvent.obtain(event);
@@ -806,6 +815,10 @@ public class ReaderActivity extends Surface {
     private WebResourceResponse fail(int code){return new WebResourceResponse("text/plain","utf-8",code,"Unavailable",Collections.emptyMap(),new ByteArrayInputStream(new byte[0]));}
     @Override protected void onPause(){
         readerForeground=false;
+        if(selectionToolbar!=null){
+            selectionToolbar.invalidate();
+            web.evaluateJavascript("globalThis.dismissPassage?.()",null);
+        }
         frameCheckGeneration++;
         frameChecks.removeCallbacksAndMessages(this);
         syncReadingClock();

@@ -7,9 +7,9 @@ import {ReadingPace,ActiveReadingTime,elapsedLabel,typicalReadingSpeed,readingSp
 import {scrollGuard} from './scroll-guard.js'
 import {defaults,appearanceCatalog,normalizeOptions,layoutSettings,readerCss,backgroundStyle,darkTheme,fontStyle} from './reader-appearance.js'
 import {searchBook} from './reader-search.js'
-import {tapPageDirection,oneHandTapScale,visibleLineAnchor,fastScrollReturn,collectChapterTargets,chapterMarkRatios} from './reader-navigation.js'
+import {tapPageDirection,visibleLineAnchor,fastScrollReturn,collectChapterTargets,chapterMarkRatios} from './reader-navigation.js'
 import {bookmarkColor,bookmarkColors,defaultBookmarkColor,paintQuoteHighlights,quoteAtPoint} from './reader-highlights.js'
-import {createPunctuationSelection,keepFirstWordSelection} from './reader-selection.js'
+import {createPassageSelection,watchSelection} from './reader-selection.js'
 import {connectImageViewer,prepareIllustrations,settleVisibleIllustrations} from './reader-images.js'
 import {prepareSpeech,visibleSpeechStart} from './reader-speech.js'
 import {readPreparedBook,savePreparedBook} from './prepared-book.js'
@@ -58,7 +58,7 @@ let readingSpeeds=readingSpeedSamples(stored(speedKey,[]))
 let bookReadingSpeeds=[],sectionWords,elapsed,elapsedStorageKey,elapsedTimer,speechActive=false
 function readingActive(){
     return !!controller&&foreground&&!document.hidden&&!speechActive&&!rendering&&!navigationPending&&!sliderPreview&&
-        document.body.classList.contains('reading')&&!document.querySelector('dialog[open]')&&!punctuationSelection.isActive()
+        document.body.classList.contains('reading')&&!document.querySelector('dialog[open]')&&!passageSelection.isActive()
 }
 function syncElapsed(input=false,flush=false){
     if(!elapsed||hasRestoredReadingBackup())return
@@ -78,7 +78,8 @@ let sliderPreview, removedBookmark
 let newBookmarkColor=defaultBookmarkColor
 let speechPreparation,pendingSpeechPosition,applyingSpeechSession
 let scrollLockedUntil=0
-const punctuationSelection=createPunctuationSelection($('punctuation-selection'),$('stage'),bookmarkSelectedText,syncDialogState)
+const usePassageSelection=()=>!settings.systemSelection&&!bookFixed&&CSS.supports('clip-path','polygon(0 0,1px 0,0 1px)')&&!!document.caretRangeFromPoint
+const passageSelection=createPassageSelection($('passage-selection'),$('stage'),bookmarkSelectedText,syncDialogState,usePassageSelection,flowForSelection)
 
 globalThis.setReadAloudActive=(active,timed)=>{
     if(speechActive!==active){
@@ -423,7 +424,7 @@ function paintChapterMarks(){
 function syncDialogState(){
     resetReadingInterval()
     const dialog=document.querySelector('dialog[open]')
-    const visible=!!dialog||punctuationSelection.isActive()
+    const visible=!!dialog||passageSelection.isActive()
     if(visible===overlayOpen)return
     overlayOpen=visible
     location.href='/reader-overlay?open='+Number(visible)+(dialog?.id==='image-viewer'?'&image=1':'')
@@ -632,6 +633,13 @@ function addBookmark(){
     $('bookmark-entries').scrollTop=0
 }
 function selectedExcerpt(doc){
+    const custom=passageSelection.rangeFor(doc)
+    if(custom){
+        const range=custom.cloneRange(),anchor=range.cloneRange()
+        anchor.collapse(true)
+        const quote=globalThis.selectedPassage().trim().replace(/\s+/g,' ')
+        return quote?{range,anchor,quote}:null
+    }
     const selection=doc?.getSelection()
     if(!selection?.rangeCount||selection.isCollapsed)return
     const text=selection.toString().trim().replace(/\s+/g,' ')
@@ -761,7 +769,8 @@ function setTextLanguage(doc){
     const sample=[...doc.querySelectorAll('p')].slice(0,6).map(p=>p.textContent.slice(0,300)).join(' ')
     if(/[А-Яа-яЁё]{4}/.test(sample))root.setAttribute('lang','ru')
 }
-const css=scroll=>readerCss(settings,scroll,true)
+const css=scroll=>readerCss(settings,scroll,true)+
+    (usePassageSelection()?'html,body,body *:not(input,textarea){-webkit-user-select:none!important;user-select:none!important}':'')
 globalThis.setReadingInset=pixels=>{
     document.documentElement.style.setProperty('--status-inset',Math.max(0,Number(pixels)||0)/devicePixelRatio+'px')
 }
@@ -798,6 +807,18 @@ function scrollReader(pixels,changingLayout=false){
     if(changingLayout)noteReadingInput()
     else noteScrollInput()
     controller.scrollByPen(pixels,!changingLayout)
+}
+async function flowForSelection(gesture,range,anchor){
+    if(!inPages||bookFixed||rendering)return
+    // Keep the original iframe alive until the finger lifts. The browser still
+    // delivers this gesture to it, even after the scrolling view takes over.
+    const marker=controller?.selectionMarker?.(range,anchor)
+    if(!marker)return
+    inPages=false
+    gesture.selection=true
+    location.href='/reader-turn-interrupt'
+    await render(gesture)
+    return controller?.restoreSelection?.(marker)
 }
 async function scrollFromPage(pixels,gesture){
     if(bookFixed||!pixels)return
@@ -887,8 +908,7 @@ function toggleNight(){
     applyTheme(true)
     controller?.style?.()
 }
-globalThis.readingOptions=()=>({options:settings,defaults,catalog:{...appearanceCatalog,
-    tapZoneScale:oneHandTapScale},typography:!fixed&&!bookFixed,entry:activeArchiveEntry})
+globalThis.readingOptions=()=>({options:settings,defaults,catalog:appearanceCatalog,typography:!fixed&&!bookFixed,entry:activeArchiveEntry})
 globalThis.setReadingOrientation=mode=>{screenOrientation=mode}
 function applyProgressDisplay(){
     const hidden=settings.progressDisplay==='hidden'
@@ -897,6 +917,7 @@ function applyProgressDisplay(){
 }
 globalThis.applyReadingOptions=values=>{
     const next=normalizeOptions({...settings,...values})
+    const selectionChanged=next.systemSelection!==settings.systemSelection
     const progressChanged=next.progressDisplay!==settings.progressDisplay
     const marksChanged=next.chapterMarks!==settings.chapterMarks
     const reflow=['face','align','hyphenation',...layoutSettings].some(key=>next[key]!==settings[key])||
@@ -914,7 +935,7 @@ globalThis.applyReadingOptions=values=>{
     if(progressChanged)applyProgressDisplay()
     if(reflow&&(controller||rendering))void render()
     else {
-        if(recolor||textRecolor)controller?.style?.()
+        if(recolor||textRecolor||selectionChanged)controller?.style?.()
         if(marksChanged)paintChapterMarks()
         if(progressChanged)paintPages()
     }
@@ -969,7 +990,7 @@ function addPageScroll(target){
         if(!gesture||touch.identifier!==gesture.id)return
         if(!gesture.dragging){
             const dy=Math.abs(touch.screenY-gesture.y),dx=Math.abs(touch.screenX-gesture.x)
-            if(dy<12||dy<=dx*1.25||target.getSelection?.()?.toString()||
+            if(dy<12||dy<=dx*1.25||passageSelection.isActive()||target.getSelection?.()?.toString()||
                 activePanel||document.querySelector('dialog[open]'))return
         }
         if(event.cancelable)event.preventDefault()
@@ -990,7 +1011,8 @@ function addPageScroll(target){
     return ()=>Date.now()-last<350
 }
 function tapPageAt(x){
-    const direction=tapPageDirection(x,settings.tapZones,book?.dir==='rtl',settings.tapZoneLeftWidth/100,settings.tapZoneRightWidth/100)
+    const direction=tapPageDirection(x,settings.tapZones,book?.dir==='rtl',settings.tapZoneLeftWidth/100,settings.tapZoneRightWidth/100,
+        settings.tapZoneNextWidth/100,settings.tapZonePreviousWidth/100)
     if(direction)requestTurn(direction)
     else toggleControls()
 }
@@ -1007,9 +1029,9 @@ function preparePaginatedDocument(doc,index,interactive){
 function frameActions(doc,swiped){
     let dismissedSelection=false
     doc.addEventListener('pointerdown',()=>{
-        dismissedSelection=punctuationSelection.dismiss()
+        dismissedSelection=passageSelection.dismiss()
     },{capture:true,passive:true})
-    keepFirstWordSelection(doc,punctuationSelection,selectionDelay)
+    watchSelection(doc,passageSelection,selectionDelay)
     const illustration=event=>!bookFixed&&event.target.closest?.('img,svg.readex-illustration')
     const openImage=(event,image)=>{
         if(!image||!showIllustration(image))return false
@@ -1023,7 +1045,7 @@ function frameActions(doc,swiped){
     doc.addEventListener('click',event=>{
         const selection=doc.getSelection()
         if(!dismissedSelection&&selection?.type!=='Range')return
-        if(!punctuationSelection.isActive())selection?.removeAllRanges()
+        if(!passageSelection.isActive())selection?.removeAllRanges()
         event.preventDefault()
         event.stopImmediatePropagation()
     },{capture:true})
@@ -1096,9 +1118,9 @@ async function paginated(at,overlap,opening){
     if(!bookFixed){
         configurePaginator(view.renderer,css(false),view.clientWidth,settings)
         const swiped=addPageScroll(view)
-        keepFirstWordSelection(view,punctuationSelection,selectionDelay,()=>view.renderer.getContents()[0]?.doc)
+        watchSelection(view,passageSelection,selectionDelay,()=>view.renderer.getContents()[0]?.doc)
         view.addEventListener('click',event=>{
-            if(swiped()||punctuationSelection.isActive()||dismissPanel())return
+            if(swiped()||passageSelection.isActive()||dismissPanel())return
             const stage=$('stage').getBoundingClientRect()
             tapPageAt((event.clientX-stage.left)/stage.width)
         })
@@ -1128,6 +1150,13 @@ async function paginated(at,overlap,opening){
         await goToPosition(at)
     return {
         hasOverlap,
+        selectionMarker:(range,anchor)=>{
+            const item=view.renderer.getContents().find(entry=>entry.doc===range.startContainer.ownerDocument)
+            if(!item)return
+            try{
+                return {index:item.index,range:view.getCFI(item.index,range),anchor:anchor&&view.getCFI(item.index,anchor)}
+            }catch{}
+        },
         step:d=>d<0?view.prev():view.next(),
         goto:href=>view.goTo(href),
         goToPosition,
@@ -1416,6 +1445,15 @@ async function continuous(at,opening,sectionHeights){
     for(const host of chapters)observer.observe(host)
     return {
         overlapPosition,
+        restoreSelection:marker=>{
+            const doc=active.get(marker.index)?.frame?.contentDocument
+            if(!doc)return
+            try{
+                const resolve=cfi=>cfi&&nav.resolveCFI(cfi)?.anchor?.(doc)
+                const range=resolve(marker.range),anchor=resolve(marker.anchor)
+                if(range&&!range.collapsed&&(!marker.anchor||anchor))return {doc,range,anchor}
+            }catch{}
+        },
         goto,
         goToPosition,
         loadVisible,
@@ -1712,7 +1750,7 @@ async function openPreview(href,label){
 globalThis.closeReadingDialog=()=>{
     const dialog=Array.from(document.querySelectorAll('dialog[open]')).at(-1)
     if(dialog){dialog.close();return true}
-    if(punctuationSelection.dismiss())return true
+    if(passageSelection.dismiss())return true
     if(dismissPanel())return true
     if(document.body.classList.contains('reading'))return false
     toggleControls()
@@ -1759,7 +1797,7 @@ async function measureLayout(width,height,signal,cacheKey,sectionHeights){
 }
 async function render(gesture,overlap,opening=false){
     if(rendering){renderQueued=true;return}
-    punctuationSelection.dismiss()
+    if(!gesture?.selection)passageSelection.dismiss()
     rendering=true
     syncElapsed()
     const stage=$('stage')

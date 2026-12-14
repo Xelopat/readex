@@ -68,7 +68,7 @@ public final class ReadingSettingsActivity extends Surface {
     private static final int BACKGROUND_TAB=0,TEXT_TAB=1,CONTROLS_TAB=2;
     private static final int PICK_FONT=1,PICK_DAY_BACKGROUND=2,PICK_NIGHT_BACKGROUND=3,EXPORT_PROFILE=4,IMPORT_PROFILE=5;
     private enum Page {
-        TAPS(R.string.page_tap_zones),
+        SELECTION(R.string.text_selection_title), TAPS(R.string.page_tap_zones),
         RETURN(R.string.return_to_reading_settings), VOLUME(R.string.volume_keys), REMOTE(R.string.reading_remote),
         PEN(R.string.s_pen_controls), DISPLAY(R.string.reading_display_settings), PROGRESS(R.string.reading_progress_settings),
         PROFILE(R.string.reading_profile_settings), THEME_SCHEDULE(R.string.theme_schedule);
@@ -303,6 +303,7 @@ public final class ReadingSettingsActivity extends Surface {
         section(getString(R.string.controls));
         heading(R.string.touch_and_gestures);
         tapSummary=pageRow(Page.TAPS);
+        if(typography)navigationRow(Page.SELECTION.title,null,()->openPage(Page.SELECTION));
         returnSummary=pageRow(Page.RETURN);
         divider(list);
         heading(R.string.buttons_and_remotes);
@@ -455,6 +456,7 @@ public final class ReadingSettingsActivity extends Surface {
         if(previewPanel!=null)previewPanel.setVisibility(View.GONE);
         list=detail;
         switch(next){
+            case SELECTION:addSelectionSettings();break;
             case TAPS:addTapSettings();break;
             case RETURN:
                 hint(R.string.return_to_reading_settings_hint);
@@ -514,6 +516,7 @@ public final class ReadingSettingsActivity extends Surface {
         if(tapZoneEditor!=null){
             screen.removeView(tapZoneEditor.overlay());
             tapZoneEditor=null;
+            zoneReset=null;
         }
         page=null;
         detail.removeAllViews();
@@ -527,6 +530,83 @@ public final class ReadingSettingsActivity extends Surface {
         showTab(selectedSection);
     }
 
+    private void addSelectionSettings(){
+        Switch system=toggle(R.string.text_selection_system,"systemSelection",false);
+        LinearLayout slots=new LinearLayout(this);
+        slots.setOrientation(LinearLayout.VERTICAL);
+        list.addView(slots,new LinearLayout.LayoutParams(-1,-2));
+        system.setOnCheckedChangeListener((button,checked)->{
+            update("systemSelection",checked);
+            slots.setVisibility(checked?View.GONE:View.VISIBLE);
+        });
+        slots.setVisibility(system.isChecked()?View.GONE:View.VISIBLE);
+        fillSelectionSlots(slots);
+    }
+    private void fillSelectionSlots(LinearLayout slots){
+        slots.removeAllViews();
+        TextActions actions=new TextActions(this);
+        String translator=actions.translatorLabel();
+        if(translator!=null){
+            TextView value=text(translator,13,MUTED);
+            slots.addView(makeSettingsRow(R.string.text_selection_translator,value,null,true,
+                ()->actions.chooseTranslator(()->fillSelectionSlots(slots))));
+        }
+        TextView hint=text(getString(R.string.text_selection_help),14,MUTED);
+        hint.setPadding(0,dp(8),0,dp(14));
+        slots.addView(hint);
+        LinearLayout groups=new LinearLayout(this);
+        groups.setOrientation(LinearLayout.VERTICAL);
+        slots.addView(groups);
+        Runnable refresh=()->fillSelectionSlots(slots);
+        TextActionDrag drag=new TextActionDrag(this,scroll,groups,actions,refresh);
+        addActionGroup(groups,actions,R.string.text_selection_toolbar,actions.pinned,drag,refresh);
+        addActionGroup(groups,actions,R.string.text_selection_more,actions.overflowItems(),drag,refresh);
+        addActionGroup(groups,actions,R.string.text_selection_hidden,actions.hiddenItems(),null,refresh);
+        divider(slots);
+        TextView reset=text(getString(R.string.text_selection_reset),15,GREEN);
+        reset.setGravity(Gravity.CENTER);
+        reset.setMinHeight(dp(52));
+        reset.setOnClickListener(v->{TextActions.reset(this);fillSelectionSlots(slots);});
+        ripple(reset);
+        slots.addView(reset,new LinearLayout.LayoutParams(-1,-2));
+    }
+    private void addActionGroup(LinearLayout slots,TextActions actions,int title,java.util.List<TextActions.Item> items,
+                                TextActionDrag drag,Runnable refresh){
+        if(items.isEmpty()&&drag==null)return;
+        boolean toolbar=title==R.string.text_selection_toolbar;
+        TextView label=text(getString(title),14,GREEN);
+        label.setPadding(0,dp(12),0,dp(4));
+        slots.addView(label);
+        if(drag!=null)drag.group(label,toolbar);
+        for(TextActions.Item item:items){
+            TextView name=text(item.label,16,INK);
+            name.setGravity(Gravity.CENTER_VERTICAL);
+            name.setMinHeight(dp(48));
+            name.setPaddingRelative(dp(8),dp(6),dp(8),dp(6));
+            name.setCompoundDrawablePadding(dp(16));
+            Drawable icon=item.icon(this,appearance.accent);
+            icon.setBounds(0,0,dp(24),dp(24));
+            name.setCompoundDrawablesRelative(icon,null,null,null);
+            LinearLayout row=new LinearLayout(this);
+            row.setGravity(Gravity.CENTER_VERTICAL);
+            row.addView(name,new LinearLayout.LayoutParams(0,-2,1));
+            row.setOnClickListener(v->actions.configure(item,refresh));
+            row.setFocusable(true);
+            row.setContentDescription(item.label);
+            ripple(name);
+            if(drag!=null){
+                ImageView grip=new ImageView(this);
+                grip.setScaleType(ImageView.ScaleType.CENTER);
+                grip.setImageResource(R.drawable.selection_grip);
+                grip.setColorFilter(appearance.muted);
+                grip.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+                row.addView(grip,new LinearLayout.LayoutParams(dp(48),dp(48)));
+                drag.attach(row,grip,toolbar,item);
+            }
+            slots.addView(row,new LinearLayout.LayoutParams(-1,-2));
+        }
+    }
+    private ImageButton zoneReset;
     private void addTapSettings(){
         choice(R.string.tap_zone_layout,"tapZones",TAP_LABELS,TAP_MODES);
         divider(list);
@@ -537,17 +617,18 @@ public final class ReadingSettingsActivity extends Surface {
         heading.addView(text(label,16,INK),new LinearLayout.LayoutParams(0,-2,1));
         heading.addView(reset,new LinearLayout.LayoutParams(dp(48),dp(48)));
         list.addView(heading);
-        int leftDefault=defaults.optInt("tapZoneLeftWidth"),rightDefault=defaults.optInt("tapZoneRightWidth");
-        tapZoneEditor=new TapZoneEditor(this,settings.optString("tapZones"),settings.optInt("tapZoneLeftWidth",leftDefault),
-            settings.optInt("tapZoneRightWidth",rightDefault),catalog.optJSONObject("tapZoneScale"),(left,right)->{
-                try{settings.put("tapZoneLeftWidth",left).put("tapZoneRightWidth",right);}
-                catch(JSONException e){throw new IllegalArgumentException(e);}
-                setResetEnabled(reset,left!=leftDefault||right!=rightDefault);
-                updatePreview();
-            });
-        setResetEnabled(reset,tapZoneEditor.leftWidth()!=leftDefault||tapZoneEditor.rightWidth()!=rightDefault);
-        reset.setOnClickListener(v->tapZoneEditor.setWidths(leftDefault,rightDefault));
-        list.addView(tapZoneEditor,new LinearLayout.LayoutParams(-1,-2));
+        tapZoneEditor=new TapZoneEditor(this,settings,defaults,()->{
+            setResetEnabled(reset,!tapZoneEditor.isDefault());
+            updatePreview();
+        });
+        setResetEnabled(reset,!tapZoneEditor.isDefault());
+        reset.setOnClickListener(v->tapZoneEditor.reset());
+        zoneReset=reset;
+        LinearLayout.LayoutParams fullWidth=new LinearLayout.LayoutParams(-1,-2);
+        fullWidth.leftMargin=-list.getPaddingLeft();
+        fullWidth.rightMargin=-list.getPaddingRight();
+        list.setClipToPadding(false);
+        list.addView(tapZoneEditor,fullWidth);
         screen.addView(tapZoneEditor.overlay(),new FrameLayout.LayoutParams(-1,-1));
         if(scrollable)toggle(R.string.fast_swipe_protection,"guard",false);
     }
@@ -1425,6 +1506,7 @@ public final class ReadingSettingsActivity extends Surface {
         ReadingThemeSchedule.clearOverride(this);
         storeOptions(this,settings);
         ReadingBrightness.useSystemBrightness(this);
+        TextActions.reset(this);
         ReaderActivity.resetOrientation(this);
         recreate();
     }
@@ -1517,7 +1599,10 @@ public final class ReadingSettingsActivity extends Surface {
         try{settings.put(key,value);}
         catch(JSONException e){throw new IllegalArgumentException(e);}
         if("theme".equals(key)||"face".equals(key))applyAppearance(settings);
-        if("tapZones".equals(key)&&tapZoneEditor!=null)tapZoneEditor.setScheme(settings.optString(key));
+        if("tapZones".equals(key)&&tapZoneEditor!=null){
+            tapZoneEditor.setScheme(settings.optString(key));
+            setResetEnabled(zoneReset,!tapZoneEditor.isDefault());
+        }
         if(ReadingThemeSchedule.ENABLED.equals(key)||ReadingThemeSchedule.DARK_AT.equals(key)||ReadingThemeSchedule.LIGHT_AT.equals(key)){
             ReadingThemeSchedule.clearOverride(this);
             refreshScheduledTheme();

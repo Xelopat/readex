@@ -160,6 +160,10 @@ final class ReadingProfile {
             Object value=settings.has(key)?settings.get(key):fallback;
             if(!settings.has(key)&&settings.has("hideSystemBars")&&
                 ("hideStatusBar".equals(key)||"hideNavigationBar".equals(key)))value=settings.get("hideSystemBars");
+            if(!settings.has(key)){
+                if("tapZoneNextWidth".equals(key))value=Math.round(settings.optDouble("tapZoneRightWidth",32)*.75);
+                if("tapZonePreviousWidth".equals(key))value=Math.max(10,Math.round(settings.optDouble("tapZoneLeftWidth",32)*.5625));
+            }
             boolean valid;
             if(fallback==JSONObject.NULL)valid=value==JSONObject.NULL||value instanceof String&&((String)value).matches("#[a-fA-F0-9]{6}");
             else if(fallback instanceof Number)valid=value instanceof Number&&validNumber(key,((Number)value).doubleValue());
@@ -168,6 +172,8 @@ final class ReadingProfile {
             if(!valid)throw new IOException();
             options.put(key,value);
         }
+        if(options.optDouble("tapZoneNextWidth")+options.optDouble("tapZonePreviousWidth")>TapZoneEditor.MAX_TOTAL)
+            throw new IOException();
         if(options.optDouble("tapZoneLeftWidth")+options.optDouble("tapZoneRightWidth")>TapZoneEditor.MAX_TOTAL)
             throw new IOException();
         if(options.optBoolean(ReadingThemeSchedule.ENABLED)&&!ReadingThemeSchedule.enabled(options))throw new IOException();
@@ -215,6 +221,8 @@ final class ReadingProfile {
             case "indent":return number>=0&&number<=2;
             case "inline":return number>=0&&number<=36;
             case "block":return number>=0&&number<=32;
+            case "tapZoneNextWidth":case "tapZonePreviousWidth":
+                return number>=TapZoneEditor.MIN_HAND&&number<=TapZoneEditor.MAX_TOTAL-TapZoneEditor.MIN_HAND&&number==Math.rint(number);
             case "tapZoneLeftWidth":case "tapZoneRightWidth":
                 return number>=TapZoneEditor.MIN_WIDTH&&number<=TapZoneEditor.MAX_WIDTH;
             case "returnSeconds":return number>=0&&number<=300;

@@ -17,7 +17,8 @@ final class SelectionToolbar {
     private final Surface host;
     private final FrameLayout root;
     private final WebView web;
-    private LinearLayout bar;
+    private LinearLayout bar,buttons;
+    private HorizontalScrollView strip;
     private TextActions actions;
     private int generation;
     private Magnifier lens;
@@ -41,7 +42,7 @@ final class SelectionToolbar {
             if(item==actions.more)actions.overflow(this::perform);
             else perform(item);
         });
-        bar.addView(button,new LinearLayout.LayoutParams(0,-1,1));
+        (item==actions.more?bar:buttons).addView(button,new LinearLayout.LayoutParams(host.dp(48),-1));
     }
     private void build(){
         actions=new TextActions(host);
@@ -52,6 +53,14 @@ final class SelectionToolbar {
         bar.setBackground(bg);
         bar.setClipToOutline(true);
         bar.setElevation(host.dp(5));
+        buttons=new LinearLayout(host);
+        strip=new HorizontalScrollView(host);
+        strip.setHorizontalScrollBarEnabled(false);
+        strip.setHorizontalFadingEdgeEnabled(true);
+        strip.setFadingEdgeLength(host.dp(14));
+        strip.setOverScrollMode(View.OVER_SCROLL_IF_CONTENT_SCROLLS);
+        strip.addView(buttons,new FrameLayout.LayoutParams(-2,-1));
+        bar.addView(strip,new LinearLayout.LayoutParams(0,-1,1));
         for(TextActions.Item item:actions.pinned)add(item);
         if(actions.hasOverflow())add(actions.more);
         bar.setVisibility(View.GONE);
@@ -60,7 +69,8 @@ final class SelectionToolbar {
     void invalidate(){
         hide();
         if(bar!=null)root.removeView(bar);
-        bar=null;
+        bar=buttons=null;
+        strip=null;
         actions=null;
     }
     void hide(){
@@ -87,7 +97,9 @@ final class SelectionToolbar {
         if(bar==null)build();
         int y=Math.round(number(uri,"y",0)*scale);
         int height=host.dp(48);
-        int width=Math.min(host.dp(48)*bar.getChildCount(),web.getWidth()-host.dp(8));
+        int count=buttons.getChildCount()+(actions.hasOverflow()?1:0);
+        int width=Math.min(host.dp(48)*count,web.getWidth()-host.dp(12));
+        strip.scrollTo(0,0);
         FrameLayout.LayoutParams params=new FrameLayout.LayoutParams(width,height,Gravity.TOP|Gravity.CENTER_HORIZONTAL);
         params.topMargin=Math.max(0,Math.min(y,web.getHeight()-height));
         bar.setLayoutParams(params);

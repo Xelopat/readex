@@ -432,11 +432,10 @@
     <string name="text_selection_toolbar">Toolbar</string>
     <string name="text_selection_hidden">Hidden</string>
     <string name="text_selection_hide">Hide</string>
-    <string name="text_selection_replace">Which button should be replaced?</string>
     <string name="text_selection_last">Keep at least one action available</string>
     <string name="text_selection_remember">Remember my choice</string>
     <string name="text_selection_translator">Translator</string>
     <string name="text_selection_ask">Ask every time</string>
-    <string name="text_selection_help">Drag the handles to move actions. The toolbar fits four buttons. Tap an action to hide it.</string>
+    <string name="text_selection_help">Drag the handles to move actions. Swipe the toolbar sideways for more buttons. Tap an action to hide it.</string>
     <string name="text_selection_swap">Swap positions</string>
 </resources>

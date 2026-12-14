@@ -23,7 +23,10 @@ final class TextActionDrag {
     private final Runnable refresh;
     private final ArrayList<Row> rows=new ArrayList<>();
     private final int[] location=new int[2];
-    private Row source,target;
+    private Row source;
+    private int insertion,groupIndex;
+    private boolean toBar;
+    private final ArrayList<Row> remaining=new ArrayList<>();
     private boolean moving;
     private float downY,fingerY,offset;
     private final Runnable autoScroll=this::step;
@@ -58,8 +61,15 @@ final class TextActionDrag {
                     fingerY=e.getRawY();
                     if(!moving&&Math.abs(fingerY-downY)>ViewConfiguration.get(host).getScaledTouchSlop()){
                         moving=true;
+                        remaining.clear();
+                        for(Row candidate:rows)if(candidate!=source)remaining.add(candidate);
+                        insertion=rows.indexOf(source);
                         row.setTranslationZ(host.dp(6));
-                        row.setBackgroundColor(host.appearance.paper);
+                        android.graphics.drawable.GradientDrawable surface=new android.graphics.drawable.GradientDrawable();
+                        surface.setColor(host.appearance.paper);
+                        surface.setCornerRadius(host.dp(10));
+                        surface.setStroke(host.dp(1),host.appearance.accent);
+                        row.setBackground(surface);
                         list.postOnAnimation(autoScroll);
                     }
                     if(moving)position();
@@ -79,15 +89,36 @@ final class TextActionDrag {
 
     private void position(){
         list.getLocationOnScreen(location);
-        float y=fingerY-location[1];
-        source.view.setTranslationY(y-offset-source.view.getTop());
-        Row next=null;
-        for(Row row:rows)if(y>=row.view.getTop()&&y<row.view.getBottom()){next=row;break;}
-        if(next==source)next=null;
-        if(target!=next){
-            if(target!=null)target.view.setAlpha(1);
-            target=next;
-            if(target!=null)target.view.setAlpha(.38f);
+        float y=fingerY-location[1]-offset;
+        int height=source.view.getHeight();
+        int top=rows.get(0).view.getBottom(),bottom=rows.get(rows.size()-1).view.getBottom();
+        y=Math.max(top,Math.min(bottom-height,y));
+        source.view.setTranslationY(y-source.view.getTop());
+
+        // Use the compacted list, not the animated locations. A row changes
+        // places once its centre crosses the top of the floating slot.
+        int slot=1,cursor=top;
+        for(int i=1;i<remaining.size();i++){
+            int h=remaining.get(i).view.getHeight();
+            if(y<cursor+h/2f)break;
+            cursor+=h;
+            slot++;
+        }
+        toBar=true;
+        groupIndex=0;
+        for(int i=1;i<slot;i++){
+            Row row=remaining.get(i);
+            if(row.item==null){toBar=row.toolbar;groupIndex=0;}
+            else groupIndex++;
+        }
+        if(slot==insertion)return;
+        insertion=slot;
+        int nextTop=top;
+        for(int i=1;i<remaining.size();i++){
+            if(i==slot)nextTop+=height;
+            View child=remaining.get(i).view;
+            child.animate().translationY(nextTop-child.getTop()).setDuration(105).start();
+            nextTop+=child.getHeight();
         }
     }
 
@@ -106,16 +137,20 @@ final class TextActionDrag {
 
     private void finish(boolean drop){
         if(source==null)return;
-        Row from=source,to=target;
-        source=target=null;
+        Row from=source;
+        source=null;
         list.removeCallbacks(autoScroll);
         list.requestDisallowInterceptTouchEvent(false);
         if(!moving)return;
         moving=false;
-        if(to!=null)to.view.setAlpha(1);
+        for(Row row:remaining){
+            row.view.animate().cancel();
+            row.view.setTranslationY(0);
+        }
+        remaining.clear();
         from.view.setTranslationY(0);
         from.view.setTranslationZ(0);
         from.view.setBackground(null);
-        if(drop&&to!=null)actions.move(from.item,to.toolbar,to.item,refresh);
+        if(drop&&insertion!=rows.indexOf(from))actions.move(from.item,toBar,groupIndex,refresh);
     }
 }

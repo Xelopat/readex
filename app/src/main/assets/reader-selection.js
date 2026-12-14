@@ -161,6 +161,12 @@ export function tokenAt(text,offset){
     }
 }
 
+// Both the long press and a new handle drag start in word mode. A retreat
+// towards the anchor is a correction, even before the finger is lifted.
+export function refineBoundary(side,direction,precise=false){
+    return precise||side*direction<0
+}
+
 export function wordBoundary(text,offset,order){
     if(!order)return offset
     const token=tokenAt(text,order<0?offset:offset-1)
@@ -312,6 +318,8 @@ export function createPassageSelection(root,stage,saveBookmark,visibilityChanged
     function stopTracking(){
         if(!drag)return
         const current=drag
+        if(active&&current.anchor&&current.side)
+            active.adjusted=handles.find(handle=>handle.dataset.selectionEdge===(current.side<0?'start':'end'))
         drag=null
         current.ended=true
         cancelAnimationFrame(current.tick)
@@ -332,14 +340,20 @@ export function createPassageSelection(root,stage,saveBookmark,visibilityChanged
         const range=(drag.anchor??active.range).cloneRange()
         const node=caret.startContainer,offset=caret.startOffset
         const order=range.comparePoint(node,offset)
-        if(drag.anchor){
-            // The first sweep selects whole words. Grabbing a handle afterwards
-            // bypasses snapping and uses the exact caret position instead.
+        // Expand by words even when the user lifts their finger after the
+        // long press. Shrinking or reversing the drag switches to exact carets.
+        const direction=drag.previous?.comparePoint(node,offset)??0
+        if(drag.anchor&&!drag.side&&order)drag.side=order
+        const side=drag.anchor?drag.side:(drag.start?-1:1)
+        drag.precise=refineBoundary(side??0,direction,drag.precise)
+        drag.previous=caret.cloneRange()
+        if(!drag.precise){
+            if(!drag.anchor&&(drag.start?order>0:order<0))return
             const token=openingTarget(doc,x-box.left,y-box.top)??wordAt(doc,x-box.left,y-box.top)
             if(token){
-                if(range.comparePoint(token.startContainer,token.startOffset)<0)
+                if((drag.anchor||drag.start)&&range.comparePoint(token.startContainer,token.startOffset)<0)
                     range.setStart(token.startContainer,token.startOffset)
-                if(range.comparePoint(token.endContainer,token.endOffset)>0)
+                if((drag.anchor||!drag.start)&&range.comparePoint(token.endContainer,token.endOffset)>0)
                     range.setEnd(token.endContainer,token.endOffset)
             }else{
                 const boundary=wordBoundary(node.data,offset,order)
@@ -347,8 +361,9 @@ export function createPassageSelection(root,stage,saveBookmark,visibilityChanged
                 if(order>0)range.setEnd(node,boundary)
             }
         }else{
-            if(drag.start?order>0:order<0)return
-            if(drag.start)range.setStart(node,offset)
+            const movingStart=drag.anchor?(order||side)<0:drag.start
+            if(movingStart?order>0:order<0)return
+            if(movingStart)range.setStart(node,offset)
             else range.setEnd(node,offset)
         }
         if(!range.collapsed)paint(range)
@@ -369,6 +384,7 @@ export function createPassageSelection(root,stage,saveBookmark,visibilityChanged
                 current.switching=false
                 if(selection!==active)return
                 if(!mapped){if(current.selection)dismiss();return}
+                current.previous=null
                 selection.doc=mapped.doc
                 selection.frame=mapped.doc.defaultView.frameElement
                 selection.range=mapped.range
@@ -417,13 +433,17 @@ export function createPassageSelection(root,stage,saveBookmark,visibilityChanged
         event.preventDefault()
         handle.setPointerCapture(event.pointerId)
         const point=handle.selectionPoint
-        drag={id:event.pointerId,start:handle.dataset.selectionEdge==='start',x:event.clientX-point.x,y:event.clientY-point.y}
+        const start=handle.dataset.selectionEdge==='start'
+        const previous=active.range.cloneRange()
+        previous.collapse(start)
+        drag={id:event.pointerId,start,previous,precise:active.adjusted===handle,x:event.clientX-point.x,y:event.clientY-point.y}
         location.href='/reader-selection?drag=1&width='+innerWidth+'&dx='+Math.round(drag.x)+'&dy='+Math.round(drag.y)
     }
     for(const handle of handles){
         handle.addEventListener('pointerdown',event=>startDrag(handle,event))
         handle.addEventListener('pointermove',event=>{
             if(!active||event.pointerId!==drag?.id)return
+            active.adjusted=handle
             track(event.clientX,event.clientY)
         })
         handle.addEventListener('lostpointercapture',finishDrag)

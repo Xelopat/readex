@@ -16,7 +16,8 @@ final class TextActions {
     private final SharedPreferences prefs;
     private final Set<String> hidden;
     private final ArrayList<Item> order=new ArrayList<>();
-    private final ArrayList<Item> translators=new ArrayList<>();
+    private final ArrayList<Item> translators=new ArrayList<>(),searchApps=new ArrayList<>();
+    private static final String SEARCH_APP="web-search-app";
     private final Surface host;
     private final LinkedHashMap<String,Item> items=new LinkedHashMap<>();
     final ArrayList<Item> pinned=new ArrayList<>();
@@ -70,7 +71,7 @@ final class TextActions {
         }
         for(String id:prefs.getString(SLOTS,"bookmark|copy|translate|share").split("\\|")){
             Item item=items.get(id);
-            if(item!=null&&!hidden.contains(id)&&!pinned.contains(item)&&pinned.size()<4)pinned.add(item);
+            if(item!=null&&!hidden.contains(id)&&!pinned.contains(item))pinned.add(item);
         }
         for(String id:prefs.getString("order","").split("\\|")){
             Item item=items.get(id);
@@ -78,6 +79,13 @@ final class TextActions {
         }
         for(Item item:items.values())if(!order.contains(item))order.add(item);
         if(pinned.isEmpty()&&!hasOverflow())hidden.remove(COPY);
+        Set<String> seen=new HashSet<>();
+        for(ResolveInfo info:pm.queryIntentActivities(new Intent(Intent.ACTION_WEB_SEARCH),PackageManager.MATCH_DEFAULT_ONLY)){
+            ActivityInfo a=info.activityInfo;
+            if(!a.exported||a.permission!=null&&host.checkSelfPermission(a.permission)!=PackageManager.PERMISSION_GRANTED||
+                !seen.add(a.packageName))continue;
+            searchApps.add(new Item(a.packageName,a.applicationInfo.loadLabel(pm).toString(),0,info));
+        }
     }
     static void reset(Context c){c.getSharedPreferences(PREFS,0).edit().clear().apply();}
     List<Item> overflowItems(){
@@ -106,22 +114,12 @@ final class TextActions {
             .putStringSet(HIDDEN,new HashSet<>(hidden)).apply();
         refresh.run();
     }
-    void move(Item item,boolean toBar,Item target,Runnable refresh){
-        if(item==target)return;
+    void move(Item item,boolean toBar,int index,Runnable refresh){
         List<Item> other=overflowItems();
-        boolean wasPinned=pinned.contains(item);
+        pinned.remove(item);
+        other.remove(item);
         List<Item> destination=toBar?pinned:other;
-        int index=target==null?destination.size():destination.indexOf(target);
-        if(index<0)return;
-        if(toBar&&!wasPinned&&pinned.size()==4){
-            // The row under the finger trades places with the incoming action.
-            Item replaced=pinned.set(Math.min(index,3),item);
-            other.set(other.indexOf(item),replaced);
-        }else{
-            pinned.remove(item);
-            other.remove(item);
-            destination.add(Math.min(index,destination.size()),item);
-        }
+        destination.add(Math.min(index,destination.size()),item);
         order.removeAll(other);
         order.addAll(0,other);
         store(refresh);
@@ -133,12 +131,10 @@ final class TextActions {
         int current=onBar?0:hidden.contains(item.id)?2:1;
         host.dialog().setTitle(item.label).setSingleChoiceItems(places,current,(dialog,index)->{
             dialog.dismiss();
-            if(index==0&&(onBar||pinned.size()==4)){
-                if(onBar&&pinned.size()==1)return;
-                choose(onBar?R.string.text_selection_swap:R.string.text_selection_replace,pinned,null,old->{
-                    if(onBar)Collections.swap(pinned,pinned.indexOf(item),pinned.indexOf(old));
-                    else pinned.set(pinned.indexOf(old),item);
-                    hidden.remove(item.id);
+            if(index==0&&onBar){
+                if(pinned.size()==1)return;
+                choose(R.string.text_selection_swap,pinned,null,old->{
+                    Collections.swap(pinned,pinned.indexOf(item),pinned.indexOf(old));
                     store(refresh);
                 });
                 return;
@@ -152,20 +148,25 @@ final class TextActions {
         }).setNegativeButton(android.R.string.cancel,null).show();
     }
 
-    private Item preferred(){
-        Item item=items.get(prefs.getString(TRANSLATOR,""));
-        return translators.contains(item)?item:null;
+    private Item preferred(List<Item> apps){
+        String id=prefs.getString(apps==searchApps?SEARCH_APP:TRANSLATOR,"");
+        for(Item item:apps)if(item.id.equals(id))return item;
+        return null;
     }
-    String translatorLabel(){
-        if(translators.size()<2&&preferred()==null)return null;
-        Item item=preferred();
+    String handlerLabel(boolean web){
+        List<Item> apps=web?searchApps:translators;
+        Item item=preferred(apps);
+        if(apps.size()<2&&item==null)return null;
         return item==null?host.getString(R.string.text_selection_ask):item.label;
     }
-    void chooseTranslator(Runnable refresh){
-        ArrayList<Item> choices=new ArrayList<>(translators);
-        choices.add(0,new Item("",host.getString(R.string.text_selection_ask),R.drawable.selection_translate,null));
-        choose(R.string.text_selection_translator,choices,preferred()==null?choices.get(0):preferred(),item->{
-            prefs.edit().putString(TRANSLATOR,item.id).apply();
+    void chooseHandler(boolean web,Runnable refresh){
+        List<Item> apps=web?searchApps:translators;
+        ArrayList<Item> choices=new ArrayList<>(apps);
+        choices.add(0,new Item("",host.getString(R.string.text_selection_ask),
+            web?R.drawable.selection_search:R.drawable.selection_translate,null));
+        Item selected=preferred(apps);
+        choose(web?R.string.text_selection_web:R.string.text_selection_translator,choices,selected==null?choices.get(0):selected,item->{
+            prefs.edit().putString(web?SEARCH_APP:TRANSLATOR,item.id).apply();
             refresh.run();
         });
     }
@@ -191,7 +192,7 @@ final class TextActions {
         };
         android.app.AlertDialog.Builder picker=host.dialog().setTitle(title);
         CheckBox remember=new CheckBox(host);
-        if(options==translators){
+        if(options==translators||options==searchApps){
             remember.setText(R.string.text_selection_remember);
             remember.setTextColor(host.appearance.ink);
             LinearLayout footer=new LinearLayout(host);
@@ -201,7 +202,7 @@ final class TextActions {
         }
         picker.setAdapter(adapter,(d,i)->{
             Item choice=options.get(i);
-            if(remember.isChecked())prefs.edit().putString(TRANSLATOR,choice.id).apply();
+            if(remember.isChecked())prefs.edit().putString(options==searchApps?SEARCH_APP:TRANSLATOR,choice.id).apply();
             run.accept(choice);
         })
             .setNegativeButton(android.R.string.cancel,null).show();
@@ -210,7 +211,7 @@ final class TextActions {
         if(text==null||text.isEmpty())return;
         if(text.length()>100000){toast(R.string.text_selection_long);return;}
         if(TRANSLATE.equals(item.id)){
-            Item preferred=preferred();
+            Item preferred=preferred(translators);
             if(preferred!=null)send(preferred,text,done);
             else if(translators.isEmpty())toast(R.string.text_selection_no_translation);
             else if(translators.size()==1)send(translators.get(0),text,done);
@@ -222,7 +223,18 @@ final class TextActions {
                 host.getSystemService(ClipboardManager.class).setPrimaryClip(ClipData.newPlainText("",text));
                 if(android.os.Build.VERSION.SDK_INT<33)toast(R.string.text_selection_copied);
             }else if(WEB.equals(item.id)){
+                Item app=preferred(searchApps);
+                if(app==null&&searchApps.size()>1){
+                    choose(R.string.text_selection_web,searchApps,null,choice->send(choice,text,done));
+                    return;
+                }
+                if(app==null&&!searchApps.isEmpty())app=searchApps.get(0);
+                if(app!=null){send(app,text,done);return;}
                 host.startActivity(new Intent(Intent.ACTION_WEB_SEARCH).putExtra(SearchManager.QUERY,text));
+            }else if(searchApps.contains(item)){
+                ActivityInfo a=item.app.activityInfo;
+                host.startActivity(new Intent(Intent.ACTION_WEB_SEARCH).setClassName(a.packageName,a.name)
+                    .putExtra(SearchManager.QUERY,text));
             }else if(SHARE.equals(item.id)){
                 Intent send=new Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT,text);
                 host.startActivity(Intent.createChooser(send,null));

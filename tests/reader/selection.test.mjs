@@ -2,7 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import {paintQuoteHighlights,quoteAtPoint} from '../../app/src/main/assets/reader-highlights.js'
 import {tapPageDirection} from '../../app/src/main/assets/reader-navigation.js'
-import {openingTokens,tokenAt,toolbarY,selectionBand,selectionSpeed,wordBoundary} from '../../app/src/main/assets/reader-selection.js'
+import {openingTokens,tokenAt,toolbarY,selectionBand,selectionSpeed,wordBoundary,refineBoundary} from '../../app/src/main/assets/reader-selection.js'
 
 test('pressing inside a word preserves hyphens, accents and punctuation boundaries',()=>{
     for(const text of ['Привет','кое-кто','Книга','читатель','e\u0301lan','📚','по\u00adчитай']){
@@ -62,6 +62,16 @@ test('initial sweep snaps the moving boundary outward without including adjacent
     assert.equal(wordBoundary(line,13,-1),10)
     assert.equal(wordBoundary(line,1,1),1)
     assert.equal(wordBoundary(line,8,1),8)
+})
+
+test('reversing a word gesture switches to precise adjustment without lifting',()=>{
+    for(const side of [-1,1]){
+        assert.equal(refineBoundary(side,side),false)
+        assert.equal(refineBoundary(side,0),false)
+        const precise=refineBoundary(side,-side)
+        assert.equal(precise,true)
+        assert.equal(refineBoundary(side,side,precise),true)
+    }
 })
 
 const targets=text=>openingTokens(text).map(([start,end])=>text.slice(start,end))

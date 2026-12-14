@@ -545,11 +545,11 @@ public final class ReadingSettingsActivity extends Surface {
     private void fillSelectionSlots(LinearLayout slots){
         slots.removeAllViews();
         TextActions actions=new TextActions(this);
-        String translator=actions.translatorLabel();
-        if(translator!=null){
-            TextView value=text(translator,13,MUTED);
-            slots.addView(makeSettingsRow(R.string.text_selection_translator,value,null,true,
-                ()->actions.chooseTranslator(()->fillSelectionSlots(slots))));
+        for(boolean web:new boolean[]{false,true}){
+            String label=actions.handlerLabel(web);
+            if(label==null)continue;
+            slots.addView(makeSettingsRow(web?R.string.text_selection_web:R.string.text_selection_translator,
+                text(label,13,MUTED),null,true,()->actions.chooseHandler(web,()->fillSelectionSlots(slots))));
         }
         TextView hint=text(getString(R.string.text_selection_help),14,MUTED);
         hint.setPadding(0,dp(8),0,dp(14));

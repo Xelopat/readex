@@ -432,11 +432,10 @@
     <string name="text_selection_toolbar">На панели</string>
     <string name="text_selection_hidden">Скрыто</string>
     <string name="text_selection_hide">Скрыть</string>
-    <string name="text_selection_replace">Какую кнопку заменить?</string>
     <string name="text_selection_last">Оставь хотя бы одно действие</string>
     <string name="text_selection_remember">Запомнить выбор</string>
     <string name="text_selection_translator">Переводчик</string>
     <string name="text_selection_ask">Спрашивать каждый раз</string>
-    <string name="text_selection_help">Перетаскивай действия за ручку. На панели до четырёх кнопок. Чтобы скрыть действие, нажми на него.</string>
+    <string name="text_selection_help">Перетаскивай действия за ручку. Длинную панель можно листать вбок. Нажми на действие, чтобы скрыть его.</string>
     <string name="text_selection_swap">Поменять местами</string>
 </resources>

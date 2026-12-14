@@ -1,5 +1,16 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="scan_report">Book scan report</string>
+    <string name="scan_problems">Scan issues (%1$d) ›</string>
+    <string name="scan_extra">%1$d more entries</string>
+    <string name="scan_folder_denied">Could not read the folder. Check access.</string>
+    <string name="scan_file_denied">File unavailable</string>
+    <string name="shelf_search">Search shelf</string>
+    <string name="empty_shelf">This shelf is empty</string>
+    <string name="scan_zip_invalid">Could not open ZIP</string>
+    <string name="scan_empty_file">Empty file</string>
+    <string name="group_partial">%1$s (%2$d of %3$d)</string>
+    <string name="transfer_intro">Save books, notes and settings in a single archive or move them to another device.</string>
     <string name="transfer_title">Transfer and backup</string>
     <string name="transfer_create">Create ZIP</string>
     <string name="transfer_restore">Restore from ZIP</string>
@@ -16,7 +27,7 @@
     <string name="transfer_unavailable">Some books are unavailable</string>
     <string name="transfer_continue_available">Include available books</string>
     <string name="transfer_ready">ZIP is ready</string>
-    <string name="transfer_ready_detail">Books in backup: %1$d · %2$s</string>
+    <string name="transfer_ready_detail">Books in backup: %1$d — %2$s</string>
     <string name="transfer_save">Save ZIP</string>
     <string name="transfer_legacy">This ZIP is a backup in the earlier settings format.</string>
     <string name="transfer_preview">New books: %1$d. Matches: %2$d. Books to locate: %3$d.</string>
@@ -37,7 +48,6 @@
     <string name="disconnect_book_folder_detail">The folder will stop contributing books to the library. Your reading position and notes are kept.</string>
     <string name="book_folder_disconnected">%1$s (access lost)</string>
     <string name="book_folder_connect_failed">Could not connect the folder</string>
-    <string name="book_folders_unavailable">Could not refresh connected folders (%1$d)</string>
     <string name="notes_search">Search notes and quotes</string>
     <string name="notes_empty">No notes or quotes yet</string>
     <string name="notes_no_results">No matches found</string>
@@ -92,28 +102,29 @@
     <string name="app_update_check_failed">Couldn’t check for updates. Check your connection and try again.</string>
     <string name="app_update_no_browser">No browser is available to download the update.</string>
     <string-array name="app_release_notes">
-        <item>Book statistics now include active reading time. Speed uses words between visible lines.</item>
-        <item>If your last book was renamed, you can select it again or return to the library.</item>
-        <item>Fixed backups and library notes. Changing the path of a book no longer duplicates its notes.</item>
-        <item>New long quotes are saved in full.</item>
+        <item>In cover view, series and groups open on a separate shelf. In lists they expand in place.</item>
+        <item>Series, custom groups and separate copies can be shown together. Edit multiple memberships at once.</item>
+        <item>Open notes and quotes from the library toolbar.</item>
+        <item>See skipped files in the scan report. Backup and restore use the reader theme.</item>
     </string-array>
     <string name="launcher_icon">App icon</string>
     <string name="launcher_icon_bookshelf">Spines</string>
     <string name="launcher_icon_stack">Stack of books</string>
     <string name="launcher_icon_open_book">Open book</string>
     <string name="launcher_icon_failed">Couldn’t change the app icon</string>
-    <string name="library_search_hint">Title, author, or filename</string>
+    <string name="library_search_hint">Search library</string>
     <string name="clear_search">Clear search</string>
     <string name="sort">Sort</string>
     <string name="sort_descending">Sort: %1$s, descending</string>
     <string name="sort_ascending">Sort: %1$s, ascending</string>
     <string name="find_books">Find books</string>
     <string name="edit">Edit</string>
-    <string name="add_to_group">Add to group</string>
+    <string name="add_to_group">Groups</string>
     <string name="archive_action">Archive</string>
     <string name="delete">Delete</string>
     <string name="restore">Restore</string>
     <string name="deleting_books">Deleting selected books…</string>
+    <string name="selection_copies">%1$d books, %2$d files</string>
     <string name="files_selected_count">%1$d selected</string>
     <string name="clear_selection">Clear selection</string>
     <string name="selection_actions">Actions for selected books</string>
@@ -141,7 +152,7 @@
     <string name="library_layout">Library layout</string>
     <string name="library_view_details">Detailed list</string>
     <string name="library_view_covers">Cover grid</string>
-    <string name="library_cover_collection">%1$s · %2$d</string>
+    <string name="library_cover_collection">%1$s — %2$d</string>
     <string name="library_view_compact">Compact list</string>
     <string name="group_by_series">Group books by series</string>
     <string name="show_custom_groups">Show books in custom groups</string>
@@ -151,8 +162,6 @@
     <string name="exclusions">Exclusions</string>
     <string name="archive">Archive</string>
     <string name="refresh_library">Refresh library</string>
-    <string name="new_group_action">New group…</string>
-    <string name="remove_from_named_group">Remove from “%1$s”</string>
     <string name="groups">Groups</string>
     <string name="group_name">Group name</string>
     <string name="new_group">New group</string>

@@ -164,7 +164,7 @@ public final class ReadingSettingsActivity extends Surface {
         toolbar.addView(title,new LinearLayout.LayoutParams(0,-2,1));
 
         tabs=new LinearLayout(this);
-        tabs.setPadding(dp(18),dp(2),dp(18),dp(4));
+        tabs.setPadding(dp(10),dp(2),dp(10),dp(4));
         root.addView(tabs,new LinearLayout.LayoutParams(-1,-2));
         boolean compact=getResources().getConfiguration().screenHeightDp<420;
         if(typography){
@@ -190,6 +190,16 @@ public final class ReadingSettingsActivity extends Surface {
         addBackgroundTab();
         addTextTab();
         addControlsTab();
+        float required=0;
+        for(int i=0;i<tabs.getChildCount();i++)if(tabs.getChildAt(i).getVisibility()!=View.GONE)
+            required+=((LinearLayout.LayoutParams)tabs.getChildAt(i).getLayoutParams()).weight;
+        if(required>dp(getResources().getConfiguration().screenWidthDp-20)){
+            for(int i=0;i<tabs.getChildCount();i++){
+                TextView tab=(TextView)tabs.getChildAt(i);
+                tab.setAutoSizeTextTypeUniformWithConfiguration(12,Math.max(14,Math.round(tab.getTextSize()/getResources().getDisplayMetrics().density)),1,TypedValue.COMPLEX_UNIT_DIP);
+                tab.setMaxLines(1);
+            }
+        }
         screen=new FrameLayout(this);
         screen.addView(root,new FrameLayout.LayoutParams(-1,-1));
         mount(screen);
@@ -267,8 +277,11 @@ public final class ReadingSettingsActivity extends Surface {
         repaint(start);
         justify.setOnClickListener(v->setParagraphAlignment("justify",justify,start));
         start.setOnClickListener(v->setParagraphAlignment("start",start,justify));
-        options.addView(justify,new LinearLayout.LayoutParams(0,-2,1));
-        options.addView(start,new LinearLayout.LayoutParams(0,-2,1));
+        boolean stacked=justify.getPaint().measureText(justify.getText().toString())+
+            start.getPaint().measureText(start.getText().toString())>dp(getResources().getConfiguration().screenWidthDp-56);
+        if(stacked)options.setOrientation(LinearLayout.VERTICAL);
+        for(TextView item:new TextView[]{justify,start})
+            options.addView(item,stacked?new LinearLayout.LayoutParams(-1,-2):new LinearLayout.LayoutParams(0,-2,1));
         list.addView(options,new LinearLayout.LayoutParams(-1,-2));
     }
 
@@ -377,7 +390,8 @@ public final class ReadingSettingsActivity extends Surface {
             showTab(index);
             getPreferences(MODE_PRIVATE).edit().putInt(SETTINGS_TAB,index).apply();
         });
-        tabs.addView(tab,new LinearLayout.LayoutParams(0,-2,1));
+        float width=tab.getPaint().measureText(name)+dp(18);
+        tabs.addView(tab,new LinearLayout.LayoutParams(0,-2,width));
         list=newSettingsList();
         sections.addView(list,new LinearLayout.LayoutParams(-1,-2));
     }
@@ -385,6 +399,8 @@ public final class ReadingSettingsActivity extends Surface {
         TextView option=text(name,14,INK);
         option.setGravity(Gravity.CENTER);
         option.setMinimumHeight(dp(48));
+        option.setPadding(dp(3),dp(6),dp(3),dp(6));
+        option.setBreakStrategy(android.text.Layout.BREAK_STRATEGY_BALANCED);
         option.setFocusable(true);
         bindAppearance(option,a->{
             GradientDrawable background=new GradientDrawable();
@@ -1203,8 +1219,8 @@ public final class ReadingSettingsActivity extends Surface {
             }
         }
         TextView name=text(font.name,20,selected?GREEN:INK);
-        name.setSingleLine(true);
-        name.setEllipsize(TextUtils.TruncateAt.END);
+        name.setSingleLine(false);
+        name.setPadding(0,dp(8),0,dp(8));
         Typeface face=fontNameFaces.computeIfAbsent(font.id,key->ReadingAppearance.font(this,key));
         bindAppearance(name,a->{name.setTypeface(face);name.setTextColor(selected?a.accent:a.ink);});
         return name;

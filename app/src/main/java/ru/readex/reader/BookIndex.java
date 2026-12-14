@@ -19,10 +19,22 @@ import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 
 class BookIndex {
+    // Keep diagnostics bounded and in memory. An unrelated ZIP is not a scan failure.
+    static final class Report {
+        private static final int LIMIT=60;
+        final List<String> lines=new ArrayList<>();
+        int errors;
+        void add(Context context,String path,int reason){
+            if(++errors>LIMIT)return;
+            String root=Environment.getExternalStorageDirectory().getAbsolutePath()+"/";
+            String display=path.startsWith(root)?path.substring(root.length()):path;
+            lines.add(display+"\n"+context.getString(reason));
+        }
+    }
     static final class Scan {
         final List<Book> books;
-        final int unavailableFolders;
-        Scan(List<Book> books,int unavailableFolders){this.books=books;this.unavailableFolders=unavailableFolders;}
+        final Report report;
+        Scan(List<Book> books,Report report){this.books=books;this.report=report;}
     }
 
     static Scan scan(Context ctx,CatalogRules rules,List<Book> previous,boolean indexed,boolean allFiles,
@@ -30,8 +42,13 @@ class BookIndex {
         Map<String,Book> cached = new HashMap<>();
         for(Book book:previous)cached.put(book.location,book);
         Map<String,Book> found=new LinkedHashMap<>();
-        if(allFiles)scanFiles(ctx,rules,cached,found,refreshMetadata,refreshArchives,trees.isEmpty());
-        int unavailable=BookTreeSources.scan(ctx,trees,rules,cached,found,refreshMetadata,refreshArchives).size();
+        Report report=new Report();
+        if(allFiles)scanFiles(ctx,rules,cached,found,refreshMetadata,refreshArchives,trees.isEmpty(),report);
+        Set<Uri> unavailable=BookTreeSources.scan(ctx,trees,rules,cached,found,refreshMetadata,refreshArchives,report);
+        if(!unavailable.isEmpty()){
+            Map<Uri,String> names=new BookTreeSources(ctx).folders();
+            for(Uri tree:unavailable)report.add(ctx,names.getOrDefault(tree,tree.getLastPathSegment()),R.string.scan_folder_denied);
+        }
         for(Book book:LibraryTransfer.storedBooks(ctx)){
             Book prior=cached.get(book.location);
             Book source=prior!=null && prior.size==book.size && prior.modified==book.modified && !refreshMetadata?
@@ -43,11 +60,11 @@ class BookIndex {
         fingerprintCopies(ctx,books);
         java.text.Collator titles = java.text.Collator.getInstance();
         books.sort(Comparator.comparing(Book::displayTitle,titles).thenComparing(book->book.name));
-        return new Scan(books,unavailable);
+        return new Scan(books,report);
     }
 
     private static void scanFiles(Context ctx,CatalogRules rules,Map<String,Book> cached,Map<String,Book> books,
-                                  boolean refreshMetadata,boolean refreshArchives,boolean required) throws IOException {
+                                  boolean refreshMetadata,boolean refreshArchives,boolean required,Report report) throws IOException {
         ArrayDeque<File> pending=new ArrayDeque<>();
         if(Build.VERSION.SDK_INT>=30) {
             for(StorageVolume v:ctx.getSystemService(StorageManager.class).getStorageVolumes()) {
@@ -73,7 +90,12 @@ class BookIndex {
             String path=dir.getAbsolutePath();
             if(rules.blocksFolder(path)||!seen.add(path)) continue;
             BookFolders.Contents contents=folders.read(dir,roots.contains(dir));
-            if(contents==null)continue;
+            if(contents==null){
+                // Android routinely hides system folders. Report roots and previously indexed folders only.
+                if(roots.contains(dir)||cached.values().stream().anyMatch(b->b.location.startsWith(path+"/")))
+                    report.add(ctx,path,R.string.scan_folder_denied);
+                continue;
+            }
             readable=true;
             for(String child:contents.folders)pending.add(new File(dir,child));
             for(String name:contents.books){
@@ -81,7 +103,10 @@ class BookIndex {
                 File file=new File(dir,name);
                 String location=file.getAbsolutePath();
                 StructStat attributes=BookFolders.stat(location,false);
-                if(attributes==null||!OsConstants.S_ISREG(attributes.st_mode))continue;
+                if(attributes==null||!OsConstants.S_ISREG(attributes.st_mode)){
+                    report.add(ctx,location,R.string.scan_file_denied);continue;
+                }
+                if(attributes.st_size==0){report.add(ctx,location,R.string.scan_empty_file);continue;}
                 Book prior=cached.get(location);
                 boolean archive=Book.extension(name).equals("zip");
                 long modified=Build.VERSION.SDK_INT>=27?attributes.st_mtim.tv_sec*1000+attributes.st_mtim.tv_nsec/1_000_000:
@@ -91,7 +116,8 @@ class BookIndex {
                     books.putIfAbsent(prior.identity,prior);
                     continue;
                 }
-                if(archive&&!containsBook(file,rules))continue;
+                if(!file.canRead()){report.add(ctx,location,R.string.scan_file_denied);continue;}
+                if(archive&&!containsBook(ctx,file,rules,report,location))continue;
                 Book book=BookMetadata.read(ctx,new Book(name,location),rules);
                 books.putIfAbsent(book.identity,prior==null?book:book.withAddedAt(prior.addedAt));
             }
@@ -155,10 +181,13 @@ class BookIndex {
         }catch(InterruptedIOException e){throw e;}
         catch(IOException|NoSuchAlgorithmException|SecurityException e){return "";}
     }
-    static boolean containsBook(File file,CatalogRules rules) {
+    static boolean containsBook(Context ctx,File file,CatalogRules rules,Report report,String display) {
         try(java.util.zip.ZipFile zip=new java.util.zip.ZipFile(file)){
-            return zip.stream().anyMatch(entry->BookMetadata.archiveBook(entry,rules));
-        } catch(IOException | IllegalArgumentException e){return false;}
+            if(zip.stream().anyMatch(entry->BookMetadata.archiveBook(entry,rules)))return true;
+        } catch(IOException | IllegalArgumentException | SecurityException e){
+            report.add(ctx,display,R.string.scan_zip_invalid);
+        }
+        return false;
     }
     private static AtomicFile index(Context ctx) { return new AtomicFile(new File(ctx.getFilesDir(),"index.json")); }
     static synchronized List<Book> load(Context ctx) {

@@ -23,6 +23,7 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.Enumeration;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.Iterator;
 import java.util.LinkedHashMap;
@@ -307,6 +308,22 @@ final class LibraryTransfer {
                 throw failure;
             } catch (IOException | SecurityException unavailable) {
                 // The user can pick this source later.
+            }
+        }
+        // An identical copy at another path should not make a round trip ambiguous
+        // when there is exactly one file of this name on each side of the transfer.
+        for(List<Item> copies:byHash.values()){
+            if(copies.get(0).matches.size()<2)continue;
+            Map<String,Integer> counts=new HashMap<>();
+            for(Item item:copies)counts.merge(item.name,1,Integer::sum);
+            for(Item item:copies){
+                if(counts.get(item.name)!=1)continue;
+                Match named=null;
+                for(Match match:item.matches)if(item.name.equals(match.book.name)){
+                    if(named!=null){named=null;break;}
+                    named=match;
+                }
+                item.target=named;
             }
         }
         Map<String,List<Item>> unmatched = new LinkedHashMap<>();

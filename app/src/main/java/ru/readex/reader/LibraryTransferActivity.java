@@ -1,7 +1,11 @@
 package ru.readex.reader;
 
-import android.app.Activity;
-import android.app.AlertDialog;
+import android.content.res.ColorStateList;
+import android.graphics.Typeface;
+import android.graphics.drawable.GradientDrawable;
+import android.graphics.drawable.RippleDrawable;
+import android.view.Gravity;
+import android.widget.ImageButton;
 import android.content.ContentResolver;
 import android.content.Intent;
 import android.net.Uri;
@@ -30,7 +34,7 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.function.Consumer;
 
-public final class LibraryTransferActivity extends Activity {
+public final class LibraryTransferActivity extends Surface {
     static final String BOOK = "transfer-book", ENTRY = "transfer-entry", BOOKS = "transfer-selection";
     static final int RESULT_TRANSFER=61;
     private static final int PICK_IMPORT=1, PICK_EXPORT=2, PICK_MATCH=3;
@@ -38,6 +42,8 @@ public final class LibraryTransferActivity extends Activity {
     private static final int[] LABELS={R.string.transfer_files,R.string.transfer_metadata,R.string.transfer_reading,R.string.transfer_settings};
     private final ExecutorService worker=Executors.newSingleThreadExecutor();
     private LinearLayout pane;
+    private ScrollView scroll;
+    private int page;
     private Book current;
     private String entry;
     private boolean rarContainer;
@@ -59,19 +65,23 @@ public final class LibraryTransferActivity extends Activity {
         rarContainer=entry!=null&&!entry.isEmpty()&&current!=null&&current.type().equals("RAR");
         if(entry==null || current!=null && !current.type().equals("ZIP"))entry="";
         selection=getIntent().getStringArrayListExtra(BOOKS);
-        ScrollView scroll=new ScrollView(this);
+        LinearLayout root=new LinearLayout(this);
+        root.setOrientation(LinearLayout.VERTICAL);
+        scroll=new ScrollView(this);
         pane=new LinearLayout(this);
         pane.setOrientation(LinearLayout.VERTICAL);
-        int padding=(int)(20*getResources().getDisplayMetrics().density);
-        pane.setPadding(padding,padding,padding,padding);
+        pane.setPadding(dp(18),dp(10),dp(18),dp(24));
         scroll.addView(pane);
-        setContentView(scroll);
+        root.addView(scroll,new LinearLayout.LayoutParams(-1,-1));
+        mount(root);
         home();
     }
 
     private void home() {
         clearPreview();
+        if(exported!=null){exported.delete();exported=null;}
         heading(R.string.transfer_title);
+        text(getString(R.string.transfer_intro));
         button(R.string.transfer_create,this::chooseExport);
         button(R.string.transfer_restore,()->pick(PICK_IMPORT));
     }
@@ -83,10 +93,17 @@ public final class LibraryTransferActivity extends Activity {
             selection==null?0:selection.size()));
         if(rarContainer)text(getString(R.string.transfer_rar_archive));
         CheckBox[] sections=sectionChoices(LibraryTransfer.ALL,current!=null?7:LibraryTransfer.ALL);
-        text(getString(R.string.transfer_private_notes));
-        button(R.string.transfer_prepare,()->beginExport(chosen(sections)));
+        TextView privacy=text(getString(R.string.transfer_private_notes));
+        Button prepare=button(R.string.transfer_prepare,()->beginExport(chosen(sections)));
+        Runnable update=()->{
+            int mask=chosen(sections);
+            privacy.setVisibility(LibraryTransfer.has(mask,LibraryTransfer.READING)?View.VISIBLE:View.GONE);
+            prepare.setEnabled(mask!=0);
+            prepare.setAlpha(mask==0?.45f:1f);
+        };
+        for(CheckBox check:sections)if(check!=null)check.setOnCheckedChangeListener((v,value)->update.run());
+        update.run();
         button(R.string.transfer_settings_only,()->beginExport(LibraryTransfer.SETTINGS));
-        button(R.string.back_to_library,this::home);
     }
 
     private void beginExport(int sections) {
@@ -112,7 +129,7 @@ public final class LibraryTransferActivity extends Activity {
         List<String> names=new ArrayList<>();
         for(Book book:books)if(missing.contains(book.identity))names.add(book.displayTitle());
         chooseExport();
-        new AlertDialog.Builder(this).setTitle(R.string.transfer_unavailable)
+        dialog().setTitle(R.string.transfer_unavailable)
             .setMessage(String.join("\n",names)).setNegativeButton(android.R.string.cancel,null)
             .setPositiveButton(R.string.transfer_continue_available,(dialog,which)->{
                 books.removeIf(book->missing.contains(book.identity));
@@ -146,7 +163,6 @@ public final class LibraryTransferActivity extends Activity {
                 home();
             });
         });
-        button(R.string.back_to_library,this::home);
     }
 
     private void pick(int request) {
@@ -189,20 +205,25 @@ public final class LibraryTransferActivity extends Activity {
         if(backup.legacy) {
             text(getString(R.string.transfer_legacy));
             button(R.string.transfer_apply,()->apply(LibraryTransfer.ALL,false));
-            button(R.string.back_to_library,this::home);
             return;
         }
         TextView summary=text("");
         CheckBox[] sections=sectionChoices(backup.sections,backup.sections);
-        int missing=previewSummary(summary,LibraryTransfer.has(chosen(sections),LibraryTransfer.FILES));
-        if(sections[0]!=null)sections[0].setOnCheckedChangeListener((check,include)->previewSummary(summary,include));
-        CheckBox replace=new CheckBox(this);
+        CheckBox replace=choice();
         replace.setText(R.string.transfer_replace_position);
-        replace.setVisibility(LibraryTransfer.has(backup.sections,LibraryTransfer.READING)?View.VISIBLE:View.GONE);
         pane.addView(replace);
-        if(missing>0 || sections[0]!=null)button(R.string.transfer_resolve,this::chooseItem);
-        button(R.string.transfer_apply,()->apply(chosen(sections),!replace.isChecked()));
-        button(R.string.back_to_library,this::home);
+        Button resolve=button(R.string.transfer_resolve,this::chooseItem);
+        Button applyButton=button(R.string.transfer_apply,()->apply(chosen(sections),!replace.isChecked()));
+        Runnable update=()->{
+            int mask=chosen(sections);
+            int missing=previewSummary(summary,LibraryTransfer.has(mask,LibraryTransfer.FILES));
+            resolve.setVisibility(missing>0?View.VISIBLE:View.GONE);
+            replace.setVisibility(LibraryTransfer.has(mask,LibraryTransfer.READING)?View.VISIBLE:View.GONE);
+            applyButton.setEnabled(mask!=0);
+            applyButton.setAlpha(mask==0?.45f:1f);
+        };
+        for(CheckBox check:sections)if(check!=null)check.setOnCheckedChangeListener((v,value)->update.run());
+        update.run();
     }
 
     private int previewSummary(TextView summary,boolean includeFiles){
@@ -225,12 +246,12 @@ public final class LibraryTransferActivity extends Activity {
             if(item.target==null && item.matches.size()!=1) unmatched.add(item);
         CharSequence[] names=new CharSequence[unmatched.size()];
         for(int i=0;i<names.length;i++) names[i]=unmatched.get(i).name;
-        new AlertDialog.Builder(this).setTitle(R.string.transfer_resolve).setItems(names,(dialog,which)->{
+        dialog().setTitle(R.string.transfer_resolve).setItems(names,(dialog,which)->{
             manual=unmatched.get(which);
             if(manual.matches.isEmpty()) {pick(PICK_MATCH);return;}
             CharSequence[] candidates=new CharSequence[manual.matches.size()];
             for(int i=0;i<candidates.length;i++) candidates[i]=manual.matches.get(i).label();
-            new AlertDialog.Builder(this).setTitle(manual.name).setItems(candidates,(list,selected)->{
+            dialog().setTitle(manual.name).setItems(candidates,(list,selected)->{
                 manual.target=manual.matches.get(selected);
                 showPreview();
             }).setNegativeButton(android.R.string.cancel,null).show();
@@ -250,7 +271,7 @@ public final class LibraryTransferActivity extends Activity {
             showPreview();
             if(match==null){alert(R.string.transfer_failed);return;}
             if(item.changedEdition(match)){
-                new AlertDialog.Builder(this).setTitle(R.string.transfer_changed_edition)
+                dialog().setTitle(R.string.transfer_changed_edition)
                     .setMessage(R.string.transfer_different_file).setNegativeButton(android.R.string.cancel,null)
                     .setPositiveButton(R.string.transfer_use_edition,(dialog,which)->setManualMatch(uri,item,match)).show();
                 return;
@@ -324,6 +345,7 @@ public final class LibraryTransferActivity extends Activity {
             }
         } catch(Exception failure) {fail();return;}
         applying=false;
+        refreshAppearance();
         setResult(RESULT_OK);
         heading(R.string.reading_profile_imported);
         if(!backup.legacy) {
@@ -339,7 +361,7 @@ public final class LibraryTransferActivity extends Activity {
         CheckBox[] choices=new CheckBox[SECTIONS.length];
         for(int i=0;i<choices.length;i++) {
             if(!LibraryTransfer.has(available,SECTIONS[i]))continue;
-            CheckBox check=new CheckBox(this);
+            CheckBox check=choice();
             check.setText(LABELS[i]);
             check.setChecked(LibraryTransfer.has(selected,SECTIONS[i]));
             pane.addView(check);
@@ -354,33 +376,83 @@ public final class LibraryTransferActivity extends Activity {
         return chosen;
     }
 
+    private CheckBox choice(){
+        CheckBox box=new CheckBox(this);
+        box.setMinHeight(dp(48));
+        box.setTextSize(16);
+        box.setPaddingRelative(dp(8),dp(8),0,dp(8));
+        themedText(box,INK,Typeface.NORMAL);
+        bindAppearance(box,a->box.setButtonTintList(new ColorStateList(
+            new int[][]{{android.R.attr.state_checked},{}},new int[]{a.accent,a.muted})));
+        return box;
+    }
+
     private void heading(int title) {
+        page=title;
         pane.removeAllViews();
-        TextView heading=text(getString(title));
-        heading.setTextSize(25);
+        scroll.scrollTo(0,0);
+        LinearLayout bar=new LinearLayout(this);
+        bar.setGravity(Gravity.CENTER_VERTICAL);
+        bar.setPadding(0,0,0,dp(14));
+        ImageButton back=new ImageButton(this);
+        back.setImageResource(R.drawable.library_back);
+        back.setContentDescription(getString(R.string.back_to_library_settings));
+        back.setOnClickListener(v->onBackPressed());
+        back.setVisibility(applying||title==R.string.transfer_working?View.GONE:View.VISIBLE);
+        bindAppearance(back,a->{
+            back.setImageTintList(ColorStateList.valueOf(a.ink));
+            back.setBackground(new RippleDrawable(ColorStateList.valueOf(a.pressed),null,null));
+        });
+        bar.addView(back,new LinearLayout.LayoutParams(dp(44),dp(48)));
+        TextView heading=new TextView(this);
+        heading.setText(title);heading.setTextSize(22);
+        themedText(heading,INK,Typeface.BOLD);
         if(Build.VERSION.SDK_INT>=28)heading.setAccessibilityHeading(true);
+        bar.addView(heading,new LinearLayout.LayoutParams(0,-2,1));
+        pane.addView(bar,new LinearLayout.LayoutParams(-1,-2));
     }
 
     private TextView text(String value) {
         TextView text=new TextView(this);
         text.setTextSize(16);
-        text.setPadding(0,12,0,12);
+        text.setPadding(dp(4),dp(6),dp(4),dp(12));
         text.setText(value);
+        themedText(text,MUTED,Typeface.NORMAL);
         pane.addView(text);
         return text;
     }
 
-    private void button(int label,Runnable action) {
+    private Button button(int label,Runnable action) {
         Button button=new Button(this);
         button.setText(label);
+        button.setAllCaps(false);
+        button.setMinHeight(dp(52));
+        button.setTextSize(16);
+        button.setBackgroundTintList(null);
+        button.setStateListAnimator(null);
+        boolean primary=label==R.string.transfer_prepare||label==R.string.transfer_save||
+            label==R.string.transfer_apply||label==R.string.transfer_create||label==R.string.done;
+        bindAppearance(button,a->{
+            GradientDrawable shape=new GradientDrawable();
+            shape.setCornerRadius(dp(12));
+            shape.setColor(primary?a.accent:a.control);
+            button.setBackground(new RippleDrawable(ColorStateList.valueOf(a.pressed),shape,null));
+            button.setTextColor(primary?a.paper:a.ink);
+            button.setTypeface(a.typeface,primary?Typeface.BOLD:Typeface.NORMAL);
+            button.setPadding(dp(14),dp(12),dp(14),dp(12));
+        });
         button.setOnClickListener(view->action.run());
-        pane.addView(button);
+        LinearLayout.LayoutParams box=new LinearLayout.LayoutParams(-1,-2);
+        box.topMargin=dp(10);
+        pane.addView(button,box);
+        return button;
     }
 
     private void busy(int title,boolean cancelable) {
         heading(title);
         ProgressBar progress=new ProgressBar(this);
-        pane.addView(progress);
+        bindAppearance(progress,a->progress.setIndeterminateTintList(ColorStateList.valueOf(a.accent)));
+        pane.addView(progress,new LinearLayout.LayoutParams(-1,dp(52)));
         if(cancelable)button(android.R.string.cancel,()->{cancel();home();});
     }
 
@@ -407,7 +479,7 @@ public final class LibraryTransferActivity extends Activity {
     private boolean live(int request) {return generation==request && !isDestroyed() && !isFinishing();}
 
     private void alert(int message) {
-        new AlertDialog.Builder(this).setMessage(message).setPositiveButton(android.R.string.ok,null).show();
+        dialog().setMessage(message).setPositiveButton(android.R.string.ok,null).show();
     }
 
     private void fail() {
@@ -428,7 +500,9 @@ public final class LibraryTransferActivity extends Activity {
     }
 
     @Override public void onBackPressed() {
-        if(!applying)super.onBackPressed();
+        if(applying)return;
+        if(page==R.string.transfer_create||page==R.string.transfer_restore||page==R.string.transfer_ready)home();
+        else super.onBackPressed();
     }
 
     @Override public void onDestroy() {

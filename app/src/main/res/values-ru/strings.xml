@@ -1,5 +1,16 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="scan_report">Итоги поиска книг</string>
+    <string name="scan_problems">Пропуски (%1$d) ›</string>
+    <string name="scan_extra">Ещё записей — %1$d</string>
+    <string name="scan_folder_denied">Не удалось прочитать папку. Проверь доступ.</string>
+    <string name="scan_file_denied">Файл недоступен</string>
+    <string name="shelf_search">Поиск на полке</string>
+    <string name="empty_shelf">На полке пока нет книг</string>
+    <string name="scan_zip_invalid">Не удалось открыть ZIP</string>
+    <string name="scan_empty_file">Пустой файл</string>
+    <string name="group_partial">%1$s (%2$d из %3$d)</string>
+    <string name="transfer_intro">Сохрани книги, заметки и настройки в одном архиве или перенеси их на другое устройство.</string>
     <string name="transfer_title">Перенос и резервная копия</string>
     <string name="transfer_create">Создать ZIP</string>
     <string name="transfer_restore">Восстановить из ZIP</string>
@@ -16,7 +27,7 @@
     <string name="transfer_unavailable">Часть книг недоступна</string>
     <string name="transfer_continue_available">Включить доступные книги</string>
     <string name="transfer_ready">ZIP готов</string>
-    <string name="transfer_ready_detail">Книг в копии: %1$d · %2$s</string>
+    <string name="transfer_ready_detail">Книг в копии: %1$d — %2$s</string>
     <string name="transfer_save">Сохранить ZIP</string>
     <string name="transfer_legacy">Найдена копия настроек прежнего формата.</string>
     <string name="transfer_preview">Новых книг: %1$d. Совпало: %2$d. Нужно указать файл: %3$d.</string>
@@ -37,7 +48,6 @@
     <string name="disconnect_book_folder_detail">Папка перестанет быть источником книг для библиотеки. Позиции чтения и заметки сохранятся.</string>
     <string name="book_folder_disconnected">%1$s (нет доступа)</string>
     <string name="book_folder_connect_failed">Не удалось подключить папку</string>
-    <string name="book_folders_unavailable">Не удалось обновить подключённые папки (%1$d)</string>
     <string name="notes_search">Поиск по заметкам и цитатам</string>
     <string name="notes_empty">Пока нет заметок и цитат</string>
     <string name="notes_no_results">Ничего не найдено</string>
@@ -92,28 +102,29 @@
     <string name="app_update_check_failed">Не удалось проверить обновления. Проверьте подключение и попробуйте ещё раз.</string>
     <string name="app_update_no_browser">Браузер для скачивания обновления недоступен.</string>
     <string-array name="app_release_notes">
-        <item>В статистике книги появилось время активного чтения. Скорость учитывает текст между видимыми строками.</item>
-        <item>Если последнюю книгу переименовали, можно снова выбрать её или вернуться в библиотеку.</item>
-        <item>Исправлены резервное копирование и общий список заметок. Записи одной книги не повторяются при смене пути.</item>
-        <item>Новые длинные цитаты сохраняются целиком.</item>
+        <item>В режиме обложек серии и группы открываются на отдельной полке. В списках они раскрываются на месте.</item>
+        <item>Серии, группы и копии можно показывать вместе. Группы книги отмечаются в одном списке.</item>
+        <item>Заметки и цитаты открываются с верхней панели библиотеки.</item>
+        <item>В итогах поиска видны пропущенные файлы и причины. Экран переноса использует тему читалки.</item>
     </string-array>
     <string name="launcher_icon">Значок приложения</string>
     <string name="launcher_icon_bookshelf">Корешки</string>
     <string name="launcher_icon_stack">Стопка книг</string>
     <string name="launcher_icon_open_book">Раскрытая книга</string>
     <string name="launcher_icon_failed">Не удалось сменить значок приложения</string>
-    <string name="library_search_hint">Название, автор или файл</string>
+    <string name="library_search_hint">Поиск в библиотеке</string>
     <string name="clear_search">Очистить поиск</string>
     <string name="sort">Сортировка</string>
     <string name="sort_descending">Сортировка: %1$s, по убыванию</string>
     <string name="sort_ascending">Сортировка: %1$s, по возрастанию</string>
     <string name="find_books">Найти книги</string>
     <string name="edit">Редактировать</string>
-    <string name="add_to_group">В группу</string>
+    <string name="add_to_group">Группы</string>
     <string name="archive_action">В архив</string>
     <string name="delete">Удалить</string>
     <string name="restore">Вернуть</string>
     <string name="deleting_books">Удаляем выбранные книги…</string>
+    <string name="selection_copies">Книг %1$d, файлов %2$d</string>
     <string name="files_selected_count">Выбрано %1$d</string>
     <string name="clear_selection">Снять выделение</string>
     <string name="selection_actions">Действия с выбранными книгами</string>
@@ -141,7 +152,7 @@
     <string name="library_layout">Вид библиотеки</string>
     <string name="library_view_details">Подробный список</string>
     <string name="library_view_covers">Обложки</string>
-    <string name="library_cover_collection">%1$s · %2$d</string>
+    <string name="library_cover_collection">%1$s — %2$d</string>
     <string name="library_view_compact">Компактный список</string>
     <string name="group_by_series">Объединять книги по сериям</string>
     <string name="show_custom_groups">Объединять книги в ручные группы</string>
@@ -151,8 +162,6 @@
     <string name="exclusions">Исключения</string>
     <string name="archive">Архив</string>
     <string name="refresh_library">Обновить библиотеку</string>
-    <string name="new_group_action">Новая группа…</string>
-    <string name="remove_from_named_group">Убрать из группы «%1$s»</string>
     <string name="groups">Группы</string>
     <string name="group_name">Название группы</string>
     <string name="new_group">Новая группа</string>

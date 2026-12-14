@@ -103,7 +103,7 @@ final class LibraryCoverTile extends LinearLayout {
         heading.topMargin=host.dp(6);
         addView(title,heading);
         byline=text(12,Surface.MUTED,Typeface.NORMAL);
-        byline.setSingleLine(true);
+        byline.setMaxLines(2);
         byline.setEllipsize(TextUtils.TruncateAt.END);
         addView(byline,new LayoutParams(-1,-2));
         host.bindAppearance(this,this::paint);
@@ -166,24 +166,25 @@ final class LibraryCoverTile extends LinearLayout {
         covers.bind(cover,book,rules);
     }
 
-    void bindCollection(String name,boolean group,List<Book> books,boolean expanded,int selectedCount,CoverLoader covers,CatalogRules rules,
+    void bindCollection(String name,boolean group,List<Book> books,boolean selecting,int selectedCount,boolean files,CoverLoader covers,CatalogRules rules,
                         Runnable open,Runnable longOpen){
         collection=true;
-        selected=false;
-        setActivated(false);
+        selected=selecting&&selectedCount==books.size();
+        setActivated(selected);
         title.setText(name);
         String kind=host.getString(group?R.string.group:R.string.series);
-        String count=host.getString(group?R.string.books_count:R.string.volumes_count,books.size());
+        String count=host.getString(files?R.string.files_count:group?R.string.books_count:R.string.volumes_count,books.size());
         String summary=selectedCount>0?host.getString(R.string.collection_selected_count,count,selectedCount):count;
         byline.setText(selectedCount>0?summary:host.getString(R.string.library_cover_collection,kind,books.size()));
         setContentDescription(name+", "+kind+", "+summary);
-        if(Build.VERSION.SDK_INT>=30)setStateDescription(host.getString(expanded?R.string.collection_expanded:R.string.collection_collapsed));
+        if(Build.VERSION.SDK_INT>=30)setStateDescription(selecting?host.getString(selected?R.string.book_selected:R.string.book_not_selected):null);
         placeholder.setVisibility(GONE);
         cover.setTag(null);
         cover.setImageDrawable(null);
         cover.setVisibility(GONE);
         progress.setVisibility(GONE);
-        selection.setVisibility(GONE);
+        selection.setVisibility(selecting?VISIBLE:GONE);
+        selection.setImageResource(selected?R.drawable.library_checked:R.drawable.library_unchecked);
         actions.setVisibility(GONE);
         actions.setOnClickListener(null);
         if(collectionCovers==null){
@@ -192,9 +193,9 @@ final class LibraryCoverTile extends LinearLayout {
         }
         collectionCovers.setVisibility(VISIBLE);
         collectionCovers.bind(books,covers,rules);
-        disclosure.setVisibility(VISIBLE);
-        disclosure.setRotation(expanded?90f:0f);
+        disclosure.setVisibility(selecting?GONE:VISIBLE);
         disclosure.bringToFront();
+        selection.bringToFront();
         setOnClickListener(view->open.run());
         setOnLongClickListener(view->{longOpen.run();return true;});
         paint(host.appearance);

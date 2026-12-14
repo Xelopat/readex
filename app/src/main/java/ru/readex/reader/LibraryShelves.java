@@ -41,13 +41,6 @@ final class LibraryShelves {
         groups.values().removeIf(Set::isEmpty);
         save();
     }
-    void removeFrom(String group,Collection<String> keys){
-        Set<String> members=groups.get(group);
-        if(members==null)return;
-        members.removeAll(keys);
-        if(members.isEmpty())groups.remove(group);
-        save();
-    }
     void save(){
         JSONObject stored=new JSONObject();
         try{

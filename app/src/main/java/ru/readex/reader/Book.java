@@ -54,7 +54,12 @@ class Book {
         int suffix=name.toLowerCase(Locale.ROOT).endsWith(".fb2.zip")?8:ext.length()+1;
         return !ext.isEmpty() && name.length()>suffix?name.substring(0,name.length()-suffix):name;
     }
-    String searchText(Context context) { return CatalogRules.normalize(displayTitle()+" "+author+" "+series+" "+name+" "+subtitle(context)+" "+location); }
+    String searchText(Context context) {
+        // Ignore provider authorities, app storage hashes and Android's /storage/emulated prefix.
+        String root=Environment.getExternalStorageDirectory().getAbsolutePath()+"/";
+        String path=identity.startsWith(root)?identity.substring(root.length()):name;
+        return CatalogRules.normalize(displayTitle()+" "+author+" "+series+" "+path);
+    }
     String seriesKey() {
         return seriesKeyOverride.isEmpty()?seriesKey(series,author):seriesKeyOverride;
     }
@@ -157,7 +162,7 @@ class Book {
         catch(java.nio.file.InvalidPathException e){return location;}
     }
     String subtitle(Context context) {
-        return isDocument()||BookImport.isLocalCopy(context,this)?context.getString(R.string.from_file_manager):new File(location).getParent();
+        return isDocument()||location.startsWith(context.getFilesDir().getAbsolutePath()+"/")?context.getString(R.string.from_file_manager):new File(location).getParent();
     }
     JSONArray json() { return new JSONArray().put(name).put(location).put(title).put(author).put(modified).put(size).put(fingerprint).put(series).put((Object)volume).put(addedAt).put(openedAt); }
     static Book read(JSONArray a) throws JSONException {

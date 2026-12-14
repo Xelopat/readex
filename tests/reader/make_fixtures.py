@@ -165,13 +165,38 @@ def scan_pdf(path, count, scale):
     path.write_bytes(pdf)
 
 
+def library(output):
+    """Two trilogies, three standalone books, one duplicate and scanner edge cases."""
+    for i, title in enumerate(("Azure", "Birch", "Cedar", "Dawn", "Estuary", "Ferry", "Glass", "Hill", "Ivy")):
+        series = "River" if i < 3 else "Forest" if i < 6 else ""
+        sequence = f'<sequence name="{series}" number="{i % 3 + 1}"/>' if series else ""
+        body = "<p>One two three four five six seven eight nine ten. A paragraph of text for the reading test.</p>" * 90
+        data = (
+            '<?xml version="1.0" encoding="UTF-8"?><FictionBook xmlns="http://www.gribuser.ru/xml/fictionbook/2.0">'
+            '<description><title-info><author><first-name>Test</first-name><last-name>Author</last-name></author>'
+            f'<book-title>{title}</book-title>{sequence}</title-info></description>'
+            f'<body><section>{body}</section></body></FictionBook>'
+        ).encode()
+        (output / f"{title}.fb2").write_bytes(data)
+        if i == 0:
+            (output / "Azure-copy.fb2").write_bytes(data)
+    (output / "Empty.fb2").write_bytes(b"")
+    (output / "Broken.zip").write_bytes(b"bad archive")
+    with ZipFile(output / "Other.zip", "w") as archive:
+        zip_entry(archive, "metadata.json", b"{}")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("directory", type=Path, help="directory for generated test books")
     parser.add_argument("--stress", action="store_true", help="generate longer books and a high-resolution scan")
+    parser.add_argument("--library", action="store_true", help="generate only the library and scanner fixtures")
     args = parser.parse_args()
     output = args.directory
     output.mkdir(parents=True, exist_ok=True)
+    if args.library:
+        library(output)
+        return
     chapters, count, image_scale, pdf_pages = (32, 180, 8, 24) if args.stress else (CHAPTERS, PARAGRAPHS, 1, 2)
     standalone_fb2 = fb2(chapters, count)
     (output / "QA-Long.fb2").write_bytes(standalone_fb2)

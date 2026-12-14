@@ -74,14 +74,14 @@ final class BookTreeSources {
     }
 
     static Set<Uri> scan(Context context,List<Uri> trees,CatalogRules rules,Map<String,Book> cached,
-                        Map<String,Book> books,boolean refreshMetadata,boolean refreshArchives) throws InterruptedIOException {
+                        Map<String,Book> books,boolean refreshMetadata,boolean refreshArchives,BookIndex.Report report) throws InterruptedIOException {
         Set<Uri> unavailable=new LinkedHashSet<>();
         Set<Uri> grants=readGrants(context.getContentResolver());
         for(Uri tree:trees){
             if(!grants.contains(tree)){unavailable.add(tree);continue;}
             try{
                 Map<String,Book> found=new LinkedHashMap<>();
-                readTree(context,tree,rules,cached,found,refreshMetadata,refreshArchives);
+                readTree(context,tree,rules,cached,found,refreshMetadata,refreshArchives,report);
                 found.forEach(books::putIfAbsent);
             }catch(InterruptedIOException interrupted){
                 throw interrupted;
@@ -98,7 +98,7 @@ final class BookTreeSources {
     }
 
     private static void readTree(Context context,Uri tree,CatalogRules rules,Map<String,Book> cached,
-                                 Map<String,Book> books,boolean refreshMetadata,boolean refreshArchives) throws IOException {
+                                 Map<String,Book> books,boolean refreshMetadata,boolean refreshArchives,BookIndex.Report report) throws IOException {
         String root=DocumentsContract.getTreeDocumentId(tree);
         String path=Book.storagePath(DocumentsContract.buildDocumentUriUsingTree(tree,root));
         ArrayDeque<Directory> pending=new ArrayDeque<>();
@@ -135,7 +135,8 @@ final class BookTreeSources {
                         books.put(book.identity,prior);
                         continue;
                     }
-                    if(archive&&!containsBook(context,book,size,rules))continue;
+                    if(size==0){report.add(context,name,R.string.scan_empty_file);continue;}
+                    if(archive&&!containsBook(context,book,size,rules,report))continue;
                     Book metadata=BookMetadata.read(context,book,rules);
                     Book indexed=new Book(name,location,metadata.title,metadata.author,modified,size,
                         "",metadata.series,metadata.volume);
@@ -145,14 +146,18 @@ final class BookTreeSources {
         }
     }
 
-    private static boolean containsBook(Context context,Book book,long size,CatalogRules rules) throws IOException {
+    private static boolean containsBook(Context context,Book book,long size,CatalogRules rules,BookIndex.Report report) throws IOException {
         if(size>BookMetadata.CONTAINER_LIMIT)return true;
         try(InputStream stream=BookMetadata.open(context,book)){
             File temp=BookMetadata.copyPackage(context,stream);
             if(temp==null)return true;
-            try{return BookIndex.containsBook(temp,rules);}
+            try{return BookIndex.containsBook(context,temp,rules,report,book.name);}
             finally{temp.delete();}
-        }catch(java.io.FileNotFoundException missing){return false;}
+        }catch(InterruptedIOException interrupted){throw interrupted;}
+        catch(IOException|SecurityException missing){
+            report.add(context,book.name,R.string.scan_file_denied);
+            return false;
+        }
     }
 
     private static void checkInterrupted() throws InterruptedIOException {

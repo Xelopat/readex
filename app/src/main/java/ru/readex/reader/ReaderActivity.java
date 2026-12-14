@@ -136,6 +136,7 @@ public class ReaderActivity extends Surface {
         web.setBackgroundColor(pageTone);root.addView(web,0);
         web.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
         readAloud=new ReadAloudBridge(this,web,book.identity,intent.getStringExtra("title"));
+        readAloud.setVisible(readerForeground);
         brightness=new ReadingBrightness(this,root,web);
         readingPen=new ReadingPen(this,web,()->readerReady&&readerCanScroll&&!leaving&&!dialogOpen&&readingSelection==null&&hasWindowFocus());
         readingButtons=new ReadingButtons(web,()->readerReady&&readerForeground&&hasWindowFocus()&&
@@ -218,6 +219,8 @@ public class ReaderActivity extends Surface {
                     }
                     if("/reader-share".equals(uri.getPath())&&r.hasGesture())BookShare.openChooser(ReaderActivity.this,book);
                     if("/reader-tts".equals(uri.getPath())&&r.hasGesture()&&readerReady)readAloud.toggle();
+                    if("/reader-speech".equals(uri.getPath())&&r.hasGesture()&&readerReady)
+                        readAloud.transport(uri.getQueryParameter("action"));
                     if("/reader-sleep".equals(uri.getPath())&&r.hasGesture()&&readerReady)readAloud.chooseSleepTimer();
                     if("/reader-recent".equals(uri.getPath())&&r.hasGesture()&&readerReady)chooseRecentBook();
                     if("/reader-orientation".equals(uri.getPath())&&r.hasGesture())chooseOrientation(uri.getQueryParameter("mode"));
@@ -395,6 +398,21 @@ public class ReaderActivity extends Surface {
                 return arrangeActions(menu)||changed;
             }
             @Override public boolean onActionItemClicked(ActionMode mode,MenuItem item){
+                if(item.getItemId()==android.R.id.shareText){
+                    web.evaluateJavascript("globalThis.sharedPassage?.()",json->{
+                        if(readingSelection!=mode||isFinishing()||isDestroyed())return;
+                        try{
+                            Object value=new org.json.JSONTokener(json).nextValue();
+                            if(value instanceof String&&!((String)value).isEmpty()){
+                                TextActions.share(ReaderActivity.this,(String)value);
+                                mode.finish();
+                                return;
+                            }
+                        }catch(org.json.JSONException ignored){}
+                        original.onActionItemClicked(mode,item);
+                    });
+                    return true;
+                }
                 if(item.getItemId()!=BOOKMARK_SELECTION_ACTION)return original.onActionItemClicked(mode,item);
                 web.evaluateJavascript("globalThis.bookmarkSelectedText?.() ?? false",saved->{
                     if("true".equals(saved)){
@@ -485,7 +503,8 @@ public class ReaderActivity extends Surface {
             Uri.encode(ReadingSettingsActivity.activeOptions(this))+"&"+Uri.encode(orientation)+"&"+statusInset+"&"+
             (getIntent().getBooleanExtra("metadataEdited",false)?"1":"0")+"&"+
             Uri.encode(new JSONArray(nextTitles==null?Collections.emptyList():nextTitles).toString())+"&"+
-            (readingStatus.isRead(book.identity)?"1":"0")+"&"+preparedKey+"&"+revision);
+            (readingStatus.isRead(book.identity)?"1":"0")+"&"+preparedKey+"&"+revision+"&"+
+            (getIntent().getBooleanExtra("hasBookTitle",false)?"1":"0"));
     }
     private String fileRevision(){
         if(book.isDocument())return "";
@@ -531,11 +550,14 @@ public class ReaderActivity extends Surface {
         if(openingSettings)return;
         openingSettings=true;
         readingButtons.cancel();
-        web.evaluateJavascript("(globalThis.checkpointReadingPosition?.(),globalThis.readingOptions?.())",result->{
+        web.evaluateJavascript("(globalThis.checkpointReadingPosition?.(),globalThis.readingOptions?.(true))",result->{
             if(isFinishing()||isDestroyed())return;
             try{
                 JSONObject request=new JSONObject(result==null?"null":result);
+                JSONObject sample=request.optJSONObject("sample");
                 startActivity(new Intent(this,ReadingSettingsActivity.class)
+                    .putExtra("speechText",sample==null?"":sample.optString("text"))
+                    .putExtra("speechLanguage",sample==null?"":sample.optString("language"))
                     .putExtra("options",request.getJSONObject("options").toString())
                     .putExtra("defaults",request.getJSONObject("defaults").toString())
                     .putExtra("catalog",request.getJSONObject("catalog").toString())
@@ -710,6 +732,9 @@ public class ReaderActivity extends Surface {
         if(web!=null)web.evaluateJavascript("globalThis.setReadingClock?.("+activeAppMillis()+","+readerForeground+")",null);
     }
     @Override public boolean dispatchTouchEvent(MotionEvent event) {
+        int action=event.getActionMasked();
+        if(readAloud!=null&&(action==MotionEvent.ACTION_DOWN||action==MotionEvent.ACTION_UP||action==MotionEvent.ACTION_CANCEL))
+            readAloud.touch(action==MotionEvent.ACTION_DOWN);
         if(selectionToolbar!=null)selectionToolbar.touch(event);
         ActionMode selection=selectionTap(event);
         if(selection!=null){
@@ -836,6 +861,7 @@ public class ReaderActivity extends Surface {
     }
     @Override protected void onPause(){
         readerForeground=false;
+        if(readAloud!=null)readAloud.setVisible(false);
         requestScrollRate(false);
         if(readerSurface!=null)readerSurface.setKeepScreenOn(false);
         if(selectionToolbar!=null){
@@ -870,6 +896,7 @@ public class ReaderActivity extends Surface {
                 webPaused=false;
                 requestFrameCheck();
             }
+            readAloud.setVisible(true);
             String orientation=savedOrientation();
             applyOrientation(orientation);
             String restored=ReadingBackup.lastRestore();

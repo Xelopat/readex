@@ -31,6 +31,13 @@ footer { bottom:0; border-top:1px solid var(--line); padding:10px 16px 8px; box-
 body.reading .top-menu,body.reading .page-line,body.reading .book-heading { display:none; }
 body.reading footer { border:0; box-shadow:none; padding:0 12px; }
 .compact-progress { display:none; }
+#speech-controls { display:flex; justify-content:center; gap:clamp(4px,4vw,20px); padding:2px 0 6px; }
+#speech-controls button { display:grid; place-items:center; width:46px; height:46px; padding:0; border-radius:50%; color:var(--ink); background:var(--chip); }
+#speech-controls svg { width:22px; height:22px; fill:currentColor; }
+#speech-controls #speech-toggle { background:var(--accent); color:var(--paper); }
+#speech-controls button:disabled { opacity:.36; }
+#speech-controls button:active { opacity:.72; }
+body.reading #speech-controls,body:has(#speech-controls:not([hidden])) #reading-time { display:none; }
 body.reading .compact-progress { height:var(--compact-height); display:flex; align-items:center; gap:9px; font-size:10px; color:var(--muted); font-variant-numeric:tabular-nums; }
 #compact-track { flex:1; min-width:0; height:2px; appearance:none; border:0; background:var(--line); }
 #compact-track::-webkit-progress-bar { background:var(--line); }

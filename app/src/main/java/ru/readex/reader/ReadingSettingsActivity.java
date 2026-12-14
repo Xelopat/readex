@@ -71,11 +71,13 @@ public final class ReadingSettingsActivity extends Surface {
         SELECTION(R.string.text_selection_title), TAPS(R.string.page_tap_zones),
         RETURN(R.string.return_to_reading_settings), VOLUME(R.string.volume_keys), REMOTE(R.string.reading_remote),
         PEN(R.string.s_pen_controls), DISPLAY(R.string.reading_display_settings), PROGRESS(R.string.reading_progress_settings),
-        PROFILE(R.string.reading_profile_settings), THEME_SCHEDULE(R.string.theme_schedule);
+        PROFILE(R.string.reading_profile_settings), THEME_SCHEDULE(R.string.theme_schedule), HELP(R.string.help);
         final int title;
         Page(int title){this.title=title;}
     }
     private JSONObject settings,defaults,catalog;
+    private SpeechPreview speechPreview;
+    private android.app.AlertDialog speechDialog;
     private LinearLayout list;
     private LinearLayout tabs,sections,previewPanel,detail;
     private FrameLayout screen;
@@ -305,6 +307,13 @@ public final class ReadingSettingsActivity extends Surface {
         tapSummary=pageRow(Page.TAPS);
         if(typography)navigationRow(Page.SELECTION.title,null,()->openPage(Page.SELECTION));
         returnSummary=pageRow(Page.RETURN);
+        if(typography){
+            divider(list);
+            navigationRow(R.string.speech_settings,null,()->{
+                speechPreview=new SpeechPreview(this);
+                speechDialog=SpeechSettings.show(this,speechPreview);
+            });
+        }
         divider(list);
         heading(R.string.buttons_and_remotes);
         volumeSummary=pageRow(Page.VOLUME);
@@ -317,6 +326,7 @@ public final class ReadingSettingsActivity extends Surface {
         displaySummary=pageRow(Page.DISPLAY);
         divider(list);
         navigationRow(Page.PROFILE.title,null,()->openPage(Page.PROFILE));
+        navigationRow(Page.HELP.title,null,()->openPage(Page.HELP));
         action(getString(R.string.reset_reading_settings),()->dialog()
             .setTitle(getString(R.string.reset_reading_settings_question))
             .setMessage(getString(R.string.reset_reading_settings_detail))
@@ -456,6 +466,22 @@ public final class ReadingSettingsActivity extends Surface {
         if(previewPanel!=null)previewPanel.setVisibility(View.GONE);
         list=detail;
         switch(next){
+            case HELP:
+                heading(R.string.touch_and_gestures);
+                hint(R.string.help_menu);
+                hint(R.string.help_page_turns);
+                hint(R.string.help_one_hand);
+                heading(R.string.return_to_reading_settings);
+                hint(R.string.help_search);
+                hint(R.string.help_return);
+                if(typography){
+                    heading(R.string.library_notes);
+                    hint(R.string.help_quote);
+                    heading(R.string.reading_aloud);
+                    hint(R.string.help_voice);
+                    hint(R.string.help_voice_settings);
+                }
+                break;
             case SELECTION:addSelectionSettings();break;
             case TAPS:addTapSettings();break;
             case RETURN:
@@ -559,9 +585,9 @@ public final class ReadingSettingsActivity extends Surface {
         slots.addView(groups);
         Runnable refresh=()->fillSelectionSlots(slots);
         TextActionDrag drag=new TextActionDrag(this,scroll,groups,actions,refresh);
-        addActionGroup(groups,actions,R.string.text_selection_toolbar,actions.pinned,drag,refresh);
-        addActionGroup(groups,actions,R.string.text_selection_more,actions.overflowItems(),drag,refresh);
-        addActionGroup(groups,actions,R.string.text_selection_hidden,actions.hiddenItems(),null,refresh);
+        addActionGroup(groups,actions,TextActions.Place.PANEL,actions.pinned,drag,refresh);
+        addActionGroup(groups,actions,TextActions.Place.MORE,actions.overflowItems(),drag,refresh);
+        addActionGroup(groups,actions,TextActions.Place.HIDDEN,actions.hiddenItems(),drag,refresh);
         divider(slots);
         TextView reset=text(getString(R.string.text_selection_reset),15,GREEN);
         reset.setGravity(Gravity.CENTER);
@@ -570,14 +596,16 @@ public final class ReadingSettingsActivity extends Surface {
         ripple(reset);
         slots.addView(reset,new LinearLayout.LayoutParams(-1,-2));
     }
-    private void addActionGroup(LinearLayout slots,TextActions actions,int title,java.util.List<TextActions.Item> items,
+    private void addActionGroup(LinearLayout slots,TextActions actions,TextActions.Place place,java.util.List<TextActions.Item> items,
                                 TextActionDrag drag,Runnable refresh){
-        if(items.isEmpty()&&drag==null)return;
-        boolean toolbar=title==R.string.text_selection_toolbar;
-        TextView label=text(getString(title),14,GREEN);
+        TextView label=text(getString(place.label),14,GREEN);
         label.setPadding(0,dp(12),0,dp(4));
+        if(items.isEmpty()){
+            label.setText(getString(R.string.text_selection_empty,getString(place.label)));
+            label.setMinHeight(dp(56));
+        }
         slots.addView(label);
-        if(drag!=null)drag.group(label,toolbar);
+        drag.group(label,place);
         for(TextActions.Item item:items){
             TextView name=text(item.label,16,INK);
             name.setGravity(Gravity.CENTER_VERTICAL);
@@ -594,15 +622,13 @@ public final class ReadingSettingsActivity extends Surface {
             row.setFocusable(true);
             row.setContentDescription(item.label);
             ripple(name);
-            if(drag!=null){
-                ImageView grip=new ImageView(this);
-                grip.setScaleType(ImageView.ScaleType.CENTER);
-                grip.setImageResource(R.drawable.selection_grip);
-                grip.setColorFilter(appearance.muted);
-                grip.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
-                row.addView(grip,new LinearLayout.LayoutParams(dp(48),dp(48)));
-                drag.attach(row,grip,toolbar,item);
-            }
+            ImageView grip=new ImageView(this);
+            grip.setScaleType(ImageView.ScaleType.CENTER);
+            grip.setImageResource(R.drawable.selection_grip);
+            grip.setColorFilter(appearance.muted);
+            grip.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+            row.addView(grip,new LinearLayout.LayoutParams(dp(48),dp(48)));
+            drag.attach(row,grip,place,item);
             slots.addView(row,new LinearLayout.LayoutParams(-1,-2));
         }
     }
@@ -1622,6 +1648,7 @@ public final class ReadingSettingsActivity extends Surface {
         state.putIntArray("settings-scroll",tabScroll);
     }
     @Override protected void onPause(){
+        if(speechPreview!=null)speechPreview.stop();
         if(tapZoneEditor!=null)tapZoneEditor.overlay().setVisibility(View.INVISIBLE);
         if(waitingForKey>=0)waitForRemoteKey(-1);
         if(settings!=null)storeOptions(this,settings);
@@ -1632,6 +1659,7 @@ public final class ReadingSettingsActivity extends Surface {
         onThemeClockChanged();
     }
     @Override protected void onDestroy(){
+        if(speechDialog!=null)speechDialog.dismiss();
         if(fontPicker!=null)fontPicker.dismiss();
         if(preview!=null){preview.destroy();preview=null;}
         super.onDestroy();

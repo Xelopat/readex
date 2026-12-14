@@ -11,9 +11,9 @@ import java.util.ArrayList;
 final class TextActionDrag {
     private static final class Row {
         final View view;
-        final boolean toolbar;
+        final TextActions.Place place;
         final TextActions.Item item;
-        Row(View v,boolean bar,TextActions.Item item){this.view=v;this.toolbar=bar;this.item=item;}
+        Row(View v,TextActions.Place place,TextActions.Item item){this.view=v;this.place=place;this.item=item;}
     }
 
     private final Surface host;
@@ -25,7 +25,7 @@ final class TextActionDrag {
     private final int[] location=new int[2];
     private Row source;
     private int insertion,groupIndex;
-    private boolean toBar;
+    private TextActions.Place destination;
     private final ArrayList<Row> remaining=new ArrayList<>();
     private boolean moving;
     private float downY,fingerY,offset;
@@ -43,9 +43,9 @@ final class TextActionDrag {
         });
     }
 
-    void group(View label,boolean toolbar){rows.add(new Row(label,toolbar,null));}
-    void attach(View row,View grip,boolean toolbar,TextActions.Item item){
-        Row entry=new Row(row,toolbar,item);
+    void group(View label,TextActions.Place place){rows.add(new Row(label,place,null));}
+    void attach(View row,View grip,TextActions.Place place,TextActions.Item item){
+        Row entry=new Row(row,place,item);
         rows.add(entry);
         grip.setOnTouchListener((v,e)->{
             switch(e.getActionMasked()){
@@ -104,11 +104,20 @@ final class TextActionDrag {
             cursor+=h;
             slot++;
         }
-        toBar=true;
+        // An empty section has no row to aim for. Dropping on its caption from
+        // below must not insert the item at the end of the preceding section.
+        float touch=fingerY-location[1];
+        for(int i=1;i<remaining.size();i++){
+            Row header=remaining.get(i);
+            if(header.item!=null||header.place==source.place)continue;
+            if(i+1<remaining.size()&&remaining.get(i+1).item!=null)continue;
+            if(touch>=header.view.getTop()&&touch<header.view.getBottom()){slot=i+1;break;}
+        }
+        destination=TextActions.Place.PANEL;
         groupIndex=0;
         for(int i=1;i<slot;i++){
             Row row=remaining.get(i);
-            if(row.item==null){toBar=row.toolbar;groupIndex=0;}
+            if(row.item==null){destination=row.place;groupIndex=0;}
             else groupIndex++;
         }
         if(slot==insertion)return;
@@ -151,6 +160,6 @@ final class TextActionDrag {
         from.view.setTranslationY(0);
         from.view.setTranslationZ(0);
         from.view.setBackground(null);
-        if(drop&&insertion!=rows.indexOf(from))actions.move(from.item,toBar,groupIndex,refresh);
+        if(drop&&insertion!=rows.indexOf(from))actions.move(from.item,destination,groupIndex,refresh);
     }
 }

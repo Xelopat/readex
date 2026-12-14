@@ -165,7 +165,8 @@ final class LibraryTransfer {
                             for (Map.Entry<String,Set<String>> group : shelves.groups.entrySet())
                                 if (group.getValue().contains(book.identity)) groups.put(group.getKey());
                             item.put("edits",edits.transferFields(book.identity)).put("groups",groups)
-                                .put("archived",shelves.archive.contains(book.identity));
+                                .put("archived",shelves.archive.contains(book.identity))
+                                .put("shelfRanks",shelves.exportRanks(book.identity));
                         }
                         if (has(sections, READING)) {
                             item.put("reading",portableRecords(records,recordKeys,book,member,
@@ -648,6 +649,7 @@ final class LibraryTransfer {
             String group=shelves.groupFor(groups.getString(i));
             shelves.groups.computeIfAbsent(group,ignored->new LinkedHashSet<>()).add(book.identity);
         }
+        shelves.importRanks(book.identity,item.json.optJSONObject("shelfRanks"));
         if (item.json.optBoolean("archived")) shelves.archive.add(book.identity);
         return edits.restoreTransferFields(book.identity,item.json.getJSONObject("edits"));
     }

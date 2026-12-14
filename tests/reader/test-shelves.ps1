@@ -1,0 +1,36 @@
+param([Parameter(Mandatory=$true)][ValidatePattern('^emulator-\d+$')][string]$Serial)
+$ErrorActionPreference='Stop'
+$env:ANDROID_SERIAL=$Serial
+if((adb shell getprop ro.kernel.qemu).Trim() -ne '1'){throw 'Use a disposable emulator.'}
+if(!(Test-Path 'build/sdk-open-spen/classes.jar')){throw 'Run build-apk.ps1 from the repository root first.'}
+function Confirm-AndroidTool {
+    if($LASTEXITCODE){throw "Android test tool failed ($LASTEXITCODE)"}
+}
+$env:JAVA_HOME='C:/Program Files/Android/Android Studio/jbr'
+$env:Path="$env:JAVA_HOME/bin;"+$env:Path
+$sdk="$env:LOCALAPPDATA/Android/Sdk"
+$tools="$sdk/build-tools/36.0.0"
+$android="$sdk/platforms/android-36/android.jar"
+$work='build/shelf-test'
+New-Item -ItemType Directory -Force -Path "$work/classes" | Out-Null
+'<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="ru.readex.shelftest"><uses-sdk android:minSdkVersion="26" android:targetSdkVersion="36"/><application android:hasCode="true"/><instrumentation android:name="ru.readex.reader.ShelfTransferTest" android:targetPackage="ru.readex.reader"/></manifest>' | Set-Content -Encoding Ascii "$work/AndroidManifest.xml"
+javac --release 11 -encoding UTF-8 -cp "$android;build/sdk-open-spen/classes.jar" -d "$work/classes" tests/reader/ShelfTransferTest.java
+if($LASTEXITCODE){throw 'compile failed'}
+jar cf "$work/classes.jar" -C "$work/classes" .
+Confirm-AndroidTool
+& "$tools/d8.bat" --min-api 26 --lib $android --classpath build/sdk-open-spen/classes.jar --output $work "$work/classes.jar"
+Confirm-AndroidTool
+& "$tools/aapt2.exe" link -I $android --manifest "$work/AndroidManifest.xml" -o "$work/test.apk"
+Confirm-AndroidTool
+jar uf "$work/test.apk" -C $work classes.dex
+Confirm-AndroidTool
+& "$tools/zipalign.exe" -f 4 "$work/test.apk" "$work/aligned.apk"
+Confirm-AndroidTool
+& "$tools/apksigner.bat" sign --ks "$env:USERPROFILE/.android/debug.keystore" --ks-pass pass:android --out "$work/signed.apk" "$work/aligned.apk"
+Confirm-AndroidTool
+adb install --no-incremental -r "$work/signed.apk"
+Confirm-AndroidTool
+$result=adb shell am instrument -w ru.readex.shelftest/ru.readex.reader.ShelfTransferTest
+Confirm-AndroidTool
+$result
+if(!($result -match 'PASS shelf order')){throw 'Shelf tests failed'}

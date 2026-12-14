@@ -30,6 +30,8 @@
             android:launchMode="singleTop" android:enableOnBackInvokedCallback="true"/>
         <activity android:name="ru.readex.reader.LibraryIconSettingsActivity" android:exported="false"
             android:enableOnBackInvokedCallback="true"/>
+        <activity-alias android:name="ru.readex.reader.BookShortcut" android:exported="true"
+            android:targetActivity="ru.readex.reader.LibraryHomeActivity"/>
         <activity-alias android:name="ru.readex.reader.LibraryActivity" android:exported="true"
             android:targetActivity="ru.readex.reader.LibraryHomeActivity" android:icon="@mipmap/pochitay_bookshelf">
             <intent-filter><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent-filter>

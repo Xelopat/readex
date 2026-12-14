@@ -43,7 +43,7 @@ export function scrollMotion(surface,layer){
             const left=surface.scrollHeight-surface.clientHeight-surface.scrollTop-shift
             if(left<=0)return false
             // Leave headroom for delayed callbacks but never run past the end.
-            duration=Math.min(1200,left/rate)
+            duration=Math.min(2400,left/rate)
             const transform=y=>'translate3d(0,'+(-y)+'px,0)'
             animation=layer.animate([
                 {transform:transform(shift)},
@@ -196,7 +196,7 @@ export function createAutoReading({preferences,save,context,screenWords,ready,en
                 }
                 last=now
                 if(!motion.animate(velocity)){stop();return}
-                timer=setTimeout(()=>{frame=requestAnimationFrame(checkpoint)},500)
+                timer=setTimeout(()=>{frame=requestAnimationFrame(checkpoint)},1000)
             }
             frame=requestAnimationFrame(checkpoint)
             return
@@ -252,8 +252,8 @@ export function createAutoReading({preferences,save,context,screenWords,ready,en
     slider.oninput=()=>adjust(unit==='seconds'?+slider.value:Math.round(+slider.value/5)*5)
     $('auto-default').onclick=()=>{delete options[unit];paint()}
     $('auto-start').onclick=start
-    pause.onclick=pauseReading
-    $('auto-menu').onclick=()=>open()
+    pause.onclick=stop
+    $('auto-menu').onclick=()=>active?stop():open()
     return {
         get active(){return active},
         get scrolling(){return active&&mode==='scroll'},

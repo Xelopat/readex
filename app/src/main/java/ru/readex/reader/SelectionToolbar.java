@@ -121,7 +121,7 @@ final class SelectionToolbar {
             });
             return;
         }
-        web.evaluateJavascript("globalThis.selectedPassage?.()",json->{
+        web.evaluateJavascript(TextActions.SHARE.equals(item.id)?"globalThis.sharedPassage?.()":"globalThis.selectedPassage?.()",json->{
             if(token!=generation||host.isFinishing()||host.isDestroyed()||json==null)return;
             try{
                 Object value=new JSONTokener(json).nextValue();

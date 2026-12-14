@@ -126,10 +126,10 @@ final class LibraryCoverTile extends LinearLayout {
     }
 
     private void paint(ReadingAppearance appearance){
-        int tint=ReadingAppearance.mix(appearance.control,appearance.accent,collection?.045f:.09f);
+        int tint=collection?Color.TRANSPARENT:ReadingAppearance.mix(appearance.control,appearance.accent,.09f);
         backdrop.setColor(tint);
         cover.setBackgroundColor(tint);
-        backdrop.setStroke(selected?host.dp(2):0,appearance.accent);
+        backdrop.setStroke(selected&&!collection?host.dp(2):0,appearance.accent);
         selection.setBackground(cornerControl(selected?appearance.accent:0xb7232926));
         selection.setImageTintList(ColorStateList.valueOf(selected?appearance.paper:Color.WHITE));
     }
@@ -167,7 +167,7 @@ final class LibraryCoverTile extends LinearLayout {
         covers.bind(cover,book,rules);
     }
 
-    void bindCollection(String name,boolean group,List<Book> books,boolean selecting,int selectedCount,boolean files,CoverLoader covers,CatalogRules rules,
+    void bindCollection(String name,boolean group,boolean special,List<Book> books,boolean selecting,int selectedCount,boolean files,CoverLoader covers,CatalogRules rules,
                         Runnable open,Runnable longOpen){
         collection=true;
         selected=selecting&&selectedCount==books.size();
@@ -178,8 +178,8 @@ final class LibraryCoverTile extends LinearLayout {
         String summary=selectedCount>0?host.getString(R.string.collection_selected_count,count,selectedCount):count;
         byline.setMaxLines(1);
         byline.setText(selectedCount>0&&!selected?selectedCount+"/"+books.size():
-            host.getString(R.string.library_cover_collection,kind,books.size()));
-        setContentDescription(name+", "+kind+", "+summary);
+            special?count:host.getString(R.string.library_cover_collection,kind,books.size()));
+        setContentDescription(name+", "+(special?"":kind+", ")+summary);
         if(Build.VERSION.SDK_INT>=30)setStateDescription(selecting?host.getString(selected?R.string.book_selected:R.string.book_not_selected):null);
         placeholder.setVisibility(GONE);
         cover.setTag(null);
@@ -205,6 +205,8 @@ final class LibraryCoverTile extends LinearLayout {
     }
 
     private static final class WidthCropCover extends ImageView {
+        private Runnable onImage;
+        private boolean hasImage;
         WidthCropCover(Surface host){
             super(host);
             setScaleType(ScaleType.MATRIX);
@@ -214,7 +216,9 @@ final class LibraryCoverTile extends LinearLayout {
 
         @Override public void setImageBitmap(Bitmap bitmap){
             super.setImageBitmap(bitmap);
+            hasImage=bitmap!=null;
             fitCoverWidth();
+            if(onImage!=null)onImage.run();
         }
 
         @Override protected void onSizeChanged(int width,int height,int oldWidth,int oldHeight){
@@ -243,8 +247,8 @@ final class LibraryCoverTile extends LinearLayout {
             setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
             back=new WidthCropCover(host);
             front=new WidthCropCover(host);
-            addCard(host,back,.42f).setRotation(8f);
-            FrameLayout jacket=addCard(host,front,.16f);
+            addCard(host,back).setRotation(8f);
+            FrameLayout jacket=addCard(host,front);
             fallback=new TextView(host);
             host.themedText(fallback,Surface.INK,Typeface.BOLD);
             fallback.setTextSize(13);
@@ -252,20 +256,18 @@ final class LibraryCoverTile extends LinearLayout {
             fallback.setPadding(host.dp(6),0,host.dp(6),0);
             fallback.setMaxLines(4);
             fallback.setEllipsize(TextUtils.TruncateAt.END);
-            jacket.addView(fallback,0,new FrameLayout.LayoutParams(-1,-1));
+            jacket.addView(fallback,new FrameLayout.LayoutParams(-1,-1));
+            front.onImage=back.onImage=()->fallback.setVisibility(
+                !front.hasImage&&!back.hasImage?VISIBLE:GONE);
         }
 
-        private FrameLayout addCard(Surface host,WidthCropCover image,float tint){
+        private FrameLayout addCard(Surface host,WidthCropCover image){
             FrameLayout frame=new FrameLayout(host);
             GradientDrawable edge=new GradientDrawable();
             edge.setCornerRadius(host.dp(5));
             frame.setBackground(edge);
             frame.setClipToOutline(true);
-            frame.setElevation(host.dp(2));
-            host.bindAppearance(frame,a->{
-                edge.setColor(ReadingAppearance.mix(a.paper,a.accent,tint));
-                edge.setStroke(host.dp(1),ReadingAppearance.mix(a.paper,a.ink,.20f));
-            });
+            edge.setColor(Color.TRANSPARENT);
             frame.addView(image,new FrameLayout.LayoutParams(-1,-1));
             addView(frame);
             return frame;
@@ -274,13 +276,13 @@ final class LibraryCoverTile extends LinearLayout {
         void bind(List<Book> books,CoverLoader covers,CatalogRules rules){
             fallback.setText(books.get(0).displayTitle());
             getChildAt(0).setVisibility(books.size()>1?VISIBLE:GONE);
-            covers.bind(front,books.get(0),rules);
             if(books.size()>1)covers.bind(back,books.get(1),rules);
             else{
                 back.setTag(null);
-                back.setImageDrawable(null);
+                back.setImageBitmap(null);
                 back.setVisibility(INVISIBLE);
             }
+            covers.bind(front,books.get(0),rules);
         }
 
         @Override protected void onMeasure(int widthSpec,int heightSpec){

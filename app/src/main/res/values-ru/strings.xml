@@ -1,5 +1,26 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="random_book">Случайная книга</string>
+    <string name="random_unread">Случайная непрочитанная книга</string>
+    <string name="no_unread">Здесь нет непрочитанных книг</string>
+    <string name="read_suggestion">Читать</string>
+    <string name="another_book">Ещё вариант</string>
+    <string name="open_shelf">Открыть полку</string>
+    <string name="arrange_shelf">Изменить порядок</string>
+    <string name="automatic_order">Вернуть общую сортировку</string>
+    <string name="shelf_move_up">Переместить выше</string>
+    <string name="shelf_move_down">Переместить ниже</string>
+    <string name="favorites">Избранное</string>
+    <string name="reading_queue">Что читать дальше</string>
+    <string name="favorite_add">В избранное</string>
+    <string name="favorite_remove">Убрать из избранного</string>
+    <string name="queue_add">В очередь чтения</string>
+    <string name="queue_remove">Убрать из очереди</string>
+    <string name="pin_book">Ярлык на главный экран</string>
+    <string name="shortcut_updated">Ярлык книги обновлён</string>
+    <string name="shortcut_unavailable">Не удалось добавить ярлык. Проверьте настройки главного экрана.</string>
+    <string name="shortcut_missing">Книга перемещена или недоступна. Выберите тот же файл, чтобы восстановить ярлык.</string>
+    <string name="shortcut_wrong_file">Содержимое файла не совпадает с книгой ярлыка</string>
     <string name="select_all">Выбрать всё</string>
     <string name="unselect_all">Снять всё</string>
     <string name="transfer_book_list">Книги в ZIP</string>
@@ -59,7 +80,9 @@
     <string name="notes_search">Поиск по заметкам и цитатам</string>
     <string name="notes_empty">Пока нет заметок и цитат</string>
     <string name="notes_no_results">Ничего не найдено</string>
-    <string name="notes_export_markdown">Экспорт в Markdown</string>
+    <string name="notes_export">Экспорт</string>
+    <string name="notes_export_title">Экспорт заметок и цитат</string>
+    <string name="notes_selected">Выбрано %1$d из %2$d</string>
     <string name="notes_export_saved">Заметки и цитаты сохранены</string>
     <string name="notes_export_failed">Не удалось сохранить заметки</string>
     <string name="notes_load_failed">Не удалось открыть заметки</string>
@@ -91,11 +114,18 @@
     <string name="by_title">По названию</string>
     <string name="by_author">По автору</string>
     <string name="by_file_date">По дате файла</string>
+    <string name="by_added_date">По дате добавления</string>
     <string name="by_volume_number">По номеру тома</string>
     <string name="back_to_library">Назад к библиотеке</string>
     <string name="library">Библиотека</string>
     <string name="open_file">Открыть файл</string>
     <string name="library_settings">Настройки библиотеки</string>
+    <string name="start_screen">Стартовый экран</string>
+    <string name="last_screen">Последний экран</string>
+    <string name="last_book">Последняя книга</string>
+    <string name="in_progress">В процессе</string>
+    <string name="empty_progress">Здесь появятся книги, которые вы начали читать. Нажмите «Назад», чтобы открыть библиотеку.</string>
+    <string name="start_screen_hint">Выбор действует при новом запуске с иконки. Если открыть файл из другого приложения, сразу откроется эта книга.</string>
     <string name="library_settings_update_available">Настройки библиотеки, доступно обновление</string>
     <string name="back_to_library_settings">Назад</string>
     <string name="library_app_settings">О приложении</string>
@@ -110,13 +140,12 @@
     <string name="app_update_check_failed">Не удалось проверить обновления. Проверьте подключение и попробуйте ещё раз.</string>
     <string name="app_update_no_browser">Браузер для скачивания обновления недоступен.</string>
     <string-array name="app_release_notes">
-        <item>Плавная прокрутка передаёт движение текста WebView и реже пересчитывает позицию чтения.</item>
-        <item>При автоматической прокрутке читалка запрашивает 60 Гц для экономии заряда. Темп чтения остаётся прежним.</item>
-        <item>Авточтение плавно двигает текст и постепенно меняет темп при переходе между абзацами разной плотности.</item>
-        <item>В недавних книгах теперь видны обложки, авторы и прогресс чтения.</item>
-        <item>Авточтение плавно прокручивает текст или листает страницы. Темп можно настроить вручную или подобрать по скорости чтения. Коснитесь экрана для паузы.</item>
-        <item>Верхнюю строку состояния и нижнюю панель навигации можно скрывать по отдельности во время чтения.</item>
-        <item>Касание подсвеченной цитаты открывает её в закладках. Рядом видны номер страницы, цвет и кнопка удаления.</item>
+        <item>Добавляйте книги в избранное и очередь «Что читать дальше». Меняйте порядок на полке, выбирайте случайную непрочитанную книгу и открывайте книги с главного экрана.</item>
+        <item>Перетаскивайте книги за ручку на полке, а действия выделения текста — между разделами «На панели», «Ещё» и «Скрыто».</item>
+        <item>Сортируйте книги по дате добавления. Сохраняйте выбранные заметки и цитаты в TXT или Markdown. При отправке цитаты добавляются автор и название книги.</item>
+        <item>Автопрокрутка останавливается по касанию. При озвучке текст сдвигается плавнее. Открытие настроек голоса ставит чтение на паузу.</item>
+        <item>Справка и настройки озвучки теперь на вкладке «Управление» в настройках чтения. Перед сохранением можно прослушать пример с выбранной скоростью и высотой голоса.</item>
+        <item>Выбирайте стартовый экран в настройках библиотеки. В книге можно настроить озвучку и перенести голос касанием абзаца сбоку. После свайпа текст плавно вернётся к голосу через пять секунд. Исправлена вспышка подсветки перед первым словом.</item>
     </string-array>
     <string name="launcher_icon">Значок приложения</string>
     <string name="launcher_icon_bookshelf">Корешки</string>
@@ -130,6 +159,9 @@
     <string name="sort_ascending">Сортировка: %1$s, по возрастанию</string>
     <string name="find_books">Найти книги</string>
     <string name="edit">Редактировать</string>
+    <string name="pick_cover">Выбрать обложку</string>
+    <string name="reset_cover">Вернуть исходную</string>
+    <string name="cover_failed">Не удалось сохранить обложку. Выберите изображение до 8 МБ.</string>
     <string name="add_to_group">Группы</string>
     <string name="archive_action">В архив</string>
     <string name="delete">Удалить</string>
@@ -238,7 +270,27 @@
     <string name="tts_timeout">Движок озвучки не ответил</string>
     <string name="prepare_speech_failed">Не удалось подготовить текст для озвучки</string>
     <string name="reading_aloud">Чтение вслух</string>
+    <string name="previous_sentence">Предыдущее предложение</string>
+    <string name="next_sentence">Следующее предложение</string>
     <string name="sleep_timer">Таймер сна</string>
+    <string name="help">Справка</string>
+    <string name="help_menu">Касание центра открывает и закрывает меню чтения.</string>
+    <string name="help_page_turns">Касайтесь краёв, чтобы листать книгу, или проведите вверх или вниз, чтобы прокрутить текст. Вертикальный свайп у левого края меняет яркость.</string>
+    <string name="help_one_hand">В схеме для одной руки касание у выбранного края листает вперёд, а чуть ближе к центру — назад.</string>
+    <string name="help_search">Через лупу можно открыть оглавление, перейти к странице или найти слово в тексте.</string>
+    <string name="help_quote">Чтобы сохранить цитату, выделите текст и выберите «В закладки». Коснитесь подсвеченной цитаты, чтобы найти её в закладках.</string>
+    <string name="help_return">После перехода или быстрого пролистывания лупа открывает действие «Вернуться к месту чтения».</string>
+    <string name="speech_preview">Прослушать пример</string>
+    <string name="speech_preview_stop">Остановить пример</string>
+    <string name="speech_sample">Утром над рекой поднялся туман. Солнце медленно освещало дальний берег.</string>
+    <string name="help_voice">В меню книги выберите «Читать вслух». Коснитесь абзаца в зоне перелистывания, чтобы слушать с него. Свайп перемещает только текст. Через пять секунд после касания читалка вернётся к голосу. На паузе текст остаётся на месте.</string>
+    <string name="help_voice_settings">В разделе «Управление» откройте «Настройки озвучки», чтобы изменить скорость и высоту голоса и прослушать пример перед сохранением.</string>
+    <string name="speech_settings">Настройки озвучки</string>
+    <string name="speech_rate">Скорость речи</string>
+    <string name="speech_pitch">Высота голоса</string>
+    <string name="speech_defaults">Как в системе</string>
+    <string name="speech_system">Голос и движок Android</string>
+    <string name="speech_help">Скорость и высота изменятся со следующей фразы. После смены системного голоса остановите и заново запустите озвучку.</string>
     <string name="sleep_remaining">До остановки ≈ %1$d мин</string>
     <string name="sleep_chapter">До конца главы</string>
     <string name="sleep_start">Включить</string>
@@ -441,6 +493,7 @@
     <string name="text_selection_remember">Запомнить выбор</string>
     <string name="text_selection_translator">Переводчик</string>
     <string name="text_selection_ask">Спрашивать каждый раз</string>
-    <string name="text_selection_help">Перетаскивай действия за ручку. Длинную панель можно листать вбок. Нажми на действие, чтобы скрыть его.</string>
+    <string name="text_selection_help">Перетаскивай действия за ручку между разделами «На панели», «Ещё» и «Скрыто». Длинную панель можно листать вбок.</string>
+    <string name="text_selection_empty">%1$s · Перетащите сюда</string>
     <string name="text_selection_swap">Поменять местами</string>
 </resources>

@@ -1,3 +1,10 @@
+export function signedQuote(text,title,author){
+    if(!text?.trim())return ''
+    const clean=value=>(value??'').replace(/\s+/g,' ').trim()
+    const source=[clean(author),clean(title)].filter(Boolean).join(', ')
+    return source?text.trim()+'\n\n— '+source:text
+}
+
 // Some books put the initial in its own span. Keep DOM offsets (including soft
 // hyphens) so selecting the word works without touching the book or its CFIs.
 const word=/[\p{L}\p{N}][\p{L}\p{M}\p{N}]*(?:[’'\u00ad\u2010\u2011-][\p{L}\p{M}\p{N}]+)*/u

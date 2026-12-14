@@ -2,7 +2,15 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import {paintQuoteHighlights,quoteAtPoint} from '../../app/src/main/assets/reader-highlights.js'
 import {tapPageDirection} from '../../app/src/main/assets/reader-navigation.js'
-import {openingTokens,tokenAt,toolbarY,selectionBand,selectionSpeed,wordBoundary,refineBoundary} from '../../app/src/main/assets/reader-selection.js'
+import {openingTokens,tokenAt,toolbarY,selectionBand,selectionSpeed,wordBoundary,refineBoundary,signedQuote} from '../../app/src/main/assets/reader-selection.js'
+
+test('shared quotes keep their lines and omit missing source fields',()=>{
+    assert.equal(signedQuote('Один.\nДва.','Моя книга','Иван\nИванов'),'Один.\nДва.\n\n— Иван Иванов, Моя книга')
+    assert.equal(signedQuote('слово','','Автор'),'слово\n\n— Автор')
+    assert.equal(signedQuote('слово','Книга','   '),'слово\n\n— Книга')
+    assert.equal(signedQuote('слово',null,''),'слово')
+    assert.equal(signedQuote('  ','Книга','Автор'),'')
+})
 
 test('pressing inside a word preserves hyphens, accents and punctuation boundaries',()=>{
     for(const text of ['Привет','кое-кто','Книга','читатель','e\u0301lan','📚','по\u00adчитай']){

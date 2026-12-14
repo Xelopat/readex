@@ -22,6 +22,11 @@ final class TextActions {
     private final LinkedHashMap<String,Item> items=new LinkedHashMap<>();
     final ArrayList<Item> pinned=new ArrayList<>();
     final Item more;
+    enum Place {
+        PANEL(R.string.text_selection_toolbar), MORE(R.string.text_selection_more), HIDDEN(R.string.text_selection_hidden);
+        final int label;
+        Place(int label){this.label=label;}
+    }
     static final class Item {
         final String id,label;
         final int drawable;
@@ -96,7 +101,7 @@ final class TextActions {
     }
     List<Item> hiddenItems(){
         ArrayList<Item> result=new ArrayList<>();
-        for(Item item:items.values())if(hidden.contains(item.id))result.add(item);
+        for(Item item:order)if(hidden.contains(item.id))result.add(item);
         return result;
     }
     void overflow(Consumer<Item> run){
@@ -114,14 +119,22 @@ final class TextActions {
             .putStringSet(HIDDEN,new HashSet<>(hidden)).apply();
         refresh.run();
     }
-    void move(Item item,boolean toBar,int index,Runnable refresh){
-        List<Item> other=overflowItems();
+    void move(Item item,Place place,int index,Runnable refresh){
+        List<Item> other=overflowItems(),invisible=hiddenItems();
+        if(place==Place.HIDDEN&&!hidden.contains(item.id)&&pinned.size()+other.size()==1){
+            toast(R.string.text_selection_last);
+            return;
+        }
         pinned.remove(item);
         other.remove(item);
-        List<Item> destination=toBar?pinned:other;
+        invisible.remove(item);
+        List<Item> destination=place==Place.PANEL?pinned:place==Place.MORE?other:invisible;
         destination.add(Math.min(index,destination.size()),item);
-        order.removeAll(other);
-        order.addAll(0,other);
+        if(place==Place.HIDDEN)hidden.add(item.id);else hidden.remove(item.id);
+        order.clear();
+        order.addAll(other);
+        order.addAll(invisible);
+        order.addAll(pinned);
         store(refresh);
     }
     void configure(Item item,Runnable refresh){
@@ -140,11 +153,7 @@ final class TextActions {
                 return;
             }
             if(index==current)return;
-            if(index==2&&pinned.size()+overflowItems().size()==1){toast(R.string.text_selection_last);return;}
-            pinned.remove(item);
-            if(index==0)pinned.add(item);
-            if(index==2)hidden.add(item.id);else hidden.remove(item.id);
-            store(refresh);
+            move(item,Place.values()[index],Integer.MAX_VALUE,refresh);
         }).setNegativeButton(android.R.string.cancel,null).show();
     }
 
@@ -207,6 +216,12 @@ final class TextActions {
         })
             .setNegativeButton(android.R.string.cancel,null).show();
     }
+    static void share(Surface host,String text){
+        if(text.length()>100000){Toast.makeText(host,R.string.text_selection_long,Toast.LENGTH_SHORT).show();return;}
+        Intent send=new Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT,text);
+        try{host.startActivity(Intent.createChooser(send,null));}
+        catch(ActivityNotFoundException|SecurityException e){Toast.makeText(host,R.string.text_selection_unavailable,Toast.LENGTH_SHORT).show();}
+    }
     void send(Item item,String text,Runnable done){
         if(text==null||text.isEmpty())return;
         if(text.length()>100000){toast(R.string.text_selection_long);return;}
@@ -236,8 +251,7 @@ final class TextActions {
                 host.startActivity(new Intent(Intent.ACTION_WEB_SEARCH).setClassName(a.packageName,a.name)
                     .putExtra(SearchManager.QUERY,text));
             }else if(SHARE.equals(item.id)){
-                Intent send=new Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT,text);
-                host.startActivity(Intent.createChooser(send,null));
+                share(host,text);
             }else if(item.app!=null){
                 ActivityInfo a=item.app.activityInfo;
                 host.startActivity(processText().setClassName(a.packageName,a.name)

@@ -3,6 +3,8 @@ package ru.readex.reader;
 import android.content.ComponentName;
 import android.content.Context;
 import android.content.pm.PackageManager;
+import android.content.pm.ShortcutInfo;
+import android.content.pm.ShortcutManager;
 import android.os.Build;
 
 import java.util.ArrayList;
@@ -38,6 +40,25 @@ enum LauncherIcon {
     void select(Context context){
         PackageManager manager=context.getPackageManager();
         int flags=PackageManager.DONT_KILL_APP;
+        // Android drops pinned shortcuts associated with a disabled launcher alias.
+        // Enable the new owner and migrate pins before retiring the previous one.
+        ShortcutManager shortcuts=context.getSystemService(ShortcutManager.class);
+        List<ShortcutInfo> changesToPins=new ArrayList<>();
+        if(shortcuts!=null)for(ShortcutInfo pin:shortcuts.getPinnedShortcuts()){
+            if(pin.getId().startsWith("book-")&&!component(context).equals(pin.getActivity()))
+                changesToPins.add(new ShortcutInfo.Builder(context,pin.getId())
+                    .setActivity(component(context)).build());
+        }
+        if(!changesToPins.isEmpty()){
+            int before=manager.getComponentEnabledSetting(component(context));
+            manager.setComponentEnabledSetting(component(context),PackageManager.COMPONENT_ENABLED_STATE_ENABLED,flags);
+            try{
+                if(!shortcuts.updateShortcuts(changesToPins))throw new IllegalStateException("Shortcut update throttled");
+            }catch(RuntimeException failure){
+                manager.setComponentEnabledSetting(component(context),before,flags);
+                throw failure;
+            }
+        }
         if(Build.VERSION.SDK_INT>=33){
             List<PackageManager.ComponentEnabledSetting> changes=new ArrayList<>(values().length);
             for(LauncherIcon icon:values()){

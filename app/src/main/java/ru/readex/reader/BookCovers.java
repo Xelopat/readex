@@ -6,6 +6,7 @@ import android.graphics.BitmapFactory;
 import android.graphics.Color;
 import android.net.Uri;
 import android.util.Base64;
+import android.util.AtomicFile;
 import org.xmlpull.v1.XmlPullParser;
 
 import java.io.*;
@@ -20,6 +21,43 @@ final class BookCovers {
     private static final Set<String> MOBI=new HashSet<>(Arrays.asList("mobi","prc","azw","azw3"));
     private static final Set<String> PACKAGES=new HashSet<>(Arrays.asList("epub","fbz","fb3","cbz","zip"));
     private BookCovers(){}
+
+    private static AtomicFile custom(Context context,String id){
+        return new AtomicFile(new File(new File(context.getFilesDir(),"book-covers"),id+".jpg"));
+    }
+
+    static boolean hasCustom(Context context,String id){
+        return custom(context,id).getBaseFile().isFile();
+    }
+
+    static Bitmap pickedImage(Context context,Uri uri) throws IOException {
+        try(InputStream input=context.getContentResolver().openInputStream(uri)){
+            if(input==null)throw new FileNotFoundException();
+            Bitmap image=decode(BookMetadata.readBytes(input,IMAGE_LIMIT+1));
+            if(image==null)throw new IOException("Invalid cover");
+            return image;
+        }
+    }
+
+    static void setCustom(Context context,List<String> ids,Bitmap image) throws IOException {
+        if(image==null){
+            for(String id:ids)custom(context,id).delete();
+            return;
+        }
+        ByteArrayOutputStream data=new ByteArrayOutputStream();
+        if(!image.compress(Bitmap.CompressFormat.JPEG,94,data))throw new IOException("Cannot encode cover");
+        for(String id:ids){
+            AtomicFile file=custom(context,id);
+            FileOutputStream out=file.startWrite();
+            try{
+                data.writeTo(out);
+                file.finishWrite(out);
+            }catch(IOException failure){
+                file.failWrite(out);
+                throw failure;
+            }
+        }
+    }
 
     static boolean supports(Book book){
         String format=Book.extension(book.name);
@@ -45,6 +83,16 @@ final class BookCovers {
     }
 
     static Bitmap load(Context context,Book book,CatalogRules rules){
+        if(hasCustom(context,book.readerId())){
+            try(InputStream input=custom(context,book.readerId()).openRead()){
+                Bitmap image=BitmapFactory.decodeStream(input);
+                if(image!=null)return image;
+            }catch(IOException ignored){}
+        }
+        return original(context,book,rules);
+    }
+
+    static Bitmap original(Context context,Book book,CatalogRules rules){
         String format=Book.extension(book.name);
         try {
             if(format.equals("fb2")){

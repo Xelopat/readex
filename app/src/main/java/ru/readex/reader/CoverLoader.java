@@ -36,7 +36,7 @@ final class CoverLoader {
         if(Book.extension(book.name).equals("zip"))key+="\n"+rules.extensions;
         image.setTag(key);
         display(image,null);
-        if(closed||!BookCovers.supports(book))return;
+        if(closed)return;
         Result existing=cache.get(key);
         if(existing!=null){display(image,existing.bitmap);return;}
         WeakReference<ImageView> target=new WeakReference<>(image);

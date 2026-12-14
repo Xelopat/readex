@@ -1,5 +1,26 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="random_book">Random book</string>
+    <string name="random_unread">Random unread book</string>
+    <string name="no_unread">No unread books here</string>
+    <string name="read_suggestion">Read</string>
+    <string name="another_book">Another</string>
+    <string name="open_shelf">Open shelf</string>
+    <string name="arrange_shelf">Reorder books</string>
+    <string name="automatic_order">Use library sort</string>
+    <string name="shelf_move_up">Move up</string>
+    <string name="shelf_move_down">Move down</string>
+    <string name="favorites">Favorites</string>
+    <string name="reading_queue">Reading queue</string>
+    <string name="favorite_add">Add to favorites</string>
+    <string name="favorite_remove">Remove from favorites</string>
+    <string name="queue_add">Add to reading queue</string>
+    <string name="queue_remove">Remove from queue</string>
+    <string name="pin_book">Add to home screen</string>
+    <string name="shortcut_updated">Book shortcut updated</string>
+    <string name="shortcut_unavailable">Could not pin this book. Check your home screen settings.</string>
+    <string name="shortcut_missing">This book moved or is unavailable. Choose the same file to reconnect the shortcut.</string>
+    <string name="shortcut_wrong_file">This file does not match the pinned book</string>
     <string name="select_all">Select all</string>
     <string name="unselect_all">Deselect all</string>
     <string name="transfer_book_list">Books in ZIP</string>
@@ -59,7 +80,9 @@
     <string name="notes_search">Search notes and quotes</string>
     <string name="notes_empty">No notes or quotes yet</string>
     <string name="notes_no_results">No matches found</string>
-    <string name="notes_export_markdown">Export Markdown</string>
+    <string name="notes_export">Export</string>
+    <string name="notes_export_title">Export notes and quotes</string>
+    <string name="notes_selected">Selected %1$d of %2$d</string>
     <string name="notes_export_saved">Notes and quotes saved</string>
     <string name="notes_export_failed">Could not save notes</string>
     <string name="notes_load_failed">Could not open notes</string>
@@ -91,11 +114,18 @@
     <string name="by_title">By title</string>
     <string name="by_author">By author</string>
     <string name="by_file_date">By file date</string>
+    <string name="by_added_date">By date added</string>
     <string name="by_volume_number">By volume number</string>
     <string name="back_to_library">Back to library</string>
     <string name="library">Library</string>
     <string name="open_file">Open file</string>
     <string name="library_settings">Library settings</string>
+    <string name="start_screen">Start screen</string>
+    <string name="last_screen">Last screen</string>
+    <string name="last_book">Last book</string>
+    <string name="in_progress">In progress</string>
+    <string name="empty_progress">Books you have started will appear here. Tap Back to open the library.</string>
+    <string name="start_screen_hint">Applies when starting the app from its icon. Opening a file from another app always takes you straight to that book.</string>
     <string name="library_settings_update_available">Library settings, update available</string>
     <string name="back_to_library_settings">Back</string>
     <string name="library_app_settings">About the app</string>
@@ -110,13 +140,12 @@
     <string name="app_update_check_failed">Couldn’t check for updates. Check your connection and try again.</string>
     <string name="app_update_no_browser">No browser is available to download the update.</string>
     <string-array name="app_release_notes">
-        <item>Auto-scroll now lets WebView animate the text between reading position updates.</item>
-        <item>Auto-scroll requests 60 Hz to reduce power use while maintaining your reading pace.</item>
-        <item>Auto-read scrolls in smaller steps and eases into speed changes as text density varies.</item>
-        <item>Recent books now shows covers, authors and reading progress.</item>
-        <item>Auto-read scrolls smoothly or turns pages at your own pace. Set the speed manually or use your reading history. Tap the screen to pause.</item>
-        <item>Hide the status bar and navigation bar independently while reading.</item>
-        <item>Tap a highlighted quote to see it in Bookmarks with its page number, color and delete button.</item>
+        <item>Add books to Favorites and the reading queue. Reorder a shelf, pick a random unread book or pin a book to your home screen.</item>
+        <item>Drag books to reorder a shelf. Move text selection actions between Toolbar, More and Hidden by dragging them.</item>
+        <item>Sort books by date added. Export selected notes and quotes to TXT or Markdown. Shared quotes include the author and title when available.</item>
+        <item>Tap to stop auto-scroll. Read aloud scrolls more smoothly and pauses while you adjust the voice.</item>
+        <item>Find Help and Read aloud settings in Reading settings → Controls. Listen to a sample before saving your speech rate and pitch.</item>
+        <item>Choose a start screen in Library settings. Adjust speech settings in the book or tap a paragraph at either side to read from it. After a swipe, the text returns to the voice after five seconds. Fixed the highlight flash before the first word.</item>
     </string-array>
     <string name="launcher_icon">App icon</string>
     <string name="launcher_icon_bookshelf">Spines</string>
@@ -130,6 +159,9 @@
     <string name="sort_ascending">Sort: %1$s, ascending</string>
     <string name="find_books">Find books</string>
     <string name="edit">Edit</string>
+    <string name="pick_cover">Choose cover</string>
+    <string name="reset_cover">Restore original cover</string>
+    <string name="cover_failed">Could not save cover. Choose an image up to 8 MB.</string>
     <string name="add_to_group">Groups</string>
     <string name="archive_action">Archive</string>
     <string name="delete">Delete</string>
@@ -238,7 +270,27 @@
     <string name="tts_timeout">The text-to-speech engine did not respond</string>
     <string name="prepare_speech_failed">Could not prepare text for reading aloud</string>
     <string name="reading_aloud">Reading aloud</string>
+    <string name="previous_sentence">Previous sentence</string>
+    <string name="next_sentence">Next sentence</string>
     <string name="sleep_timer">Sleep timer</string>
+    <string name="help">Help</string>
+    <string name="help_menu">Tap the center to show or hide the reading menu.</string>
+    <string name="help_page_turns">Tap the sides to turn pages, or swipe up or down to scroll the text. Swipe vertically along the left edge to adjust brightness.</string>
+    <string name="help_one_hand">In one-handed mode, tap the chosen edge to go forward or tap a little closer to the center to go back.</string>
+    <string name="help_search">Tap Search to open the table of contents, jump to a page, or find a word in the book.</string>
+    <string name="help_quote">To save a quote, select text and choose “Bookmark.” Tap a highlighted quote to find it in Bookmarks.</string>
+    <string name="help_return">After a jump or quick scroll, use “Return to reading position” to go back.</string>
+    <string name="speech_preview">Play sample</string>
+    <string name="speech_preview_stop">Stop sample</string>
+    <string name="speech_sample">Mist rose above the river in the morning. Sunlight slowly reached the far bank.</string>
+    <string name="help_voice">Choose “Read aloud” in the book menu. Tap a paragraph in a page turn zone to listen from there. Swipe to browse without changing playback. The text follows the voice again after five seconds, unless paused.</string>
+    <string name="help_voice_settings">Under Controls, open Read aloud settings to adjust the speed and pitch and play a sample before saving.</string>
+    <string name="speech_settings">Read aloud settings</string>
+    <string name="speech_rate">Speech rate</string>
+    <string name="speech_pitch">Voice pitch</string>
+    <string name="speech_defaults">Use system defaults</string>
+    <string name="speech_system">Android voice and speech engine</string>
+    <string name="speech_help">Rate and pitch changes take effect at the next phrase. Stop and restart reading aloud after changing the system voice.</string>
     <string name="sleep_remaining">About %1$d min left</string>
     <string name="sleep_chapter">End of chapter</string>
     <string name="sleep_start">Start</string>
@@ -441,6 +493,7 @@
     <string name="text_selection_remember">Remember my choice</string>
     <string name="text_selection_translator">Translator</string>
     <string name="text_selection_ask">Ask every time</string>
-    <string name="text_selection_help">Drag the handles to move actions. Swipe the toolbar sideways for more buttons. Tap an action to hide it.</string>
+    <string name="text_selection_help">Drag actions by the handle between Toolbar, More and Hidden. Swipe a long toolbar sideways.</string>
+    <string name="text_selection_empty">%1$s · Drop here</string>
     <string name="text_selection_swap">Swap positions</string>
 </resources>

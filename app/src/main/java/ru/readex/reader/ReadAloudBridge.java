@@ -28,10 +28,13 @@ final class ReadAloudBridge {
     private WebMessagePort port;
     private String session;
     private AlertDialog timerDialog;
+    private boolean visible;
+    private String lastPlayback;
+    private final Runnable tick=this::syncPlayback;
     private final BroadcastReceiver status=new BroadcastReceiver(){
         @Override public void onReceive(Context context,Intent intent){
             if(!ReadAloudService.reads(book))closePort();
-            refresh();
+            if(visible)refresh();
         }
     };
 
@@ -43,12 +46,47 @@ final class ReadAloudBridge {
     }
 
     void refresh(){
+        lastPlayback=null;
         SleepTimer timer=ReadAloudService.timerFor(book);
         if(timer==null&&timerDialog!=null)timerDialog.dismiss();
         web.evaluateJavascript("globalThis.setReadAloudActive?.("+(timer!=null)+","+
             (timer!=null&&timer.mode()!=SleepTimer.OFF)+")",null);
+        syncPlayback();
         String position=ReadAloudService.finishedPosition(host,book);
         if(position!=null)web.evaluateJavascript("globalThis.resumeAfterSpeech?.(JSON.parse("+JSONObject.quote(position)+"))",null);
+    }
+
+    void setVisible(boolean value){
+        visible=value;
+        lastPlayback=null;
+        syncPlayback();
+    }
+
+    private void syncPlayback(){
+        web.removeCallbacks(tick);
+        ReadAloudService service=ReadAloudService.forBook(book);
+        if(!visible||service==null)return;
+        long delay=service.updateReader((playing,previous,next,cursor)->{
+            String playback="globalThis.speechPlayback?.("+playing+","+previous+","+next+","+cursor+")";
+            if(!playback.equals(lastPlayback))web.evaluateJavascript(playback,null);
+            lastPlayback=playback;
+        });
+        if(delay>0)web.postDelayed(tick,delay);
+    }
+
+    void touch(boolean pressed){
+        if(visible&&ReadAloudService.reads(book))
+            web.evaluateJavascript("globalThis.speechTouch?.("+pressed+")",null);
+    }
+
+    void transport(String action){
+        if("paragraph".equals(action)&&ReadAloudService.reads(book)){
+            closePort();
+            prepare(true);
+            return;
+        }
+        if(ReadAloudService.reads(book)&&(ReadAloudService.PREVIOUS.equals(action)||
+            ReadAloudService.NEXT.equals(action)||ReadAloudService.TOGGLE.equals(action)))submit(command(action));
     }
 
     void chooseSleepTimer(){
@@ -92,9 +130,14 @@ final class ReadAloudBridge {
             closePort();
             return;
         }
+        prepare(false);
+    }
+
+    private void prepare(boolean reposition){
         session=UUID.randomUUID().toString();
         try{
-            host.startForegroundService(command(ReadAloudService.START).putExtra("title",title));
+            if(reposition)host.startService(command(ReadAloudService.REPOSITION));
+            else host.startForegroundService(command(ReadAloudService.START).putExtra("title",title));
             WebMessagePort[] channel=web.createWebMessageChannel();
             port=channel[0];
             port.setWebMessageCallback(new WebMessagePort.WebMessageCallback(){
@@ -102,7 +145,7 @@ final class ReadAloudBridge {
                     if(source==port)receive(message.getData());
                 }
             });
-            web.postWebMessage(new WebMessage("readex-start-tts",new WebMessagePort[]{channel[1]}),Uri.parse(ReaderActivity.ROOT));
+            web.postWebMessage(new WebMessage(reposition?"readex-seek-tts":"readex-start-tts",new WebMessagePort[]{channel[1]}),Uri.parse(ReaderActivity.ROOT));
         }catch(IllegalArgumentException|IllegalStateException|SecurityException e){
             submit(command(ReadAloudService.STOP));
             closePort();
@@ -125,6 +168,7 @@ final class ReadAloudBridge {
             String entry=message.getString("entry");
             int index=message.getInt("index");
             int chapter=message.optInt("chapter",index);
+            int continuations=0;
             if(index<0||entry.length()>16_384)throw new JSONException("Invalid speech location");
             for(int i=0;i<parts.length();i++){
                 JSONObject utterance=parts.getJSONObject(i);
@@ -132,12 +176,14 @@ final class ReadAloudBridge {
                 String anchor=utterance.getString("cfi");
                 if(part.length()>500)throw new JSONException("Utterance too long");
                 if(!part.trim().isEmpty()){
+                    if(utterance.optBoolean("continuation"))continuations|=1<<text.size();
                     text.add(part);
                     anchors.add(anchor.length()<=4096?anchor:"");
                 }
             }
             String language=message.optString("language");
             if(!text.isEmpty())submit(command(ReadAloudService.APPEND).putExtra("language",language)
+                .putExtra("continuations",continuations).putExtra("history",message.optBoolean("history"))
                 .putExtra("index",index).putExtra("chapter",chapter).putExtra("entry",entry)
                 .putStringArrayListExtra("parts",text).putStringArrayListExtra("anchors",anchors));
         }catch(JSONException e){finish(true);}
@@ -167,6 +213,7 @@ final class ReadAloudBridge {
     }
 
     void close(){
+        setVisible(false);
         if(timerDialog!=null)timerDialog.dismiss();
         host.unregisterReceiver(status);
         if(port!=null)finish(true);

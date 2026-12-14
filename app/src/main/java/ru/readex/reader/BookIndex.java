@@ -143,12 +143,16 @@ class BookIndex {
                 }
             }catch(RuntimeException unavailable){break;}
         }
+        BookDiscovery discovery=new BookDiscovery(context);
         for(int i=0;i<books.size();i++){
             Book book=books.get(i);
-            if(book.addedAt>0)continue;
-            long discovered=indexed&&!previous.containsKey(book.location)?now:dates.getOrDefault(book.location,book.modified);
-            books.set(i,book.withAddedAt(discovered>0?discovered:now));
+            Book prior=previous.get(book.location);
+            if(book==prior&&book.addedAt>0)continue;
+            long discovered=book.addedAt>0?book.addedAt:prior!=null&&prior.addedAt>0?prior.addedAt:
+                indexed&&prior==null?now:dates.getOrDefault(book.location,book.modified);
+            books.set(i,discovery.record(book,discovered>0?discovered:now));
         }
+        discovery.save();
     }
     private static void fingerprintCopies(Context context,List<Book> books) throws InterruptedIOException {
         Map<Long,Integer> sizes=new HashMap<>();
@@ -162,7 +166,44 @@ class BookIndex {
             books.set(i,book.withFingerprint(fingerprint));
         }
     }
+    // Files opened through another app may be private imports or provider documents.
+    // They are intentionally absent from the device scan and must not enter index.json.
+    static Map<String,String> openedCopies(Context context,List<Book> catalog,List<Book> opened) throws InterruptedIOException {
+        Set<String> indexed=new HashSet<>();
+        for(Book b:catalog)indexed.add(b.identity);
+        Map<Long,List<Book>> candidates=new HashMap<>();
+        for(Book book:opened){
+            if(indexed.contains(book.identity))continue;
+            long size;
+            if(book.isDocument()){
+                try(android.os.ParcelFileDescriptor file=context.getContentResolver()
+                        .openFileDescriptor(Uri.parse(book.location),"r")){
+                    size=file==null?-1:file.getStatSize();
+                }catch(IOException|RuntimeException unavailable){continue;}
+            }else size=new File(book.location).length();
+            if(size>0)candidates.computeIfAbsent(size,k->new ArrayList<>()).add(book);
+        }
+        for(Book book:catalog){
+            List<Book> matches=candidates.get(book.size);
+            if(matches!=null)matches.add(book);
+        }
+        Map<String,String> result=new HashMap<>();
+        byte[] buffer=new byte[64*1024];
+        for(Map.Entry<Long,List<Book>> group:candidates.entrySet()){
+            if(group.getValue().size()<2)continue;
+            for(Book book:group.getValue()){
+                String hash=indexed.contains(book.identity)?book.fingerprint:"";
+                if(hash.isEmpty())hash=fingerprint(context,book,buffer,group.getKey());
+                if(!hash.isEmpty())result.put(book.identity,hash);
+            }
+        }
+        return result;
+    }
+
     private static String fingerprint(Context context,Book book,byte[] buffer) throws InterruptedIOException {
+        return fingerprint(context,book,buffer,book.size);
+    }
+    private static String fingerprint(Context context,Book book,byte[] buffer,long expectedSize) throws InterruptedIOException {
         try(InputStream in=BookMetadata.open(context,book)){
             MessageDigest digest=MessageDigest.getInstance("SHA-256");
             int count;
@@ -172,10 +213,10 @@ class BookIndex {
                 digest.update(buffer,0,count);
                 size+=count;
             }
-            if(size!=book.size)return "";
+            if(size!=expectedSize)return "";
             if(!book.isDocument()){
                 File file=new File(book.location);
-                if(file.length()!=book.size||file.lastModified()!=book.modified)return "";
+                if(file.length()!=size||book.modified>0&&file.lastModified()!=book.modified)return "";
             }
             return Base64.getEncoder().encodeToString(digest.digest());
         }catch(InterruptedIOException e){throw e;}

@@ -10,9 +10,9 @@ import {defaults,appearanceCatalog,normalizeOptions,layoutSettings,readerCss,bac
 import {searchBook} from './reader-search.js'
 import {tapPageDirection,visibleLineAnchor,fastScrollReturn,collectChapterTargets,chapterMarkRatios} from './reader-navigation.js'
 import {bookmarkColor,bookmarkColors,defaultBookmarkColor,paintQuoteHighlights,quoteAtPoint} from './reader-highlights.js'
-import {createPassageSelection,watchSelection} from './reader-selection.js'
+import {createPassageSelection,watchSelection,signedQuote} from './reader-selection.js'
 import {connectImageViewer,prepareIllustrations,settleVisibleIllustrations} from './reader-images.js'
-import {prepareSpeech,visibleSpeechStart} from './reader-speech.js'
+import {prepareSpeech,visibleSpeechStart,speechParagraph,speechRange,speechSample,highlightSpeech,createSpeechScroll,createSpeechFollow} from './reader-speech.js'
 import {readPreparedBook,savePreparedBook} from './prepared-book.js'
 import {readingBackupRevision} from './reading-backup.js'
 import {localizeDocument,locale,t} from './i18n.js'
@@ -20,7 +20,7 @@ import {localizeDocument,locale,t} from './i18n.js'
 localizeDocument()
 const $=id=>document.getElementById(id)
 const [encodedName,id,encodedTitle,encodedAuthor,resuming,encodedOptions,initialOrientation,initialInset,metadataEdited,
-    encodedNextVolumes,wasRead,preparedKey,fileRevision]=location.hash.slice(1).split('&')
+    encodedNextVolumes,wasRead,preparedKey,fileRevision,hasBookTitle]=location.hash.slice(1).split('&')
 const filename=decodeURIComponent(encodedName||'')
 const titleFromLibrary=decodeURIComponent(encodedTitle||'')
 const authorFromLibrary=decodeURIComponent(encodedAuthor||'')
@@ -77,7 +77,7 @@ let chapterTargetsPromise,chapterPages=new Map(),chapterMarkSignature,chapterMar
 let navigationId=0,navigationPending=0
 let sliderPreview, removedBookmark
 let newBookmarkColor=defaultBookmarkColor
-let speechPreparation,pendingSpeechPosition,applyingSpeechSession
+let speechPreparation,pendingSpeechPosition,applyingSpeechSession,liveSpeech,followingSpeech=false,speechPlaying=false
 let scrollLockedUntil=0
 const usePassageSelection=()=>!settings.systemSelection&&!bookFixed&&CSS.supports('clip-path','polygon(0 0,1px 0,0 1px)')&&!!document.caretRangeFromPoint
 const passageSelection=createPassageSelection($('passage-selection'),$('stage'),bookmarkSelectedText,syncDialogState,usePassageSelection,flowForSelection)
@@ -120,8 +120,28 @@ const autoReading=createAutoReading({
     turn:()=>requestTurn(1)
 })
 
+const speechFollow=createSpeechFollow(()=>{
+    if(activePanel||overlayOpen||sliderPreview)speechFollow.touch(false)
+    else void followSpeech(true)
+})
+let tappedSpeech,keepReadingSession
+globalThis.speechTouch=pressed=>{
+    if(!speechActive)return
+    controller?.stopSpeechScroll?.()
+    speechFollow.touch(pressed)
+}
 globalThis.setReadAloudActive=(active,timed)=>{
     if(active)autoReading.stop()
+    $('speech-controls').hidden=!active
+    if(!active){
+        if(liveSpeech&&!speechFollow.follows&&foreground&&!document.hidden)keepReadingSession=liveSpeech.session
+        liveSpeech=null
+        tappedSpeech=null
+        speechPlaying=false
+        speechFollow.playback(false)
+        controller?.stopSpeechScroll?.()
+        highlightSpeech(null)
+    }
     $('auto-menu').disabled=active||!controller
     if(speechActive!==active){
         speechActive=active
@@ -131,23 +151,77 @@ globalThis.setReadAloudActive=(active,timed)=>{
     $('sleep-timer').hidden=!active
     $('sleep-timer').querySelector('span').textContent=t(timed?'sleep_timer_on':'sleep_timer')
 }
+globalThis.speechPlayback=(playing,previous,next,cursor)=>{
+    if(!speechActive)return
+    speechPlaying=playing
+    speechFollow.playback(playing)
+    if(!playing)controller?.stopSpeechScroll?.()
+    const toggle=$('speech-toggle')
+    toggle.setAttribute('aria-label',t(playing?'speech_pause':'speech_resume'))
+    toggle.querySelector('path').setAttribute('d',playing?'M6 4h4v16H6zM14 4h4v16h-4z':'M6 3v18l15-9z')
+    $('speech-previous').disabled=!previous
+    $('speech-next').disabled=!next
+    liveSpeech=cursor
+    if(!cursor)highlightSpeech(null)
+    void followSpeech()
+}
+
+async function showSpokenRange(active,cursor,live,returning){
+    const {index,cfi,start,end}=cursor
+    let frame=active.speechFrame?.(index)
+    if(!frame||!end){
+        if(live&&!speechFollow.follows)return
+        await active.goToPosition({index,offset:0,cfi,layout:position.layout})
+        frame=active.speechFrame?.(index)
+    }
+    if(!frame||!end||active!==controller||!foreground||document.hidden||live&&cursor!==liveSpeech)return cfi
+    const anchor=resolveReadingPosition(frame.nav,cursor).anchor?.(frame.doc)
+    const range=speechRange(frame.doc,anchor,start,end)
+    if(!range){
+        highlightSpeech(null)
+        if(cfi&&(!live||speechFollow.follows))await active.goToPosition({index,offset:0,cfi,layout:position.layout})
+        return cfi
+    }
+    if(live)highlightSpeech(range)
+    if(!live||speechFollow.follows)await frame.reveal(range,live,returning)
+    if(live)return
+    range.collapse(true)
+    return frame.nav.getCFI(index,range)
+}
+
+async function followSpeech(returning=false){
+    if(followingSpeech||!controller||rendering||!foreground||document.hidden||!liveSpeech)return
+    const active=controller,cursor=liveSpeech
+    if(cursor.entry!==activeArchiveEntry||!book?.sections[cursor.index])return
+    followingSpeech=true
+    try{await showSpokenRange(active,cursor,true,returning)}
+    catch(error){console.warn(error)}
+    finally{
+        followingSpeech=false
+        if(pendingSpeechPosition)void resumeSpeechPosition()
+        else if(cursor!==liveSpeech||active!==controller)void followSpeech()
+    }
+}
 globalThis.resumeAfterSpeech=cursor=>{
+    if(cursor.session===keepReadingSession){
+        void fetch('/reader-spoken-position-applied?session='+encodeURIComponent(cursor.session))
+        return
+    }
     pendingSpeechPosition=cursor
     void resumeSpeechPosition()
 }
 async function resumeSpeechPosition(){
-    if(!pendingSpeechPosition||!controller||rendering||!foreground||document.hidden)return
-    const {entry,index,cfi,session}=pendingSpeechPosition
+    if(!pendingSpeechPosition||followingSpeech||!controller||rendering||!foreground||document.hidden)return
+    const {entry,index,session}=pendingSpeechPosition
     if(entry!==activeArchiveEntry||!book?.sections[index]||applyingSpeechSession===session)return
     const active=controller
-    const target={index,offset:0,cfi,layout:position.layout}
     applyingSpeechSession=session
     try{
         if(activePanel?.contains($('read-aloud')))dismissPanel()
-        await active.goToPosition(target)
+        const spoken=await showSpokenRange(active,pendingSpeechPosition,false)
         if(active!==controller)return
         active.capturePosition?.()
-        if(position.index===index&&cfi)position={...position,cfi}
+        if(position.index===index&&spoken)position={...position,cfi:spoken}
         persistReadingPosition()
         if(pendingSpeechPosition?.session===session)pendingSpeechPosition=null
         await fetch('/reader-spoken-position-applied?session='+encodeURIComponent(session))
@@ -158,13 +232,16 @@ async function resumeSpeechPosition(){
     }
 }
 addEventListener('message',({data,ports})=>{
-    if(data!=='readex-start-tts'||ports.length!==1||!createBook||!controller)return
+    const reposition=data==='readex-seek-tts'
+    if((!reposition&&data!=='readex-start-tts')||ports.length!==1||!createBook||!controller)return
     const [port]=ports
     speechPreparation?.abort()
     const preparation=speechPreparation=new AbortController()
-    const start=controller.speechPosition?.()
+    const start=reposition?tappedSpeech:controller.speechPosition?.()
+    tappedSpeech=null
     const entry=activeArchiveEntry
     if(!start){port.postMessage(JSON.stringify({done:true,error:true}));port.close();return}
+    if(!reposition)setControlsVisible(false)
     port.onmessage=()=>preparation.abort()
     const send=value=>{
         if(!preparation.signal.aborted)port.postMessage(JSON.stringify({...value,entry}))
@@ -774,9 +851,11 @@ function checkpointReadingPosition(){
 }
 globalThis.checkpointReadingPosition=checkpointReadingPosition
 function resumeReadingViewport(){
+    if(!foreground||document.hidden)controller?.stopSpeechScroll?.()
     scheduleViewportReflow()
     if(foreground&&!document.hidden)controller?.loadVisible?.()
     void resumeSpeechPosition()
+    void followSpeech()
 }
 globalThis.repaintReadingViewport=resumeReadingViewport
 globalThis.setReaderForeground=visible=>{
@@ -844,7 +923,7 @@ function requestTurn(direction){
     const edge=book?.dir==='rtl'?-direction:direction
     location.href='/reader-turn?step='+direction+'&edge='+edge+'&top='+top.toFixed(4)+'&bottom='+bottom.toFixed(4)
 }
-globalThis.turnWithButton=direction=>{autoReading.stop();requestTurn(direction)}
+globalThis.turnWithButton=direction=>{globalThis.speechTouch(false);autoReading.stop();requestTurn(direction)}
 function scrollReader(pixels,changingLayout=false){
     if(!controller?.scrollByPen)return
     if(changingLayout)noteReadingInput()
@@ -884,6 +963,7 @@ async function scrollFromPage(pixels,gesture){
     }else scrollReader(pixels,true)
 }
 globalThis.scrollWithPen=pixels=>{
+    globalThis.speechTouch(false)
     autoReading.stop()
     if(!foreground||sliderPreview||activePanel||!Number.isFinite(pixels)||document.querySelector('dialog[open]'))return
     if(inPages||scrollAfterLayout!==null){void scrollFromPage(pixels);return}
@@ -953,7 +1033,14 @@ function toggleNight(){
     applyTheme(true)
     controller?.style?.()
 }
-globalThis.readingOptions=()=>({options:settings,defaults,catalog:appearanceCatalog,typography:!fixed&&!bookFixed,entry:activeArchiveEntry})
+globalThis.readingOptions=(includeSample=false)=>{
+    const typography=!fixed&&!bookFixed
+    const result={options:settings,defaults,catalog:appearanceCatalog,typography,entry:activeArchiveEntry}
+    if(typography&&includeSample){
+        try{result.sample=speechSample(controller?.speechPosition?.())}catch(error){console.warn(error)}
+    }
+    return result
+}
 globalThis.setReadingOrientation=mode=>{screenOrientation=mode}
 function applyProgressDisplay(){
     const hidden=settings.progressDisplay==='hidden'
@@ -985,7 +1072,11 @@ globalThis.applyReadingOptions=values=>{
         if(progressChanged)paintPages()
     }
 }
-function heading(title,author){
+let citationTitle=''
+globalThis.sharedPassage=()=>signedQuote(globalThis.selectedPassage?.()||controller?.selectedBookmark?.()?.quote,
+    citationTitle,$('author').textContent)
+function heading(title,author,hasTitle=true){
+    citationTitle=hasTitle?title:''
     $('title').textContent=title
     $('author').textContent=author
     $('author').hidden=!author
@@ -1055,10 +1146,19 @@ function addPageScroll(target){
     },{capture:true,passive:false})
     return ()=>Date.now()-last<350
 }
-function tapPageAt(x){
+function tapPageAt(x,event,index){
     const direction=tapPageDirection(x,settings.tapZones,book?.dir==='rtl',settings.tapZoneLeftWidth/100,settings.tapZoneRightWidth/100,
         settings.tapZoneNextWidth/100,settings.tapZonePreviousWidth/100)
-    if(direction)requestTurn(direction)
+    if(direction&&speechActive){
+        if(!event||!Number.isInteger(index))return
+        const doc=event.target.ownerDocument
+        const range=speechParagraph(doc,event.target)
+        if(!range)return
+        speechFollow.clear()
+        tappedSpeech={doc,index,range}
+        location.href='/reader-speech?action=paragraph'
+    }
+    else if(direction)requestTurn(direction)
     else toggleControls()
 }
 const selectionDelay=Number(new URLSearchParams(location.search).get('hold'))||500
@@ -1071,7 +1171,7 @@ function preparePaginatedDocument(doc,index,interactive){
     if(hasNextVolume&&doc.body&&index===book.sections.findLastIndex(section=>section.linear!=='no'))
         appendSeriesContinuation(doc.body,interactive)
 }
-function frameActions(doc,swiped){
+function frameActions(doc,swiped,index){
     let dismissedSelection=false
     doc.addEventListener('pointerdown',()=>{
         dismissedSelection=passageSelection.dismiss()
@@ -1113,7 +1213,7 @@ function frameActions(doc,swiped){
         const frame=doc.defaultView?.frameElement
         const viewport=$('stage').getBoundingClientRect()
         const x=(e.clientX+(frame?.getBoundingClientRect().left??viewport.left)-viewport.left)/viewport.width
-        tapPageAt(x)
+        tapPageAt(x,e,index)
     })
 }
 function emptyStage(){ $('stage').replaceChildren() }
@@ -1145,7 +1245,7 @@ async function paginated(at,overlap,opening){
         }
         paintStoredQuotes(doc,index,view)
         const turn=d=>requestTurn(book.dir==='rtl'?-d:d)
-        frameActions(doc,bookFixed?addSwipes(doc,turn):addPageScroll(doc))
+        frameActions(doc,bookFixed?addSwipes(doc,turn):addPageScroll(doc),index)
     })
     view.renderer.addEventListener('turn-request',e=>{e.preventDefault();requestTurn(e.detail.direction)})
     view.addEventListener('relocate',({detail})=>{
@@ -1207,6 +1307,13 @@ async function paginated(at,overlap,opening){
         goToPosition,
         goToPage:({index,local,count})=>view.renderer.goTo({index,anchor:count>1?local/(count-1):0}),
         ...(bookFixed?{}:{isAtEnd:()=>view.renderer.atEnd}),
+        speechFrame:index=>{
+            const doc=view.renderer.getContents().find(item=>item.index===index)?.doc
+            if(doc)return {doc,nav:view,reveal:range=>{
+                const page=view.renderer.pageForAnchor(range)
+                if(page!=null&&page!==view.renderer.page-1)return view.renderer.scrollToAnchor(range)
+            }}
+        },
         speechPosition:()=>{
             const location=view.lastLocation
             if(!location)return null
@@ -1262,6 +1369,7 @@ async function continuous(at,opening,sectionHeights){
     content.className='reading-flow'
     canvas.append(content)
     const tracking=trackFastScroll(canvas)
+    const speechScroll=createSpeechScroll(canvas,content)
     const scrollLayout=paceLayout
     const nav=document.createElement('foliate-view');nav.book=book
     const chapters=[], active=new Map(), readingOrder=[]
@@ -1334,7 +1442,7 @@ async function continuous(at,opening,sectionHeights){
                         style.textContent=css(true);doc.head?.append(style);entry.style=style
                         paintStoredQuotes(doc,index,nav)
                         tracking.connect(doc)
-                        frameActions(doc)
+                        frameActions(doc,null,index)
                         for(const tag of doc.querySelectorAll('meta[http-equiv]'))if(tag.httpEquiv.toLowerCase()==='refresh')tag.remove()
                         doc.addEventListener('click',e=>{
                             const link=e.target.closest?.('a[href]')
@@ -1373,6 +1481,7 @@ async function continuous(at,opening,sectionHeights){
         if(entry.frame)book.sections[index].unload?.()
     }
     async function jump(target){
+        speechScroll.stop()
         const index=Math.max(0,Math.min(chapters.length-1,target.index??0)),host=chapters[index]
         const sequence=++jumpId
         anchoring=true
@@ -1527,6 +1636,18 @@ async function continuous(at,opening,sectionHeights){
         beginScroll:()=>scrollMotion(canvas,content),
         scrollByPen:(pixels,track)=>{if(track)tracking.input();canvas.scrollTop+=pixels},
         resetScrollTracking:tracking.reset,
+        stopSpeechScroll:speechScroll.stop,
+        speechFrame:index=>{
+            const item=active.get(index)
+            const doc=item?.ready&&item.frame?.contentDocument
+            if(doc)return {doc,nav,reveal:(range,live,returning)=>{
+                const rect=range.getClientRects()[0]
+                if(!rect)return
+                const y=chapters[index].offsetTop+rect.top
+                const available=canvas.clientHeight-(live?document.querySelector('footer').offsetHeight:0)
+                speechScroll.reveal(y,rect.height,available,live&&speechPlaying,returning)
+            }}
+        },
         speechPosition:()=>{
             capture()
             const bottom=canvas.scrollTop+canvas.clientHeight
@@ -1555,7 +1676,7 @@ async function continuous(at,opening,sectionHeights){
         },
         applyHeight:(index,height)=>{if(!active.get(index)?.ready)applyHeight(index,height)},
         style:()=>{for(const item of active.values())if(item.style)item.style.textContent=css(true)},
-        close:()=>{closed=true;observer.disconnect();for(const index of active.keys())unload(index)},
+        close:()=>{closed=true;speechScroll.stop();observer.disconnect();for(const index of active.keys())unload(index)},
     }
 }
 
@@ -1933,6 +2054,7 @@ async function render(gesture,overlap,opening=false){
         rendering=false
         syncElapsed()
         void resumeSpeechPosition()
+        void followSpeech()
         trackReading()
         if(renderQueued){
             gesture?.release?.()
@@ -2010,7 +2132,7 @@ async function selectEntry(file){
 }
 async function start(){
     document.querySelector('a[href="/back"]').addEventListener('click',checkpointReadingPosition)
-    heading(titleFromLibrary||filename,authorFromLibrary)
+    heading(titleFromLibrary||filename,authorFromLibrary,hasBookTitle==='1')
     $('settings').disabled=true
     $('chapters').disabled=$('jump-menu').disabled=true
     for(const id of ['find','more'])$(id).onclick=e=>togglePanel(e.currentTarget)
@@ -2036,13 +2158,18 @@ async function start(){
     $('settings').onclick=()=>nativeMenuAction('/reader-settings')
     $('share-book').onclick=()=>nativeMenuAction('/reader-share')
     $('read-aloud').onclick=()=>nativeMenuAction('/reader-tts')
+    for(const action of ['previous','toggle','next'])
+        $('speech-'+action).onclick=()=>{
+            if(action!=='toggle')speechFollow.clear()
+            location.href='/reader-speech?action='+action
+        }
+    $('speech-stop').onclick=()=>nativeMenuAction('/reader-tts')
     $('sleep-timer').onclick=()=>nativeMenuAction('/reader-sleep')
     $('recent-books').onclick=()=>nativeMenuAction('/reader-recent')
     $('zoom-page').onclick=()=>{
         const image=controller?.currentPageImage?.()
         if(image?.naturalWidth)showIllustration(image,2.5)
     }
-    $('help-menu').onclick=()=>showDialog($('help'))
     const orientationChoices=document.querySelectorAll('[data-orientation]')
     $('orientation-menu').onclick=()=>{
         for(const choice of orientationChoices)
@@ -2113,7 +2240,7 @@ async function start(){
         entry=selected.name;openingType=fileType(entry)
         activeArchiveEntry=entry
         save('archive-entry:'+id,entry)
-        if(metadataEdited!=='1')heading(entry.split('/').pop(),'')
+        if(metadataEdited!=='1')heading(entry.split('/').pop(),'',false)
         key+=':'+entry;position=stored(key,{index:0,offset:0})
         inPages=position.layout==='pages'
         if(openingType!=='pdf'){

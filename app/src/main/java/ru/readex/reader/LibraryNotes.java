@@ -12,6 +12,10 @@ import android.widget.FrameLayout;
 import android.widget.LinearLayout;
 import android.widget.ListView;
 import android.widget.TextView;
+import android.widget.CheckedTextView;
+import android.widget.RadioButton;
+import android.widget.RadioGroup;
+import android.widget.Button;
 
 import org.json.JSONArray;
 import org.json.JSONException;
@@ -22,6 +26,10 @@ import java.util.Comparator;
 import java.util.Iterator;
 import java.util.List;
 import java.util.Map;
+import java.util.LinkedHashMap;
+import java.util.HashSet;
+import java.util.Set;
+import java.util.function.BiConsumer;
 import java.util.function.Consumer;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -78,7 +86,7 @@ final class LibraryNotes {
         return result;
     }
 
-    static void show(Surface host,List<Entry> entries,Consumer<Entry> opener,Runnable export){
+    static void show(Surface host,List<Entry> entries,Consumer<Entry> opener,BiConsumer<List<Entry>,Boolean> export){
         LinearLayout form=new LinearLayout(host);
         form.setOrientation(LinearLayout.VERTICAL);
         form.setPadding(host.dp(18),0,host.dp(18),0);
@@ -107,14 +115,121 @@ final class LibraryNotes {
         form.setFocusableInTouchMode(true);
         form.requestFocus();
         AlertDialog dialog=host.dialog().setTitle(R.string.library_notes).setView(form).setPositiveButton(R.string.done,null)
-            .setNeutralButton(R.string.notes_export_markdown,null).create();
+            .setNeutralButton(R.string.notes_export,null).create();
         list.setOnItemClickListener((parent,row,index,id)->{
             Entry note=adapter.getItem(index);
             if(note.book!=null){dialog.dismiss();opener.accept(note);}
         });
         dialog.show();
         dialog.getButton(AlertDialog.BUTTON_NEUTRAL).setEnabled(!entries.isEmpty());
-        dialog.getButton(AlertDialog.BUTTON_NEUTRAL).setOnClickListener(v->export.run());
+        adapter.registerDataSetObserver(new android.database.DataSetObserver(){
+            @Override public void onChanged(){dialog.getButton(AlertDialog.BUTTON_NEUTRAL).setEnabled(adapter.getCount()>0);}
+        });
+        dialog.getButton(AlertDialog.BUTTON_NEUTRAL).setOnClickListener(v->{
+            chooseExport(host,new ArrayList<>(adapter.visible),export);
+        });
+    }
+
+    private static void chooseExport(Surface host,List<Entry> entries,BiConsumer<List<Entry>,Boolean> export){
+        LinearLayout form=new LinearLayout(host);
+        form.setOrientation(LinearLayout.VERTICAL);
+        form.setPadding(host.dp(16),0,host.dp(16),0);
+        RadioGroup formats=new RadioGroup(host);
+        formats.setOrientation(LinearLayout.HORIZONTAL);
+        RadioButton markdown=new RadioButton(host),plain=new RadioButton(host);
+        markdown.setId(View.generateViewId());
+        plain.setId(View.generateViewId());
+        markdown.setText("Markdown");
+        plain.setText("TXT");
+        formats.addView(markdown);
+        formats.addView(plain);
+        for(RadioButton option:new RadioButton[]{markdown,plain}){
+            option.setMinHeight(host.dp(48));
+            option.setPaddingRelative(host.dp(6),0,host.dp(14),0);
+            option.setButtonTintList(android.content.res.ColorStateList.valueOf(host.appearance.accent));
+        }
+        formats.check(markdown.getId());
+        form.addView(formats);
+        LinearLayout bar=new LinearLayout(host);
+        bar.setGravity(android.view.Gravity.CENTER_VERTICAL);
+        TextView count=new TextView(host);
+        host.themedText(count,Surface.INK,Typeface.NORMAL);
+        bar.addView(count,new LinearLayout.LayoutParams(0,-2,1));
+        Button all=new Button(host,null,android.R.attr.borderlessButtonStyle);
+        all.setAllCaps(false);
+        bar.addView(all);
+        form.addView(bar);
+        ListView list=new ListView(host);
+        int height=Math.max(100,Math.min(380,host.getResources().getConfiguration().screenHeightDp-340));
+        form.addView(list,new LinearLayout.LayoutParams(-1,host.dp(height)));
+        ExportAdapter adapter=new ExportAdapter(host,entries);
+        list.setAdapter(adapter);
+        AlertDialog dialog=host.dialog().setTitle(R.string.notes_export_title).setView(form)
+            .setNegativeButton(R.string.cancel,null)
+            .setPositiveButton(R.string.save,(d,w)->{
+                List<Entry> selected=new ArrayList<>(entries);
+                selected.retainAll(adapter.selected);
+                if(!selected.isEmpty())export.accept(selected,markdown.isChecked());
+            }).create();
+        dialog.show();
+        Runnable refresh=()->{
+            int n=adapter.selected.size();
+            count.setText(host.getString(R.string.notes_selected,n,entries.size()));
+            all.setText(n==entries.size()?R.string.unselect_all:R.string.select_all);
+            dialog.getButton(AlertDialog.BUTTON_POSITIVE).setEnabled(n>0);
+            adapter.notifyDataSetChanged();
+        };
+        all.setOnClickListener(v->{adapter.toggle(entries);refresh.run();});
+        list.setOnItemClickListener((parent,view,index,id)->{adapter.toggle(adapter.getItem(index));refresh.run();});
+        refresh.run();
+    }
+
+    private static final class ExportAdapter extends BaseAdapter {
+        final Set<Entry> selected=new HashSet<>();
+        final List<List<Entry>> rows=new ArrayList<>();
+        final Set<Integer> headers=new HashSet<>();
+        final Surface host;
+
+        ExportAdapter(Surface host,List<Entry> entries){
+            this.host=host;
+            selected.addAll(entries);
+            Map<String,List<Entry>> groups=new LinkedHashMap<>();
+            for(Entry entry:entries)groups.computeIfAbsent(entry.group,k->new ArrayList<>()).add(entry);
+            for(List<Entry> group:groups.values()){
+                headers.add(rows.size());
+                rows.add(group);
+                for(Entry note:group)rows.add(java.util.Collections.singletonList(note));
+            }
+        }
+        void toggle(List<Entry> items){
+            if(selected.containsAll(items))selected.removeAll(items);else selected.addAll(items);
+        }
+        @Override public int getCount(){return rows.size();}
+        @Override public List<Entry> getItem(int position){return rows.get(position);}
+        @Override public long getItemId(int position){return position;}
+        @Override public View getView(int index,View converted,ViewGroup parent){
+            boolean header=headers.contains(index);
+            List<Entry> group=getItem(index);
+            Entry entry=group.get(0);
+            CheckedTextView row=converted instanceof CheckedTextView?(CheckedTextView)converted:new CheckedTextView(host);
+            boolean checked=selected.containsAll(group);
+            row.setCheckMarkDrawable(checked?R.drawable.library_checked:R.drawable.library_unchecked);
+            row.setCheckMarkTintList(android.content.res.ColorStateList.valueOf(host.appearance.accent));
+            row.setChecked(checked);
+            row.setMaxLines(header?2:4);
+            row.setEllipsize(TextUtils.TruncateAt.END);
+            row.setMinHeight(host.dp(48));
+            row.setGravity(android.view.Gravity.CENTER_VERTICAL);
+            row.setPaddingRelative(host.dp(header?0:18),host.dp(8),host.dp(6),host.dp(8));
+            row.setTextSize(header?16:15);
+            host.themedText(row,header?Surface.GREEN:Surface.INK,header?Typeface.BOLD:Typeface.NORMAL);
+            if(header){
+                int n=0;
+                for(Entry note:group)if(selected.contains(note))n++;
+                row.setText(entry.bookLabel()+"  ·  "+n+"/"+group.size());
+            }else row.setText(entry.note.isEmpty()?entry.quote:entry.quote.isEmpty()?entry.note:entry.note+"\n"+entry.quote);
+            return row;
+        }
     }
 
     private static final class NotesAdapter extends BaseAdapter {
@@ -198,6 +313,21 @@ final class LibraryNotes {
             case "purple":return 0xffa584de;
             default:return 0xffe8a226;
         }
+    }
+
+    static String plainText(List<Entry> notes,String title){
+        StringBuilder text=new StringBuilder(title).append("\n\n");
+        String group=null;
+        for(Entry note:notes){
+            if(!note.group.equals(group)){
+                text.append(note.bookLabel().replace('\n',' ').replace('\r',' ')).append("\n\n");
+                group=note.group;
+            }
+            if(!note.quote.isEmpty())text.append('“').append(note.quote).append("”\n");
+            if(!note.note.isEmpty())text.append(note.note).append('\n');
+            text.append('\n');
+        }
+        return text.toString();
     }
 
     static String markdown(List<Entry> notes,String title){

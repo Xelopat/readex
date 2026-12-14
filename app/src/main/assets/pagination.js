@@ -45,6 +45,58 @@ export class PageNumbers {
     }
 }
 
+// Bump the storage key when the renderer changes how text occupies a page.
+const layoutCacheKey='page-layouts-v1'
+const maxLayoutCacheSize=256*1024
+const maxLayouts=12
+
+function storedLayouts(){
+    try {
+        const layouts=JSON.parse(localStorage.getItem(layoutCacheKey))
+        return Array.isArray(layouts)?layouts:[]
+    }catch{return []}
+}
+
+function validLayout(entry,numbers,scroll){
+    if(!entry||!Array.isArray(entry.counts)||!Array.isArray(entry.words)||!Array.isArray(entry.marks))return false
+    const length=numbers.counts.length
+    if(entry.counts.length!==length||entry.words.length!==length)return false
+    if(scroll&&(!Array.isArray(entry.heights)||entry.heights.length!==length))return false
+    for(let i=0;i<length;i++){
+        const count=entry.counts[i],words=entry.words[i]
+        if(!Number.isSafeInteger(count)||!Number.isSafeInteger(words)||words<0)return false
+        if(numbers.counts[i]===0?count!==0:count<1)return false
+        if(scroll&&count>0&&(!Number.isFinite(entry.heights[i])||entry.heights[i]<=0))return false
+    }
+    return entry.marks.every(mark=>Array.isArray(mark)&&Number.isInteger(mark[0])&&mark[0]>=0&&mark[0]<length&&
+        Array.isArray(mark[1])&&mark[1].every(page=>Number.isSafeInteger(page)&&page>=0))
+}
+
+export function readPageLayout(key,numbers,scroll){
+    if(!key)return null
+    const entry=storedLayouts().find(layout=>layout?.key===key)
+    if(!validLayout(entry,numbers,scroll))return null
+    numbers.counts=entry.counts
+    numbers.words=entry.words
+    return entry
+}
+
+export function savePageLayout(key,numbers,heights,chapterPages){
+    if(!key)return
+    const entry={key,counts:numbers.counts,words:numbers.words,heights,marks:[...chapterPages]}
+    if(!validLayout(entry,numbers,!!heights))return
+    const layouts=[entry,...storedLayouts().filter(layout=>layout?.key!==key)].slice(0,maxLayouts)
+    try{
+        for(let length=layouts.length;length>0;length--){
+            const data=JSON.stringify(layouts.slice(0,length))
+            if(data.length<=maxLayoutCacheSize){
+                localStorage.setItem(layoutCacheKey,data)
+                return
+            }
+        }
+    }catch{}
+}
+
 const maxTextWidth = 780
 
 export function configurePaginator(renderer, style, width, insets) {
@@ -63,7 +115,8 @@ const timeout = (promise, ms) => {
     })]).finally(() => clearTimeout(timer))
 }
 
-export async function measurePages({ numbers, createBook, style, width, height, insets, prepare, changed, signal, chapterTargets=new Map() }) {
+export async function measurePages({ numbers, createBook, style, width, height, insets, prepare, changed, signal,
+        sectionHeights, chapterTargets=new Map() }) {
     const host = document.createElement('div')
     host.className = 'measurement'
     host.inert = true
@@ -72,6 +125,7 @@ export async function measurePages({ numbers, createBook, style, width, height, 
     Object.assign(host.style, { width: pageWidth + 'px', height: height + 'px' })
     document.body.append(host)
     let book, renderer
+    let stable=true
     try {
         book = await createBook()
         if (signal.aborted) return
@@ -89,15 +143,20 @@ export async function measurePages({ numbers, createBook, style, width, height, 
             const targets = chapterTargets.get(index) ?? []
             const needsCount = numbers.counts[index] == null
             const needsWords = numbers.words != null && numbers.words[index] == null
-            if (numbers.counts[index] === 0 || !needsWords && !needsCount && !targets.some(a => typeof a === 'function')) continue
+            const needsHeight=sectionHeights!=null&&sectionHeights[index]==null
+            if (numbers.counts[index] === 0 || !needsWords && !needsCount && !needsHeight &&
+                !targets.some(a => typeof a === 'function')) continue
             const measured=renderer?await measurePaginatedChapter(renderer,index,targets,needsWords):
                 await measureScrollChapter(host,book.sections[index],style,width,height,prepare,targets,needsWords)
             if (signal.aborted) break
             const {sectionHeight,chapterPages}=measured
+            stable&&=measured.stable
             if (needsCount) numbers.update(index, measured.count??Math.max(1, Math.ceil(sectionHeight / height)))
             if (needsWords) numbers.words[index] = measured.words
+            if(needsHeight)sectionHeights[index]=sectionHeight
             changed(index, needsCount ? sectionHeight : undefined, chapterPages)
         }
+        return stable&&!signal.aborted
     } finally {
         renderer?.destroy()
         host.remove()
@@ -115,8 +174,10 @@ async function measurePaginatedChapter(renderer,index,targets,needsWords){
     if(!count)throw Error(t('empty_section'))
     const chapterPages=measureChapterAnchors(targets,content.doc,anchor=>renderer.pageForAnchor(anchor))
     const body=content.doc.body
-    return {count,chapterPages,words:needsWords&&body?countReadingWords(body.innerText||body.textContent||''):0}
+    return {count,chapterPages,stable:layoutSettled(content.doc),
+        words:needsWords&&body?countReadingWords(body.innerText||body.textContent||''):0}
 }
+function layoutSettled(doc){return doc.fonts.status==='loaded'&&Array.from(doc.images).every(image=>image.complete)}
 function measureChapterAnchors(targets, doc, locate) {
     return targets.flatMap(resolve=>{
         if(typeof resolve!=='function')return [0]
@@ -151,7 +212,8 @@ async function measureScrollChapter(host, section, style, width, height, prepare
             return Number.isFinite(top)?Math.floor(Math.max(0,top)/height):null
         })
         const body=doc.body
-        return {sectionHeight,chapterPages,words:needsWords?countReadingWords(body.innerText||body.textContent||''):0}
+        return {sectionHeight,chapterPages,stable:layoutSettled(doc),
+            words:needsWords?countReadingWords(body.innerText||body.textContent||''):0}
     } finally {
         frame.remove()
         section.unload?.()

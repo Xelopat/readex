@@ -22,7 +22,8 @@ final class ReadingSession {
     }
 
     void enter(Book book){
-        prefs.edit().putString(ACTIVE_BOOK,book==null?"":book.json().toString()).apply();
+        String value=book==null?"":book.json().toString();
+        if(!value.equals(prefs.getString(ACTIVE_BOOK,null)))prefs.edit().putString(ACTIVE_BOOK,value).apply();
     }
 
     void leave(String location){

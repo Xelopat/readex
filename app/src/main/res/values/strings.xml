@@ -33,9 +33,10 @@
     <string name="app_update_check_failed">Couldn’t check for updates. Check your connection and try again.</string>
     <string name="app_update_no_browser">No browser is available to download the update.</string>
     <string-array name="app_release_notes">
-        <item>Library settings are shorter. Series, groups, and copies are now under Library layout.</item>
-        <item>The update check shows its result in About the app.</item>
-        <item>You can read what changed in the installed or available version.</item>
+        <item>The reader remembers how a book is split into pages and reuses that layout when you reopen it.</item>
+        <item>Preview catalog fonts before downloading them. Downloaded fonts work offline, and you can add your own fonts from files.</item>
+        <item>Paragraph and margin settings are always visible. You can reset individual settings and see the page-turn zones as you adjust their widths.</item>
+        <item>Expand series and groups in place in the library. You can pull to refresh immediately after leaving a book.</item>
     </string-array>
     <string name="launcher_icon">App icon</string>
     <string name="launcher_icon_bookshelf">Spines</string>
@@ -139,6 +140,9 @@
     <string name="group">Group</string>
     <string name="series_with_author">Series — %1$s</string>
     <string name="volumes_count">Volumes — %1$d</string>
+    <string name="collection_expanded">Expanded</string>
+    <string name="collection_collapsed">Collapsed</string>
+    <string name="collection_selected_count">%1$s, %2$d selected</string>
     <string name="cover_of">Cover: %1$s</string>
     <string name="volume_number">Volume %1$s</string>
     <string name="actions_for_book">Actions for %1$s</string>
@@ -175,6 +179,8 @@
     <string name="media_file_size_limit">The file is larger than 25 MB</string>
     <string name="custom_font">My font</string>
     <string name="custom_background">My background</string>
+    <string name="delete_custom_item">Delete “%1$s”?</string>
+    <string name="delete_custom_item_failed">Could not delete the item.</string>
     <string name="save_file_failed">Could not save the file</string>
     <string name="choose_supported_font">Choose a TTF or OTF font</string>
     <string name="read_font_failed">Could not read the font</string>
@@ -198,6 +204,15 @@
     <string name="text">Text</string>
     <string name="font">Font</string>
     <string name="import_font">Import font…</string>
+    <string name="font_search">Find a font by name</string>
+    <string name="font_search_empty">No matching fonts</string>
+    <string name="font_download">Download</string>
+    <string name="font_downloading">Downloading…</string>
+    <string name="font_selected">Selected</string>
+    <string name="font_retry">Retry</string>
+    <string name="font_download_failed">Couldn’t download the font. Check your connection.</string>
+    <string name="font_pending_selection">%1$s (download needed)</string>
+    <string name="system_fonts">System fonts</string>
     <string name="font_size">Text size</string>
     <string name="line_spacing">Line spacing</string>
     <string name="first_line_indent">First-line indent</string>
@@ -285,6 +300,7 @@
     <string name="restore_system_brightness">Restore system brightness</string>
     <string name="using_system_brightness">Using system brightness</string>
     <string name="reset_reading_settings">Restore defaults</string>
+    <string name="reset_setting">Reset %1$s</string>
     <string name="reset_reading_settings_question">Restore reading settings?</string>
     <string name="reset_reading_settings_detail">Appearance, controls, brightness, and orientation will reset. Imported fonts, backgrounds, and reading positions will be kept.</string>
     <string name="restore_defaults_action">Restore</string>
@@ -304,7 +320,7 @@
     <string name="serif_fonts">Serif</string>
     <string name="sans_fonts">Sans serif</string>
     <string name="monospace_fonts">Monospace</string>
-    <string name="imported_fonts">Imported</string>
+    <string name="imported_fonts">Custom fonts</string>
     <string name="file_picker_unavailable">The file picker is unavailable</string>
     <string name="off">Off</string>
     <string name="short_seconds">%1$d s</string>

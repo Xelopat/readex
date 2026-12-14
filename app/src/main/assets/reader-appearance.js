@@ -1,19 +1,19 @@
 import {t} from './i18n.js'
 
-const themeData=await (await fetch(new URL('./reading-palette.json',import.meta.url))).json()
+const asset=async name=>(await fetch(new URL(name,import.meta.url))).json()
+const [themeData,fontCatalog]=await Promise.all([asset('./reading-palette.json'),asset('./font-catalog.json')])
 const palette={...themeData.light,...themeData.dark}
 export const defaults={theme:'paper',dayTheme:'paper',nightTheme:'night',themeScheduleEnabled:false,themeDarkAt:1320,themeLightAt:420,textColorDay:null,textColorNight:null,face:'sans',font:18,leading:1.4,indent:1.25,align:'justify',hyphenation:true,inline:12,block:9,guard:false,guardConfigured:true,volumeKeys:'system',volumeHoldScroll:true,remoteForwardKey:null,remoteBackKey:null,tapZones:'standard',tapZoneLeftWidth:32,tapZoneRightWidth:32,keepScreenOn:false,hideSystemBars:false,progressDisplay:'pages',chapterMarks:true,returnSeconds:90,returnScrollScreens:2,penScroll:'off',penHoldSpeed:160,penMotionSensitivity:100}
 const fonts={
     sans:[t('system_sans'),'system-ui,sans-serif'],
     serif:[t('system_serif'),'"Noto Serif",serif'],
     mono:[t('system_mono'),'monospace'],
-    literata:['Literata','serif',true],
-    lora:['Lora','serif',true],
-    alegreya:['Alegreya','serif',true],
-    bitter:['Bitter','serif',true],
-    'roboto-condensed':['Roboto Condensed','sans-serif',true],
-    'plex-mono':['IBM Plex Mono','monospace',false],
 }
+const families={serif:'"Noto Serif",serif',sans:'system-ui,sans-serif',mono:'monospace'}
+const downloadableFonts=fontCatalog.fonts.map(({id,name,group,legacy,weights})=>
+    ({id:'catalog-'+id,name,group,legacy:legacy?id:undefined,weights}))
+const downloads=new Map(downloadableFonts.map(font=>[font.id,font]))
+const legacyFonts=new Map(downloadableFonts.filter(font=>font.legacy).map(font=>[font.legacy,font]))
 const customFont=/^custom-[a-f0-9]{32}$/
 const customBackground=/^custom-(?:dark-)?[a-f0-9]{32}$/
 const solidBackground=/^color-(day|night)-([a-f0-9]{6})$/
@@ -21,9 +21,10 @@ const hasTheme=value=>Object.hasOwn(palette,value)||customBackground.test(value)
 export const darkTheme=value=>Object.hasOwn(themeData.dark,value)||String(value).startsWith('custom-dark-')||String(value).startsWith('color-night-')
 export const appearanceCatalog={
     themes:Object.entries(palette).map(([id,[name,color,,texture]])=>({id,name:t(name),color,texture,dark:darkTheme(id)})),
-    fonts:Object.entries(fonts).map(([id,[name,family]])=>({
-        id,name,group:family==='monospace'?'mono':family.endsWith('sans-serif')?'sans':'serif',
-    })),
+    fonts:[
+        ...Object.entries(fonts).map(([id,[name]])=>({id,name,group:id})),
+        ...downloadableFonts.map(({id,name,group,legacy})=>({id,name,group,legacy})),
+    ],
 }
 const ranges={font:[14,40],leading:[1.2,2],inline:[0,36],block:[0,32],indent:[0,2]}
 export const layoutSettings=Object.keys(ranges)
@@ -35,10 +36,12 @@ export function normalizeOptions(values){
     if(!['system','up-next','down-next'].includes(options.volumeKeys))options.volumeKeys=defaults.volumeKeys
     options.volumeHoldScroll=options.volumeHoldScroll===true
     if(!['standard','left','right'].includes(options.tapZones))options.tapZones=defaults.tapZones
+    const minTapWidth=15,maxTapTotal=80
     for(const key of ['tapZoneLeftWidth','tapZoneRightWidth']){
         const width=Number(values[key]??values.tapZoneWidth??defaults[key])
-        options[key]=Number.isFinite(width)?Math.min(40,Math.max(15,Math.round(width))):defaults[key]
+        options[key]=Number.isFinite(width)?Math.min(maxTapTotal-minTapWidth,Math.max(minTapWidth,Math.round(width))):defaults[key]
     }
+    options.tapZoneRightWidth=Math.min(options.tapZoneRightWidth,maxTapTotal-options.tapZoneLeftWidth)
     delete options.tapZoneWidth
     if(!['off','hold','motion'].includes(options.penScroll))options.penScroll=defaults.penScroll
     const holdSpeed=Number(options.penHoldSpeed??defaults.penHoldSpeed)
@@ -71,7 +74,8 @@ export function normalizeOptions(values){
     if(!hasTheme(options.nightTheme)||!darkTheme(options.nightTheme))options.nightTheme=defaults.nightTheme
     if(darkTheme(options.theme))options.nightTheme=options.theme
     else options.dayTheme=options.theme
-    if(!Object.hasOwn(fonts,options.face)&&!customFont.test(options.face))options.face=defaults.face
+    if(!Object.hasOwn(fonts,options.face)&&!downloads.has(options.face)&&!legacyFonts.has(options.face)&&
+        !customFont.test(options.face))options.face=defaults.face
     return options
 }
 const mediaUrl=(path)=>'url("'+location.origin+'/'+path+'")'
@@ -93,13 +97,16 @@ export function backgroundStyle(theme){
     return {paper,ink,image:texture?mediaUrl('textures/'+texture+'.png'):'none',repeat:'repeat',size:'auto',dark}
 }
 export function fontStyle(face){
-    const builtin=fonts[face]
-    if(builtin?.length===2)return {family:builtin[1],rule:''}
-    const path=builtin?'fonts/'+face+'.ttf':'reading-media/font-'+face
+    if(Object.hasOwn(fonts,face))return {family:fonts[face][1],rule:''}
+    const legacy=legacyFonts.get(face)
+    if(legacy)return {family:families[legacy.group],rule:''}
+    const download=downloads.get(face)
+    if(!download&&!customFont.test(face))return {family:families.sans,rule:''}
+    const path='reading-media/font-'+face
     return {
-        family:'"pochitay Book",'+(builtin?.[1]||'serif'),
+        family:'"pochitay Book",'+(download?families[download.group]:'serif'),
         rule:'@font-face{font-family:"pochitay Book";src:'+mediaUrl(path)+';font-display:swap;'+
-            (builtin?.[2]?'font-weight:400 800;':'')+'}',
+            (download?.weights?'font-weight:'+download.weights+';':'')+'}',
     }
 }
 const prose='p:not(:is(.readex-illustration-line,.poem p,.stanza p,.verse p,.epigraph p,.cite p,.title p,.subtitle,.text-author,.date,blockquote p,li p,td p,th p,figcaption p))'

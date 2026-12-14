@@ -113,7 +113,8 @@ public class ReaderActivity extends Surface {
                     if("/reader-ready".equals(uri.getPath())){
                         readerCanScroll="1".equals(uri.getQueryParameter("scrollable"));
                         android.util.Log.d("pochitay","Reader ready in "+(SystemClock.uptimeMillis()-openedAt)+" ms"+
-                            ("1".equals(uri.getQueryParameter("prepared"))?" (prepared FB2)":""));
+                            ("1".equals(uri.getQueryParameter("prepared"))?" (prepared FB2)":"")+
+                            ("1".equals(uri.getQueryParameter("pageLayout"))?" (cached page layout)":""));
                         readerReady=true;
                         readAloud.refresh();
                         syncReadingClock();
@@ -396,6 +397,9 @@ public class ReaderActivity extends Surface {
     }
     private void loadReader(boolean recreated,String orientation){
         String id=UUID.nameUUIDFromBytes(book.location.getBytes(StandardCharsets.UTF_8)).toString();
+        String revision=fileRevision();
+        String extension=Book.extension(book.name);
+        String preparedKey=!revision.isEmpty()&&("fb2".equals(extension)||"fbz".equals(extension))?id+":"+revision:"";
         ArrayList<String> nextTitles=getIntent().getStringArrayListExtra(NEXT_VOLUME_TITLES);
         web.loadUrl(ROOT+"/reader.html?lang="+getString(R.string.ui_language_tag)+"#"+Uri.encode(book.name)+"&"+id+"&"+
             Uri.encode(getIntent().getStringExtra("title")==null?book.name:getIntent().getStringExtra("title"))+"&"+
@@ -404,14 +408,13 @@ public class ReaderActivity extends Surface {
             Uri.encode(ReadingSettingsActivity.activeOptions(this))+"&"+Uri.encode(orientation)+"&"+statusInset+"&"+
             (getIntent().getBooleanExtra("metadataEdited",false)?"1":"0")+"&"+
             Uri.encode(new JSONArray(nextTitles==null?Collections.emptyList():nextTitles).toString())+"&"+
-            (readingStatus.isRead(book.identity)?"1":"0")+"&"+preparedBookKey(id));
+            (readingStatus.isRead(book.identity)?"1":"0")+"&"+preparedKey+"&"+revision);
     }
-    private String preparedBookKey(String id){
-        String extension=Book.extension(book.name);
-        if(book.isDocument()||!("fb2".equals(extension)||"fbz".equals(extension)))return "";
+    private String fileRevision(){
+        if(book.isDocument())return "";
         File file=new File(book.location);
         long modified=file.lastModified(),size=file.length();
-        return modified>0&&size>0?id+":"+modified+":"+size:"";
+        return modified>0&&size>0?modified+":"+size:"";
     }
     private void chooseOrientation(String mode){
         dialogOpen=false;

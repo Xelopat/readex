@@ -1,0 +1,274 @@
+{
+  "revision": "0971bed9ebd93c249db44ee5a31ec097da47fe24",
+  "fonts": [
+    {
+      "id": "advent-pro",
+      "name": "Advent Pro",
+      "group": "sans",
+      "path": "adventpro/AdventPro%5Bwdth%2Cwght%5D.ttf",
+      "bytes": 248348,
+      "sha256": "b60ab2920b89bdc4b7dadfb282cadac6e03833e7a80844f9eac096359b2b9766",
+      "weights": "100 900"
+    },
+    {
+      "id": "alegreya",
+      "name": "Alegreya",
+      "group": "serif",
+      "path": "alegreya/Alegreya%5Bwght%5D.ttf",
+      "bytes": 425288,
+      "sha256": "ba5564634b93a8f8ba57b48cd4f1ae7417d2b4656fbac779028679b00de3cf12",
+      "legacy": true,
+      "weights": "400 900"
+    },
+    {
+      "id": "bitter",
+      "name": "Bitter",
+      "group": "serif",
+      "path": "bitter/Bitter%5Bwght%5D.ttf",
+      "bytes": 328636,
+      "sha256": "ef2b9a711fb02f1e5823b34da1b7450e0fc76793b7d733a8b41006e24916d4a7",
+      "legacy": true,
+      "weights": "100 900"
+    },
+    {
+      "id": "brygada",
+      "name": "Brygada 1918",
+      "group": "serif",
+      "path": "brygada1918/Brygada1918%5Bwght%5D.ttf",
+      "bytes": 242256,
+      "sha256": "93a23e7c6de5e2c54410116abceed294a05b71aa03af52fbaa92c2cc79003d4d",
+      "weights": "400 700"
+    },
+    {
+      "id": "commissioner",
+      "name": "Commissioner",
+      "group": "sans",
+      "path": "commissioner/Commissioner%5BFLAR%2CVOLM%2Cslnt%2Cwght%5D.ttf",
+      "bytes": 728952,
+      "sha256": "866b403dd8ab4168858e1e8fca6485eea5c3ea7b99f7342039d083f28d561912",
+      "weights": "100 900"
+    },
+    {
+      "id": "cormorant-garamond",
+      "name": "Cormorant Garamond",
+      "group": "serif",
+      "path": "cormorantgaramond/CormorantGaramond%5Bwght%5D.ttf",
+      "bytes": 1195560,
+      "sha256": "b20b7d9626dd956b2c5e558692ad328b1f19e3275e2782db4fa07670d83f35e0",
+      "weights": "300 700"
+    },
+    {
+      "id": "eb-garamond",
+      "name": "EB Garamond",
+      "group": "serif",
+      "path": "ebgaramond/EBGaramond%5Bwght%5D.ttf",
+      "bytes": 851176,
+      "sha256": "ef9512f92f6d579e5dc75af59a5a4b1b8b47d2eda89e00b954d44520e5369027",
+      "weights": "400 800"
+    },
+    {
+      "id": "fira-mono",
+      "name": "Fira Mono",
+      "group": "mono",
+      "path": "firamono/FiraMono-Regular.ttf",
+      "bytes": 174596,
+      "sha256": "2e00b0cf3106a3d792f35711b7722740b76c02ee7300ea8c60f940584b7a8ac9"
+    },
+    {
+      "id": "fira-sans",
+      "name": "Fira Sans",
+      "group": "sans",
+      "path": "firasans/FiraSans-Regular.ttf",
+      "bytes": 456996,
+      "sha256": "c29556a2719bf613ef3d5e070e40d903a8965d9c081beca1375dc1e6e0f93c23"
+    },
+    {
+      "id": "golos-text",
+      "name": "Golos Text",
+      "group": "sans",
+      "path": "golostext/GolosText%5Bwght%5D.ttf",
+      "bytes": 180364,
+      "sha256": "7beaf350d662e9304e61f0781d90ff340ed013c04b2e56607a160db444be2a4c",
+      "weights": "400 900"
+    },
+    {
+      "id": "plex-mono",
+      "name": "IBM Plex Mono",
+      "group": "mono",
+      "path": "ibmplexmono/IBMPlexMono-Regular.ttf",
+      "bytes": 135580,
+      "sha256": "6a3412f058c7d8dfd9170c41e85ade48e5156ecb89356110ca57a0a27734af46",
+      "legacy": true
+    },
+    {
+      "id": "inter",
+      "name": "Inter",
+      "group": "sans",
+      "path": "inter/Inter%5Bopsz%2Cwght%5D.ttf",
+      "bytes": 876576,
+      "sha256": "29160a80ff49ddcab2c97711247e08b1fab27a484a329ce8b813d820dc559031",
+      "weights": "100 900"
+    },
+    {
+      "id": "literata",
+      "name": "Literata",
+      "group": "serif",
+      "path": "literata/Literata%5Bopsz%2Cwght%5D.ttf",
+      "bytes": 955132,
+      "sha256": "b41138c9373112f32abb589cc22e8674b06ed4048b0c513be922bdd26f274440",
+      "legacy": true,
+      "weights": "200 900"
+    },
+    {
+      "id": "lora",
+      "name": "Lora",
+      "group": "serif",
+      "path": "lora/Lora%5Bwght%5D.ttf",
+      "bytes": 212196,
+      "sha256": "822a6621ccbe8d97d20ac88c1c41f5615c9c2c202eaa75f272cd452aac6475a7",
+      "legacy": true,
+      "weights": "400 700"
+    },
+    {
+      "id": "manrope",
+      "name": "Manrope",
+      "group": "sans",
+      "path": "manrope/Manrope%5Bwght%5D.ttf",
+      "bytes": 164700,
+      "sha256": "3ae11c49db0455a3cc33e37d380f20fdb8c7f8b41dc07625c177e3d87a9d6ae6",
+      "weights": "200 800"
+    },
+    {
+      "id": "martian-mono",
+      "name": "Martian Mono",
+      "group": "mono",
+      "path": "martianmono/MartianMono%5Bwdth%2Cwght%5D.ttf",
+      "bytes": 148460,
+      "sha256": "c3467843ec1c2574b05fbcfd7147c7bfbcf63ddca8fc2bcb9d117f1bfb1b22e7",
+      "weights": "100 800"
+    },
+    {
+      "id": "merriweather",
+      "name": "Merriweather",
+      "group": "serif",
+      "path": "merriweather/Merriweather%5Bopsz%2Cwdth%2Cwght%5D.ttf",
+      "bytes": 4628080,
+      "sha256": "d0ed0e359e396af7ad05e73dffd11a3a4c326ea0d0283c56bd9361cb2cc86a96",
+      "weights": "300 900"
+    },
+    {
+      "id": "noto-sans",
+      "name": "Noto Sans",
+      "group": "sans",
+      "path": "notosans/NotoSans%5Bwdth%2Cwght%5D.ttf",
+      "bytes": 2049096,
+      "sha256": "bfb7bb691513f12e734dc346c03a03f784912432d7e3fa8e56efcf906fe86b3d",
+      "weights": "100 900"
+    },
+    {
+      "id": "noto-serif",
+      "name": "Noto Serif",
+      "group": "serif",
+      "path": "notoserif/NotoSerif%5Bwdth%2Cwght%5D.ttf",
+      "bytes": 1887192,
+      "sha256": "4d8e6761424656867019081a1a01336f3cb086982682698714054fc33f782713",
+      "weights": "100 900"
+    },
+    {
+      "id": "onest",
+      "name": "Onest",
+      "group": "sans",
+      "path": "onest/Onest%5Bwght%5D.ttf",
+      "bytes": 193056,
+      "sha256": "966c5c29b4755da84b6854d5c21dd4eaa2420225d0e9874de602de176d4a9f31",
+      "weights": "100 900"
+    },
+    {
+      "id": "oswald",
+      "name": "Oswald",
+      "group": "sans",
+      "path": "oswald/Oswald%5Bwght%5D.ttf",
+      "bytes": 172088,
+      "sha256": "5b38c246e255a12f5712d640d56bcced0472466fc68983d2d0410ec0457c2817",
+      "weights": "200 700"
+    },
+    {
+      "id": "philosopher",
+      "name": "Philosopher",
+      "group": "sans",
+      "path": "philosopher/Philosopher-Regular.ttf",
+      "bytes": 111676,
+      "sha256": "e1cba0b5003b5694f1d6cc0fbe629f78362ad38a9ffd4d0cb7abfd9698a575ed"
+    },
+    {
+      "id": "pt-sans",
+      "name": "PT Sans",
+      "group": "sans",
+      "path": "ptsans/PT_Sans-Web-Regular.ttf",
+      "bytes": 442960,
+      "sha256": "9cc831490532009bae2b3ce0d39c62adfc889060beb421593bfd9d2396d0f10a"
+    },
+    {
+      "id": "pt-serif",
+      "name": "PT Serif",
+      "group": "serif",
+      "path": "ptserif/PT_Serif-Web-Regular.ttf",
+      "bytes": 359048,
+      "sha256": "a4951fade06ff8f09b7673aa81ffb65a8cd409e24d3289a6dc670bc4dda2557a"
+    },
+    {
+      "id": "roboto-condensed",
+      "name": "Roboto Condensed",
+      "group": "sans",
+      "path": "robotocondensed/RobotoCondensed%5Bwght%5D.ttf",
+      "bytes": 371616,
+      "sha256": "dace262afcee68a5276f200d8026c57221735c0118ab5fda8c2c0d3dc409a8d0",
+      "legacy": true,
+      "weights": "100 900"
+    },
+    {
+      "id": "rubik",
+      "name": "Rubik",
+      "group": "sans",
+      "path": "rubik/Rubik%5Bwght%5D.ttf",
+      "bytes": 359804,
+      "sha256": "1b3a7437ba2af80e465e773ed60c5036d1ba6ace492d89046dbcf18fb31e4e88",
+      "weights": "300 900"
+    },
+    {
+      "id": "source-sans",
+      "name": "Source Sans 3",
+      "group": "sans",
+      "path": "sourcesans3/SourceSans3%5Bwght%5D.ttf",
+      "bytes": 646340,
+      "sha256": "042fe2cc0b933e328410d7acbd0aa6a1873dca5aef81875f4bc214b08825c7b9",
+      "weights": "200 900"
+    },
+    {
+      "id": "source-serif",
+      "name": "Source Serif 4",
+      "group": "serif",
+      "path": "sourceserif4/SourceSerif4%5Bopsz%2Cwght%5D.ttf",
+      "bytes": 1209508,
+      "sha256": "97b2d4da6e3cb494b5a1e66ae176914d852ccabef49e0c02c0df25f3e39aca0b",
+      "weights": "200 900"
+    },
+    {
+      "id": "spectral",
+      "name": "Spectral",
+      "group": "serif",
+      "path": "spectral/Spectral-Regular.ttf",
+      "bytes": 261088,
+      "sha256": "c89021dc20720c8d0dcf40b0b2f6e00c13665fa8041717f581396f51b8c78f5d"
+    },
+    {
+      "id": "vollkorn",
+      "name": "Vollkorn",
+      "group": "serif",
+      "path": "vollkorn/Vollkorn%5Bwght%5D.ttf",
+      "bytes": 577864,
+      "sha256": "4ebef434f76f80286204840354a84db79a0dc3c87deeeb791e015b70b2ade49d",
+      "weights": "400 900"
+    }
+  ]
+}

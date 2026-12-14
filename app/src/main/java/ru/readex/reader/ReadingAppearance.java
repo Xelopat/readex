@@ -112,13 +112,15 @@ final class ReadingAppearance {
 
     static Typeface font(Context context,String id){
         switch(id){
-            case "sans":return Typeface.SANS_SERIF;
-            case "serif":return Typeface.SERIF;
-            case "mono":return Typeface.MONOSPACE;
+            case "sans":case "roboto-condensed":return Typeface.SANS_SERIF;
+            case "serif":case "alegreya":case "bitter":case "literata":case "lora":return Typeface.SERIF;
+            case "mono":case "plex-mono":return Typeface.MONOSPACE;
             default:
                 try{
-                    if(id.matches("custom-[a-f0-9]{32}"))return Typeface.createFromFile(ReadingMedia.file(context,ReadingMedia.FONT,id));
-                    if(id.matches("[a-z-]+"))return Typeface.createFromAsset(context.getAssets(),"fonts/"+id+".ttf");
+                    if(id.matches("custom-[a-f0-9]{32}")||ReadingFonts.isCatalogId(id)){
+                        java.io.File file=ReadingMedia.file(context,ReadingMedia.FONT,id);
+                        if(file.isFile())return Typeface.createFromFile(file);
+                    }
                 }catch(RuntimeException ignored){}
                 return Typeface.DEFAULT;
         }

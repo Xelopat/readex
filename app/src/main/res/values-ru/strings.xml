@@ -33,9 +33,10 @@
     <string name="app_update_check_failed">Не удалось проверить обновления. Проверьте подключение и попробуйте ещё раз.</string>
     <string name="app_update_no_browser">Браузер для скачивания обновления недоступен.</string>
     <string-array name="app_release_notes">
-        <item>Настройки библиотеки стали короче. Настройки серий, групп и копий теперь в разделе «Вид библиотеки».</item>
-        <item>Результат проверки обновлений показывается в разделе «О приложении».</item>
-        <item>Можно посмотреть, что изменилось в установленной или доступной версии.</item>
+        <item>Читалка запоминает разбиение книги на страницы и использует его при повторном открытии.</item>
+        <item>Шрифты из каталога можно посмотреть перед загрузкой. Скачанные шрифты доступны офлайн, а свои можно добавить из файла.</item>
+        <item>Поля и абзацы настраиваются сразу. Отдельные параметры можно сбросить, а ширину зон перелистывания видно на экране при настройке.</item>
+        <item>Серии и группы раскрываются прямо в библиотеке. Обновить список можно свайпом вниз сразу после выхода из книги.</item>
     </string-array>
     <string name="launcher_icon">Значок приложения</string>
     <string name="launcher_icon_bookshelf">Корешки</string>
@@ -139,6 +140,9 @@
     <string name="group">Группа</string>
     <string name="series_with_author">Серия — %1$s</string>
     <string name="volumes_count">Томов — %1$d</string>
+    <string name="collection_expanded">Раскрыто</string>
+    <string name="collection_collapsed">Свёрнуто</string>
+    <string name="collection_selected_count">%1$s, выбрано %2$d</string>
     <string name="cover_of">Обложка: %1$s</string>
     <string name="volume_number">Том %1$s</string>
     <string name="actions_for_book">Действия с книгой: %1$s</string>
@@ -175,6 +179,8 @@
     <string name="media_file_size_limit">Размер файла больше 25 МБ</string>
     <string name="custom_font">Мой шрифт</string>
     <string name="custom_background">Мой фон</string>
+    <string name="delete_custom_item">Удалить «%1$s»?</string>
+    <string name="delete_custom_item_failed">Не удалось удалить.</string>
     <string name="save_file_failed">Не удалось сохранить файл</string>
     <string name="choose_supported_font">Выбери шрифт в формате TTF или OTF</string>
     <string name="read_font_failed">Не удалось прочитать шрифт</string>
@@ -197,7 +203,16 @@
     <string name="import_background">Загрузить фон…</string>
     <string name="text">Текст</string>
     <string name="font">Шрифт</string>
-    <string name="import_font">Загрузить шрифт…</string>
+    <string name="import_font">Свой файл…</string>
+    <string name="font_search">Найти шрифт по названию</string>
+    <string name="font_search_empty">Шрифты не найдены</string>
+    <string name="font_download">Скачать</string>
+    <string name="font_downloading">Загрузка…</string>
+    <string name="font_selected">Выбран</string>
+    <string name="font_retry">Повторить</string>
+    <string name="font_download_failed">Не удалось скачать шрифт. Проверьте подключение.</string>
+    <string name="font_pending_selection">%1$s (нужно скачать)</string>
+    <string name="system_fonts">Системные шрифты</string>
     <string name="font_size">Размер текста</string>
     <string name="line_spacing">Межстрочный интервал</string>
     <string name="first_line_indent">Отступ первой строки</string>
@@ -285,6 +300,7 @@
     <string name="restore_system_brightness">Вернуть системную яркость</string>
     <string name="using_system_brightness">Используется системная яркость</string>
     <string name="reset_reading_settings">Восстановить по умолчанию</string>
+    <string name="reset_setting">Сбросить параметр «%1$s»</string>
     <string name="reset_reading_settings_question">Восстановить настройки чтения?</string>
     <string name="reset_reading_settings_detail">Вернутся исходные параметры оформления, управления, яркости и ориентации. Загруженные шрифты, фоны и позиции чтения сохранятся.</string>
     <string name="restore_defaults_action">Восстановить</string>
@@ -304,7 +320,7 @@
     <string name="serif_fonts">С засечками</string>
     <string name="sans_fonts">Без засечек</string>
     <string name="monospace_fonts">Моноширинные</string>
-    <string name="imported_fonts">Загруженные</string>
+    <string name="imported_fonts">Пользовательские</string>
     <string name="file_picker_unavailable">Выбор файлов недоступен</string>
     <string name="off">Выключено</string>
     <string name="short_seconds">%1$d с</string>

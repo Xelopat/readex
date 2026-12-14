@@ -1,33 +1,38 @@
 package ru.readex.reader;
 
+import android.animation.ObjectAnimator;
+import android.animation.ValueAnimator;
 import android.graphics.drawable.GradientDrawable;
 import android.content.res.ColorStateList;
-import android.graphics.Typeface;
+import android.os.SystemClock;
 import android.view.Gravity;
 import android.view.HapticFeedbackConstants;
 import android.view.MotionEvent;
+import android.view.View;
 import android.view.ViewConfiguration;
+import android.view.animation.LinearInterpolator;
 import android.widget.FrameLayout;
-import android.widget.LinearLayout;
+import android.widget.ImageView;
 import android.widget.ListView;
-import android.widget.ProgressBar;
-import android.widget.TextView;
 
 import java.util.function.BooleanSupplier;
 
 final class LibraryRefreshLayout extends FrameLayout {
     private static final float PULL_RESISTANCE=.42f,TRIGGER_FRACTION=.33f;
-    private final FrameLayout content;
+    private static final long MIN_REFRESH_VISIBLE_MS=420;
     private final ListView books;
-    private final LinearLayout indicator;
-    private final ProgressBar spinner;
-    private final TextView label;
+    private final FrameLayout indicator;
+    private final ImageView arrow;
     private final BooleanSupplier canRefresh;
     private final Runnable refresh;
-    private final int touchSlop,maxFingerTravel,indicatorHeight,refreshOffset;
-    private float downX,downY,pull,trigger;
+    private final int touchSlop,maxFingerTravel,indicatorSize,indicatorInset;
+    private float downX,downY,trigger;
+    private ObjectAnimator spin;
+    private final Runnable hideRefresh=this::hideRefreshIndicator;
+    private long refreshStarted;
+    private int indicatorMessage;
     private int pointer=-1;
-    private boolean dragging,refreshing,signaled;
+    private boolean dragging,refreshing,refreshRequested,signaled;
 
     LibraryRefreshLayout(Surface host,ListView books,FrameLayout empty,BooleanSupplier canRefresh,Runnable refresh){
         super(host);
@@ -36,43 +41,86 @@ final class LibraryRefreshLayout extends FrameLayout {
         this.refresh=refresh;
         touchSlop=ViewConfiguration.get(host).getScaledTouchSlop();
         maxFingerTravel=host.dp(248);
-        indicatorHeight=host.dp(36);
-        refreshOffset=host.dp(56);
+        indicatorSize=host.dp(40);
+        indicatorInset=host.dp(12);
 
-        indicator=new LinearLayout(host);
-        indicator.setGravity(Gravity.CENTER);
-        indicator.setPadding(host.dp(12),0,host.dp(12),0);
-        GradientDrawable background=new GradientDrawable();
-        background.setCornerRadius(host.dp(18));
-        indicator.setBackground(background);
-        host.bindAppearance(indicator,a->background.setColor(a.control));
-        spinner=new ProgressBar(host);
-        host.bindAppearance(spinner,a->spinner.setIndeterminateTintList(ColorStateList.valueOf(a.accent)));
-        LinearLayout.LayoutParams spinBox=new LinearLayout.LayoutParams(host.dp(17),host.dp(17));
-        spinBox.rightMargin=host.dp(8);
-        indicator.addView(spinner,spinBox);
-        label=new TextView(host);
-        host.themedText(label,Surface.GREEN,Typeface.NORMAL);
-        label.setTextSize(13);
-        indicator.addView(label);
-        addView(indicator,new FrameLayout.LayoutParams(-2,indicatorHeight,Gravity.TOP|Gravity.CENTER_HORIZONTAL));
-        indicator.setVisibility(INVISIBLE);
-
-        content=new FrameLayout(host);
+        FrameLayout content=new FrameLayout(host);
         content.addView(books,new FrameLayout.LayoutParams(-1,-1));
         content.addView(empty,new FrameLayout.LayoutParams(-1,-1));
         addView(content,new FrameLayout.LayoutParams(-1,-1));
+
+        indicator=new FrameLayout(host);
+        GradientDrawable background=new GradientDrawable();
+        background.setShape(GradientDrawable.OVAL);
+        indicator.setBackground(background);
+        indicator.setElevation(host.dp(3));
+        indicator.setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_YES);
+        indicator.setAccessibilityLiveRegion(ACCESSIBILITY_LIVE_REGION_POLITE);
+        host.bindAppearance(indicator,a->background.setColor(a.control));
+        arrow=new ImageView(host);
+        arrow.setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
+        arrow.setImageResource(R.drawable.library_refresh);
+        host.bindAppearance(arrow,a->arrow.setImageTintList(ColorStateList.valueOf(a.accent)));
+        indicator.addView(arrow,new FrameLayout.LayoutParams(host.dp(24),host.dp(24),Gravity.CENTER));
+        addView(indicator,new FrameLayout.LayoutParams(indicatorSize,indicatorSize,Gravity.TOP|Gravity.CENTER_HORIZONTAL));
+        indicator.setVisibility(INVISIBLE);
     }
 
     void setRefreshing(boolean running){
-        if(refreshing==running)return;
-        refreshing=running;
-        move(running?refreshOffset:0);
+        if(refreshRequested==running)return;
+        refreshRequested=running;
+        removeCallbacks(hideRefresh);
+        if(!running){
+            long remaining=MIN_REFRESH_VISIBLE_MS-(SystemClock.uptimeMillis()-refreshStarted);
+            if(refreshing&&isShown()&&remaining>0)postDelayed(hideRefresh,remaining);
+            else hideRefreshIndicator();
+            return;
+        }
+        refreshing=true;
+        refreshStarted=SystemClock.uptimeMillis();
+        move(0);
+        startSpin();
+    }
+
+    private void hideRefreshIndicator(){
+        refreshing=false;
+        stopSpin();
+        move(0);
+    }
+
+    private void startSpin(){
+        if(spin!=null||!isAttachedToWindow()||!ValueAnimator.areAnimatorsEnabled())return;
+        float angle=arrow.getRotation();
+        spin=ObjectAnimator.ofFloat(arrow,View.ROTATION,angle,angle+360f);
+        spin.setDuration(750);
+        spin.setInterpolator(new LinearInterpolator());
+        spin.setRepeatCount(ValueAnimator.INFINITE);
+        spin.start();
+    }
+
+    private void stopSpin(){
+        if(spin!=null){spin.cancel();spin=null;}
+    }
+
+    @Override protected void onAttachedToWindow(){
+        super.onAttachedToWindow();
+        if(refreshing)startSpin();
+    }
+
+    @Override protected void onDetachedFromWindow(){
+        removeCallbacks(hideRefresh);
+        if(!refreshRequested)hideRefreshIndicator();
+        stopSpin();
+        super.onDetachedFromWindow();
     }
 
     @Override public boolean onInterceptTouchEvent(MotionEvent event){
         switch(event.getActionMasked()){
             case MotionEvent.ACTION_DOWN:
+                if(refreshing&&!refreshRequested){
+                    removeCallbacks(hideRefresh);
+                    hideRefreshIndicator();
+                }
                 dragging=false;
                 signaled=false;
                 pointer=!refreshing&&canRefresh.getAsBoolean()&&!books.canScrollVertically(-1)?event.getPointerId(0):-1;
@@ -109,8 +157,8 @@ final class LibraryRefreshLayout extends FrameLayout {
             boolean submit=!refreshing&&action==MotionEvent.ACTION_UP&&index>=0&&
                 dragDistance(event.getY(index)-downY)>=trigger&&canRefresh.getAsBoolean();
             dragging=false;pointer=-1;
-            if(!refreshing)move(0);
             if(submit)refresh.run();
+            if(!refreshing)move(0);
         }
         return true;
     }
@@ -129,16 +177,15 @@ final class LibraryRefreshLayout extends FrameLayout {
     }
 
     private void move(float offset){
-        if(pull==offset)return;
-        pull=offset;
-        content.setTranslationY(offset);
-        indicator.setVisibility(offset>0?VISIBLE:INVISIBLE);
-        indicator.setTranslationY((offset-indicatorHeight)/2);
-        spinner.setVisibility(refreshing?VISIBLE:GONE);
-        updateLabel();
-    }
-
-    private void updateLabel(){
-        label.setText(refreshing?getContext().getString(R.string.refreshing):pull>=trigger?getContext().getString(R.string.release_to_refresh):getContext().getString(R.string.pull_to_refresh));
+        float progress=refreshing?1f:Math.min(1f,offset/Math.max(1f,trigger));
+        indicator.setVisibility(progress>0?VISIBLE:INVISIBLE);
+        indicator.setTranslationY(-indicatorSize+(indicatorSize+indicatorInset)*progress);
+        indicator.setAlpha(.4f+.6f*progress);
+        if(!refreshing)arrow.setRotation(300f*progress);
+        int message=refreshing?R.string.refreshing:progress>=1f?R.string.release_to_refresh:R.string.pull_to_refresh;
+        if(indicatorMessage!=message){
+            indicatorMessage=message;
+            indicator.setContentDescription(getContext().getString(message));
+        }
     }
 }

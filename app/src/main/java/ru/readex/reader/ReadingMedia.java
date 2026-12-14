@@ -14,6 +14,8 @@ import java.io.FileInputStream;
 import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
@@ -34,7 +36,8 @@ final class ReadingMedia {
     private static File root(Context context){return new File(context.getFilesDir(),"reading-media");}
     static File directory(Context context) throws IOException {
         File directory=root(context);
-        if(!directory.isDirectory()&&!directory.mkdirs())throw new IOException(context.getString(R.string.media_storage_unavailable));
+        if(!directory.isDirectory()&&!directory.mkdirs()&&!directory.isDirectory())
+            throw new IOException(context.getString(R.string.media_storage_unavailable));
         return directory;
     }
     static File file(Context context,String kind,String id){return new File(root(context),kind+"-"+id);}
@@ -49,19 +52,34 @@ final class ReadingMedia {
         for(Map.Entry<String,?> row:mediaNames(context).getAll().entrySet()){
             if(!row.getKey().startsWith(prefix)||!(row.getValue() instanceof String))continue;
             String id=row.getKey().substring(prefix.length());
+            if(FONT.equals(kind)&&ReadingFonts.isCatalogId(id))continue;
             if(file(context,kind,id).isFile())result.add(new Entry(id,(String)row.getValue()));
         }
         result.sort(Comparator.comparing(entry->entry.name,String.CASE_INSENSITIVE_ORDER));
         return result;
     }
 
+    static boolean isCustom(String kind,String id){
+        return FONT.equals(kind)&&id.matches("custom-[a-f0-9]{32}")||
+            BACKGROUND.equals(kind)&&id.matches("custom-(?:dark-)?[a-f0-9]{32}");
+    }
+
+    static boolean deleteCustom(Context context,String kind,String id){
+        if(!isCustom(kind,id))return false;
+        File copy=file(context,kind,id);
+        if(copy.exists()&&(!copy.isFile()||!copy.delete()))return false;
+        mediaNames(context).edit().remove(kind+"-"+id).apply();
+        return true;
+    }
+
     static WebResourceResponse response(Context context,String path){
         if(path==null)return null;
         try{
-            if(path.matches("/fonts/[a-z-]+\\.ttf"))
-                return new WebResourceResponse("font/ttf",null,context.getAssets().open(path.substring(1)));
-            if(path.matches(PREFIX+"font-custom-[a-f0-9]{32}"))
-                return new WebResourceResponse("font/ttf",null,new FileInputStream(new File(root(context),path.substring(PREFIX.length()))));
+            if(path.startsWith(PREFIX+"font-")){
+                String id=path.substring((PREFIX+"font-").length());
+                if(id.matches("custom-[a-f0-9]{32}")||ReadingFonts.isCatalogId(id))
+                    return new WebResourceResponse("font/ttf",null,new FileInputStream(file(context,FONT,id)));
+            }
             if(path.matches(PREFIX+"background-custom-(?:dark-)?[a-f0-9]{32}"))
                 return new WebResourceResponse("image/jpeg",null,new FileInputStream(new File(root(context),path.substring(PREFIX.length()))));
         }catch(IOException ignored){}
@@ -115,6 +133,22 @@ final class ReadingMedia {
         }
         try{Typeface.createFromFile(input);}
         catch(RuntimeException e){throw new IOException(context.getString(R.string.read_font_failed),e);}
+    }
+
+    static String sha256(File file) throws IOException {
+        try{
+            MessageDigest digest=MessageDigest.getInstance("SHA-256");
+            try(InputStream input=new FileInputStream(file)){
+                byte[] buffer=new byte[32*1024];
+                for(int count;(count=input.read(buffer))!=-1;)digest.update(buffer,0,count);
+            }
+            StringBuilder hex=new StringBuilder(64);
+            for(byte value:digest.digest()){
+                hex.append(Character.forDigit((value&0xff)>>>4,16));
+                hex.append(Character.forDigit(value&0x0f,16));
+            }
+            return hex.toString();
+        }catch(NoSuchAlgorithmException impossible){throw new AssertionError(impossible);}
     }
 
     private static void prepareBackground(Context context,File input,File output) throws IOException {

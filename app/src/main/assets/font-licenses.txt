@@ -1,4 +1,97 @@
+Catalog fonts from https://github.com/google/fonts
+
+Advent Pro
+Copyright 2018 The Advent Pro Project Authors (https://github.com/googlefonts/Advent)
+
+Alegreya
 Copyright 2011 The Alegreya Project Authors (https://github.com/huertatipografica/Alegreya)
+
+Bitter
+Copyright 2011 The Bitter Project Authors (https://github.com/solmatas/BitterPro)
+with Reserved Font Name "Bitter Pro".
+
+Brygada 1918
+Copyright 2020 The Brygada 1918 Project Authors (https://github.com/kosmynkab/Brygada-1918)
+
+Commissioner
+Copyright 2019 The Commissioner Project Authors (https://github.com/kosbarts/Commissioner)
+
+Cormorant Garamond
+Copyright 2015 the Cormorant Project Authors (github.com/CatharsisFonts/Cormorant)
+
+EB Garamond
+Copyright 2017 The EB Garamond Project Authors (https://github.com/octaviopardo/EBGaramond12)
+
+Fira Mono
+Copyright (c) 2012-2013, The Mozilla Corporation and Telefonica S.A.
+
+Fira Sans
+Copyright (c) 2012-2015, The Mozilla Foundation and Telefonica S.A.
+
+Golos Text
+Copyright 2019 The Golos Text Project Authors (https://github.com/googlefonts/golos-text)
+
+IBM Plex Mono
+Copyright © 2017 IBM Corp. with Reserved Font Name "Plex"
+
+Inter
+Copyright 2020 The Inter Project Authors (https://github.com/rsms/inter)
+
+Literata
+Copyright 2017 The Literata Project Authors (https://github.com/googlefonts/literata)
+
+Lora
+Copyright 2011 The Lora Project Authors (https://github.com/cyrealtype/Lora-Cyrillic), with Reserved Font Name "Lora".
+
+Manrope
+Copyright 2018 The Manrope Project Authors (https://github.com/googlefonts/manrope)
+
+Martian Mono
+Copyright 2021 The Martian Mono Project Authors (https://github.com/evilmartians/mono)
+
+Merriweather
+Copyright 2020 The Merriweather Project Authors (https://github.com/EbenSorkin/Merriweather4) with Reserved Font Name "Merriweather".
+
+Noto Sans
+Copyright 2022 The Noto Project Authors (https://github.com/notofonts/latin-greek-cyrillic)
+
+Noto Serif
+Copyright 2022 The Noto Project Authors (https://github.com/notofonts/latin-greek-cyrillic)
+
+Onest
+Copyright 2021 The Onest Project Authors (https://github.com/googlefonts/onest)
+
+Oswald
+Copyright 2016 The Oswald Project Authors (https://github.com/googlefonts/OswaldFont)
+
+Philosopher
+Copyright 2011 The Philosopher Project Authors (https://github.com/alexeiva/philosopher)
+
+PT Sans
+Copyright (c) 2010, ParaType Ltd. (http://www.paratype.com/public),
+with Reserved Font Names "PT Sans" and "ParaType".
+
+PT Serif
+Copyright (c) 2010, ParaType Ltd. (http://www.paratype.com/public),
+with Reserved Font Names "PT Sans", "PT Serif" and "ParaType".
+
+Roboto Condensed
+Copyright 2011 The Roboto Project Authors (https://github.com/googlefonts/roboto-classic)
+
+Rubik
+Copyright 2015 The Rubik Project Authors (https://github.com/googlefonts/rubik)
+
+Source Sans 3
+Copyright 2010-2020 Adobe (http://www.adobe.com/), with Reserved Font Name 'Source'. All Rights Reserved. Source is a trademark of Adobe in the United States and/or other countries.
+
+Source Serif 4
+Copyright 2014 The Source Serif 4 Project Authors (https://github.com/adobe-fonts/source-serif)
+
+Spectral
+Copyright 2017 The Spectral Project Authors (https://github.com/productiontype/Spectral)
+
+Vollkorn
+Copyright 2017 The Vollkorn Project Authors (https://github.com/FAlthausen/Vollkorn-Typeface)
 
 This Font Software is licensed under the SIL Open Font License, Version 1.1.
 This license is copied below, and is also available with a FAQ at:
@@ -91,3 +184,4 @@ INCLUDING ANY GENERAL, SPECIAL, INDIRECT, INCIDENTAL, OR CONSEQUENTIAL
 DAMAGES, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING
 FROM, OUT OF THE USE OR INABILITY TO USE THE FONT SOFTWARE OR FROM
 OTHER DEALINGS IN THE FONT SOFTWARE.
+

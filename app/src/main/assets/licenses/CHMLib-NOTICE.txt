@@ -1,0 +1,10 @@
+Pochitay uses CHMLib by Jed Wing to open CHM books. CHMLib and its use
+are covered by the GNU Lesser General Public License, version 2.1 or later.
+See CHMLib-LGPL-2.1.txt for the license text.
+
+CHMLib includes LZX decompression code under the GNU General Public
+License, version 2 or later, with an exception granted by Stuart Caie
+for distribution with CHMLib. See the notice in lzx.c.
+
+Source code, including the Android adaptations:
+https://github.com/Xelopat/readex/tree/main/app/src/main/cpp

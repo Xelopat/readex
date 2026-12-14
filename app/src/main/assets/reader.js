@@ -2,7 +2,7 @@ import {makeBook} from './vendor/fol/view.js'
 import {makeDocument} from './documents.js'
 import {imageBook} from './images.js'
 import {fileType,archiveEntries,chmBook,fb3Book} from './containers.js'
-import {PageNumbers,configurePaginator,measurePages} from './pagination.js'
+import {PageNumbers,configurePaginator,measurePages,readPageLayout,savePageLayout} from './pagination.js'
 import {ReadingPace,averageReadingSpeed,typicalReadingSpeed,readingSpeedSamples,readingPercentile,readingTimeLabel} from './reading-pace.js'
 import {scrollGuard} from './scroll-guard.js'
 import {defaults,appearanceCatalog,normalizeOptions,layoutSettings,readerCss,backgroundStyle,darkTheme,fontStyle} from './reader-appearance.js'
@@ -16,7 +16,7 @@ import {localizeDocument,locale,t} from './i18n.js'
 
 localizeDocument()
 const $=id=>document.getElementById(id)
-const [encodedName,id,encodedTitle,encodedAuthor,resuming,encodedOptions,initialOrientation,initialInset,metadataEdited,encodedNextVolumes,wasRead,preparedKey]=location.hash.slice(1).split('&')
+const [encodedName,id,encodedTitle,encodedAuthor,resuming,encodedOptions,initialOrientation,initialInset,metadataEdited,encodedNextVolumes,wasRead,preparedKey,fileRevision]=location.hash.slice(1).split('&')
 const filename=decodeURIComponent(encodedName||'')
 const titleFromLibrary=decodeURIComponent(encodedTitle||'')
 const authorFromLibrary=decodeURIComponent(encodedAuthor||'')
@@ -39,6 +39,8 @@ let book, createBook, fixed, controller, rendering=false, renderQueued=false, po
 let inPages=position.layout==='pages', scrollAfterLayout=null
 let lastSave=0,saveTimer
 let numbers, measurement, located, measuringFailed=false
+let bookRevision=fileRevision
+let restoredPageLayout=false
 let stageSize='', resizeTimer
 let pace,paceLayout,paceKey,paceScrollTimer,lastInput=-Infinity,scrollInputAt=-Infinity,foreground=true
 let waitForReadingMove=resuming==='1'
@@ -318,7 +320,7 @@ function paintPages(){
     reconcileFinished()
     const page=sliderPreview?.page??(located?numbers.number(located.index,located.local):null), total=numbers.total
     const badge=$('position')
-    badge.textContent=page?(total?page+' / '+total:t('page_short',page)):measuringFailed?t('pages_unavailable'):t('counting_pages')
+    badge.textContent=page?(total?page+' / '+total:t('page_short',page)):total?'':measuringFailed?t('pages_unavailable'):t('counting_pages')
     badge.ariaLabel=page?(total?t('page_position',page,total):t('page_number',page)):badge.textContent
     $('position').disabled=$('page-slider').disabled=!total
     $('jump-menu').disabled=!total
@@ -1108,7 +1110,7 @@ async function settleReadingFont(doc){
     finally{clearTimeout(timer)}
 }
 
-async function continuous(at,opening){
+async function continuous(at,opening,sectionHeights){
     const canvas=document.createElement('div')
     canvas.className='scroll'
     mountReaderLayer(canvas)
@@ -1129,7 +1131,8 @@ async function continuous(at,opening){
     },{root:canvas,rootMargin:'1400px 0px'})
     for(const [index,section] of book.sections.entries()){
         const el=document.createElement('section');el.className='chapter';el.dataset.index=index
-        el.style.minHeight=section.linear==='no'?'0px':Math.max(240,Math.min(15000,(section.size||4000)/12))+'px'
+        const height=section.linear==='no'?0:sectionHeights[index]??Math.max(240,Math.min(15000,(section.size||4000)/12))
+        el.style.minHeight=height+'px'
         if(section.linear==='no')el.hidden=true
         else readingOrder.push(index)
         chapters.push(el);canvas.append(el)
@@ -1152,6 +1155,8 @@ async function continuous(at,opening){
             resetReadingInterval()
         }
     }
+    const finalChapter=readingOrder.at(-1)
+    if(sectionHeights[finalChapter])applyHeight(finalChapter,sectionHeights[finalChapter])
     function load(index){
         if(active.has(index))return active.get(index).promise
         const entry={};active.set(index,entry)
@@ -1612,7 +1617,7 @@ function errorMessage(error){
     $('stage').append(p);$('position').textContent=''
     location.href='/reader-display'
 }
-async function measureLayout(width,height,signal){
+async function measureLayout(width,height,signal,cacheKey,sectionHeights){
     try{
         const chapterTargets=(await chapterTargetsPromise)??new Map()
         if(signal.aborted)return
@@ -1623,16 +1628,21 @@ async function measureLayout(width,height,signal){
         }
         paintChapterMarks()
         const needsWords=numbers.words!=null&&numbers.totalWords==null
-        if((numbers.total!=null&&!measureAnchors&&!needsWords)||width<=0||height<=0)return
+        if(width<=0||height<=0)return
+        if(numbers.total!=null&&!measureAnchors&&!needsWords&&!sectionHeights){
+            savePageLayout(cacheKey,numbers,null,chapterPages)
+            return
+        }
         const changed=(index,height,localPages)=>{
             controller?.applyHeight?.(index,height)
             if(localPages.length)chapterPages.set(index,localPages)
             paintPages()
             paintChapterMarks()
         }
-        await measurePages({numbers,createBook,style:css(!inPages),width,height,
+        const stable=await measurePages({numbers,createBook,style:css(!inPages),width,height,
             insets:inPages?settings:null,prepare:inPages?(doc,index)=>preparePaginatedDocument(doc,index,false):prepareReadingDocument,
-            chapterTargets,changed,signal})
+            sectionHeights,chapterTargets,changed,signal})
+        if(stable&&!signal.aborted)savePageLayout(cacheKey,numbers,sectionHeights,chapterPages)
     }catch(error){
         if(signal.aborted)return
         console.warn(error)
@@ -1670,11 +1680,19 @@ async function render(gesture,overlap,opening=false){
         pace=new ReadingPace(previousPace.layout===paceLayout?previousPace.samples:[])
         resetReadingInterval()
         numbers=new PageNumbers(fixed?Array.from({length:fixed.count},()=>({})):book.sections,!!fixed||bookFixed,sectionWords)
+        const cacheKey=bookRevision&&!fixed&&!bookFixed?JSON.stringify([
+            key, bookRevision, paceLayout, devicePixelRatio, navigator.userAgent, locale,
+            hasNextVolume?nextVolumeLabel:'',
+        ]):null
+        const cachedLayout=readPageLayout(cacheKey,numbers,mode==='scroll')
+        restoredPageLayout=!!cachedLayout
+        const sectionHeights=!fixed&&mode==='scroll'?(cachedLayout?.heights??Array(book.sections.length).fill(null)):null
+        if(cachedLayout)for(const [index,marks] of cachedLayout.marks)chapterPages.set(index,marks)
         sectionWords=numbers.words
         paintChapterMarks()
         paintPages()
         if(fixed)controller=inPages?await paginatedImages(position):await images(position)
-        else controller=bookFixed||inPages?await paginated(position,overlap,opening):await continuous(position,opening)
+        else controller=bookFixed||inPages?await paginated(position,overlap,opening):await continuous(position,opening,sectionHeights)
         if(outgoing.length){
             for(const child of outgoing){
                 child.style.opacity='0'
@@ -1685,8 +1703,10 @@ async function render(gesture,overlap,opening=false){
             else gesture.release=release
         }
         paintPages()
-        const signal=(measurement=new AbortController()).signal
-        void measureLayout(width,height,signal)
+        if(!cachedLayout){
+            const signal=(measurement=new AbortController()).signal
+            void measureLayout(width,height,signal,cacheKey,sectionHeights)
+        }
     }catch(e){
         if(outgoing.length)release()
         errorMessage(e)
@@ -1710,6 +1730,13 @@ function scheduleViewportReflow(){
 }
 let bookFixed=false
 const electronicTypes=new Set('epub fb2 fbz fb3 mobi prc azw azw3'.split(' '))
+async function hashBookBlob(file){
+    if(!file?.size||file.size>32*1024*1024)return ''
+    try{
+        const bytes=new Uint8Array(await crypto.subtle.digest('SHA-256',await file.arrayBuffer()))
+        return Array.from(bytes,byte=>byte.toString(16).padStart(2,'0')).join('')
+    }catch{return ''}
+}
 async function selectEntry(file){
     const entries=(await archiveEntries(file,type)).filter(e=>{
         const ext=fileType(e.name)
@@ -1863,6 +1890,7 @@ async function start(){
             heading(parsedTitle,metadataText(book.metadata?.author)||(entry?'':authorFromLibrary))
         }
         bookFixed=book.rendition?.layout==='pre-paginated'
+        if(!bookFixed&&!bookRevision)bookRevision=await hashBookBlob(file)
         if(book.toc?.length){
             showToc(book.toc)
             $('chapters').disabled=false
@@ -1888,7 +1916,8 @@ async function start(){
     $('last-page-next').textContent=t(nextVolumeLabel)
     if(controller){
         await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)))
-        location.href='/reader-ready?scrollable='+Number(!bookFixed)+'&prepared='+Number(preparedHit)
+        location.href='/reader-ready?scrollable='+Number(!bookFixed)+'&prepared='+Number(preparedHit)+
+            '&pageLayout='+Number(restoredPageLayout)
         if(preparedKey&&prepared&&!preparedHit)setTimeout(()=>savePreparedBook(preparedKey,prepared),0)
     }
     new ResizeObserver(scheduleViewportReflow).observe(stage)

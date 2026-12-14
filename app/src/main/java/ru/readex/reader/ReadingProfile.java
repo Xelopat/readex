@@ -14,10 +14,7 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
 import java.nio.charset.StandardCharsets;
-import java.security.MessageDigest;
-import java.security.NoSuchAlgorithmException;
 import java.util.ArrayList;
-import java.util.Arrays;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -51,7 +48,8 @@ final class ReadingProfile {
         JSONObject names=new JSONObject();
         SharedPreferences savedNames=ReadingMedia.mediaNames(context);
         for(String key:media){
-            String name=savedNames.getString(key,null);
+            String name=catalogFont(key)?ReadingFonts.entry(context,key.substring(5)).optString("name"):
+                savedNames.getString(key,null);
             if(name==null||!fileFor(context,key).isFile())throw new MissingMedia();
             names.put(key,name);
         }
@@ -130,6 +128,8 @@ final class ReadingProfile {
             if(!valid)throw new IOException();
             options.put(key,value);
         }
+        if(options.optDouble("tapZoneLeftWidth")+options.optDouble("tapZoneRightWidth")>TapZoneEditor.MAX_TOTAL)
+            throw new IOException();
         if(options.optBoolean(ReadingThemeSchedule.ENABLED)&&!ReadingThemeSchedule.enabled(options))throw new IOException();
         return options;
     }
@@ -162,7 +162,8 @@ final class ReadingProfile {
     private static boolean containsId(JSONArray entries,String id,Boolean dark){
         for(int i=0;entries!=null&&i<entries.length();i++){
             JSONObject item=entries.optJSONObject(i);
-            if(item!=null&&id.equals(item.optString("id"))&&(dark==null||dark==item.optBoolean("dark")))return true;
+            if(item!=null&&(id.equals(item.optString("id"))||id.equals(item.optString("legacy",null)))&&
+                (dark==null||dark==item.optBoolean("dark")))return true;
         }
         return false;
     }
@@ -174,7 +175,8 @@ final class ReadingProfile {
             case "indent":return number>=0&&number<=2;
             case "inline":return number>=0&&number<=36;
             case "block":return number>=0&&number<=32;
-            case "tapZoneLeftWidth":case "tapZoneRightWidth":return number>=15&&number<=40;
+            case "tapZoneLeftWidth":case "tapZoneRightWidth":
+                return number>=TapZoneEditor.MIN_WIDTH&&number<=TapZoneEditor.MAX_WIDTH;
             case "returnSeconds":return number>=0&&number<=300;
             case "returnScrollScreens":return number>=1&&number<=3;
             case "penHoldSpeed":return number>=ReadingPen.MIN_HOLD_SPEED&&number<=ReadingPen.MAX_HOLD_SPEED;
@@ -193,7 +195,7 @@ final class ReadingProfile {
     private static Set<String> mediaKeys(JSONObject options){
         Set<String> keys=new LinkedHashSet<>();
         String face=options.optString("face");
-        if(face.startsWith("custom-"))keys.add(ReadingMedia.FONT+"-"+face);
+        if(face.startsWith("custom-")||ReadingFonts.isCatalogId(face))keys.add(ReadingMedia.FONT+"-"+face);
         for(String property:new String[]{"theme","dayTheme","nightTheme"}){
             String theme=options.optString(property);
             if(theme.startsWith("custom-"))keys.add(ReadingMedia.BACKGROUND+"-"+theme);
@@ -208,6 +210,7 @@ final class ReadingProfile {
 
     private static void validateMedia(Context context,String key,File file) throws IOException {
         if(key.startsWith(ReadingMedia.FONT+"-")){
+            if(catalogFont(key))ReadingFonts.validate(context,key.substring(5),file);
             ReadingMedia.validateFont(context,file);
             return;
         }
@@ -223,6 +226,10 @@ final class ReadingProfile {
         sample.recycle();
     }
 
+    private static boolean catalogFont(String key){
+        return key.startsWith(ReadingMedia.FONT+"-")&&ReadingFonts.isCatalogId(key.substring(5));
+    }
+
     private static synchronized void installMedia(Context context,Map<String,File> staged,JSONObject names) throws IOException {
         if(staged.isEmpty())return;
         SharedPreferences existing=ReadingMedia.mediaNames(context);
@@ -234,27 +241,17 @@ final class ReadingProfile {
                 String key=entry.getKey();
                 File source=entry.getValue(), target=fileFor(context,key);
                 if(target.exists()){
-                    if(source.length()!=target.length()||!Arrays.equals(digest(source),digest(target)))throw new IOException();
+                    if(source.length()!=target.length()||
+                        !ReadingMedia.sha256(source).equals(ReadingMedia.sha256(target)))throw new IOException();
                 }else{
                     if(!source.renameTo(target))throw new IOException();
                     created.add(target);
                 }
-                if(!existing.contains(key))labels.putString(key,names.optString(key));
+                if(!catalogFont(key)&&!existing.contains(key))labels.putString(key,names.optString(key));
             }
             installed=labels.commit();
             if(!installed)throw new IOException();
         }finally{if(!installed)for(File file:created)file.delete();}
-    }
-
-    private static byte[] digest(File file) throws IOException {
-        try{
-            MessageDigest digest=MessageDigest.getInstance("SHA-256");
-            try(InputStream input=new FileInputStream(file)){
-                byte[] buffer=new byte[32*1024];
-                for(int count;(count=input.read(buffer))!=-1;)digest.update(buffer,0,count);
-            }
-            return digest.digest();
-        }catch(NoSuchAlgorithmException impossible){throw new AssertionError(impossible);}
     }
 
     private static void copy(InputStream input,OutputStream output,long limit) throws IOException {

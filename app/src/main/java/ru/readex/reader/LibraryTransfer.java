@@ -58,6 +58,22 @@ final class LibraryTransfer {
 
     private static File directory(Context context) { return new File(context.getFilesDir(), "transferred-books"); }
 
+    // A copy key is only a tie-breaker after the payload hash has matched.
+    // Never put source paths in a portable backup or use them as destination paths.
+    private static String copyKey(String hash,String source){
+        try{
+            return BookContent.hex(java.security.MessageDigest.getInstance("SHA-256")
+                .digest((hash+"\n"+source).getBytes(StandardCharsets.UTF_8)));
+        }catch(java.security.NoSuchAlgorithmException impossible){throw new AssertionError(impossible);}
+    }
+
+    private static String copyKey(Context context,Book book,String hash){
+        File parent=new File(book.location).getParentFile();
+        if(parent!=null&&directory(context).equals(parent.getParentFile())&&parent.getName().matches("[0-9a-f]{64}"))
+            return parent.getName();
+        return copyKey(hash,book.identity);
+    }
+
     static List<Book> storedBooks(Context context) {
         List<Book> books = new ArrayList<>();
         File[] folders = directory(context).listFiles();
@@ -142,7 +158,8 @@ final class LibraryTransfer {
                         try (InputStream input = BookContent.open(context, book, member)) {
                             fingerprint = put(zip, has(sections,FILES)?payload(i):null, input, BookContent.MAX_BYTES);
                         }
-                        JSONObject item = descriptor(fingerprint).put("name",name);
+                        JSONObject item = descriptor(fingerprint).put("name",name)
+                            .put("copy",copyKey(context,book,fingerprint.hash));
                         if (has(sections, METADATA)) {
                             JSONArray groups = new JSONArray();
                             for (Map.Entry<String,Set<String>> group : shelves.groups.entrySet())
@@ -289,7 +306,7 @@ final class LibraryTransfer {
         }
     }
 
-    private static void match(Context context,List<Item> items,Iterable<Book> books) throws InterruptedIOException {
+    private static void match(Context context,List<Item> items,Iterable<Book> books) throws IOException {
         Map<String,List<Item>> byHash = new LinkedHashMap<>();
         Set<Long> sizes = new HashSet<>();
         for (Item item : items) {
@@ -310,27 +327,10 @@ final class LibraryTransfer {
                 // The user can pick this source later.
             }
         }
-        // An identical copy at another path should not make a round trip ambiguous
-        // when there is exactly one file of this name on each side of the transfer.
-        for(List<Item> copies:byHash.values()){
-            if(copies.get(0).matches.size()<2)continue;
-            Map<String,Integer> counts=new HashMap<>();
-            for(Item item:copies)counts.merge(item.name,1,Integer::sum);
-            for(Item item:copies){
-                if(counts.get(item.name)!=1)continue;
-                Match named=null;
-                for(Match match:item.matches)if(item.name.equals(match.book.name)){
-                    if(named!=null){named=null;break;}
-                    named=match;
-                }
-                item.target=named;
-            }
-        }
         Map<String,List<Item>> unmatched = new LinkedHashMap<>();
         for(Item item:items)if(item.matches.isEmpty()&&!Book.extension(item.name).matches("zip|rar"))
             unmatched.computeIfAbsent(item.hash,ignored->new ArrayList<>()).add(item);
-        if(unmatched.isEmpty())return;
-        for(Book book:books)if(book.type().equals("ZIP")){
+        if(!unmatched.isEmpty())for(Book book:books)if(book.type().equals("ZIP")){
             try(ZipInputStream zip=new ZipInputStream(BookMetadata.open(context,book))){
                 for(ZipEntry entry;(entry=zip.getNextEntry())!=null;){
                     if(Thread.currentThread().isInterrupted())throw new InterruptedIOException();
@@ -341,6 +341,32 @@ final class LibraryTransfer {
                 }
             }catch(InterruptedIOException interrupted){throw interrupted;}
             catch(IOException|SecurityException unavailable){/* This source can be selected again. */}
+        }
+        for(List<Item> copies:byHash.values()){
+            Map<String,Integer> counts=new HashMap<>();
+            Map<String,Match> byKey=new HashMap<>(),byName=new HashMap<>();
+            Set<String> claimed=new HashSet<>(),keys=new HashSet<>();
+            for(Match candidate:copies.get(0).matches){
+                String key=copyKey(context,candidate.book,copies.get(0).hash);
+                byKey.put(key,byKey.containsKey(key)?null:candidate);
+                String name=candidate.entry.isEmpty()?candidate.book.name:leaf(candidate.entry);
+                byName.put(name,byName.containsKey(name)?null:candidate);
+            }
+            for(Item item:copies){
+                counts.merge(item.name,1,Integer::sum);
+                if(!keys.add(item.copy))throw new IOException("Duplicate transfer copy");
+                item.target=byKey.get(item.copy);
+                if(item.target!=null)claimed.add(item.target.label());
+            }
+            for(Item item:copies){
+                if(item.target!=null)continue;
+                Match candidate=byName.get(item.name);
+                if(candidate!=null&&counts.get(item.name)==1&&claimed.add(candidate.label()))item.target=candidate;
+            }
+            for(Item item:copies)if(item.target==null){
+                item.matches.removeIf(candidate->claimed.contains(candidate.label()));
+                if(copies.size()==1&&item.matches.size()==1)item.target=item.matches.get(0);
+            }
         }
     }
 
@@ -381,12 +407,12 @@ final class LibraryTransfer {
 
         Match(Book book,String entry,String chosenHash){this.book=book;this.entry=entry;this.chosenHash=chosenHash;}
 
-        String label(){return book.location+(entry.isEmpty()?"":" · "+entry);}
+        String label(){return book.identity+(entry.isEmpty()?"":" / "+entry);}
     }
 
     static final class Item {
         final JSONObject json;
-        final String hash,name;
+        final String hash,name,copy;
         final int index;
         final List<Match> matches = new ArrayList<>();
         Match target;
@@ -396,6 +422,8 @@ final class LibraryTransfer {
             this.index=index;
             name=safeName(json.getString("name"));
             hash=json.getString("sha256");
+            copy=json.has("copy")?json.getString("copy"):copyKey(hash,index+"\n"+name);
+            if(!copy.matches("[0-9a-f]{64}"))throw new IOException("Invalid copy key");
             long size=json.getLong("size");
             if (!hash.matches("[0-9a-f]{64}") || size<0 || size>BookContent.MAX_BYTES) throw new IOException();
             if (has(sections,READING)) {
@@ -538,13 +566,10 @@ final class LibraryTransfer {
         }
 
         void prepare(Context context,int chosen) throws JSONException,IOException {
-            Map<String,Match> available=new LinkedHashMap<>();
             try (ZipFile zip=new ZipFile(archive)) {
                 for (Item item : items) {
                     if (Thread.currentThread().isInterrupted()) throw new InterruptedIOException();
                     Match match=item.target;
-                    if (match==null && item.matches.size()==1) match=item.matches.get(0);
-                    if (match==null && item.matches.isEmpty()) match=available.get(item.hash);
                     if (match!=null) {
                         String expected=match.chosenHash==null?item.hash:match.chosenHash;
                         if(!expected.equals(BookContent.hash(context,match.book,match.entry)))throw new IOException("A matched book changed");
@@ -552,7 +577,6 @@ final class LibraryTransfer {
                     }
                     if (match==null && item.matches.isEmpty() && has(chosen,FILES)) {
                         match=new Match(store(context,zip,item),"");
-                        available.put(item.hash,match);
                         added++;
                     }
                     item.target=match;
@@ -563,7 +587,7 @@ final class LibraryTransfer {
         }
 
         private Book store(Context context,ZipFile zip,Item item) throws IOException,JSONException {
-            File folder=new File(directory(context),item.hash);
+            File folder=new File(directory(context),item.copy);
             if (!folder.isDirectory() && !folder.mkdirs() && !folder.isDirectory()) throw new IOException();
             File file=new File(folder,item.name);
             if (file.exists()) {
@@ -592,7 +616,7 @@ final class LibraryTransfer {
             JSONObject incoming=new JSONObject();
             for (Item item : items) {
                 if (item.target==null) {
-                    if ((chosen & (METADATA|READING))!=0) remember(context,item,chosen,preferLocal);
+                    if (item.matches.isEmpty()&&(chosen & (METADATA|READING))!=0) remember(context,item,chosen,preferLocal);
                     continue;
                 }
                 if (applyMetadata(item,item.target.book,shelves,edits,chosen)) conflicts++;
@@ -686,7 +710,15 @@ final class LibraryTransfer {
         List<Pending> matches=new ArrayList<>();
         for (Map.Entry<String,?> entry : saved.entrySet())
             if (entry.getKey().startsWith(prefix)) matches.add(new Pending(entry.getKey(),String.valueOf(entry.getValue())));
-        return matches;
+        if(matches.size()<=1)return matches;
+        String key=copyKey(context,book,matches.get(0).item.hash);
+        List<Pending> exact=new ArrayList<>(),named=new ArrayList<>();
+        for(Pending pending:matches){
+            if(pending.item.copy.equals(key))exact.add(pending);
+            if(pending.item.name.equals(book.name))named.add(pending);
+        }
+        if(!exact.isEmpty())return exact;
+        return named.size()==1?named:Collections.emptyList();
     }
 
     static boolean hasPending(Context context) {return !pending(context).getAll().isEmpty();}

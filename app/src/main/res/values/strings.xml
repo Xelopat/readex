@@ -48,6 +48,8 @@
     <string name="transfer_conflicts">Local metadata edits kept for %1$d books.</string>
     <string name="transfer_failed">Transfer could not finish. Check file access, available space and the ZIP file.</string>
     <string name="library_notes">Notes and quotes</string>
+    <string name="choose_book_folder">Choose folder</string>
+    <string name="refresh_needs_folder">Device-wide search is off. Choose a folder with books. Refresh will check it for new books.</string>
     <string name="connect_book_folder">Connect book folder</string>
     <string name="connected_book_folders">Connected folders</string>
     <string name="disconnect_book_folder">Disconnect folder</string>
@@ -108,9 +110,10 @@
     <string name="app_update_check_failed">Couldn’t check for updates. Check your connection and try again.</string>
     <string name="app_update_no_browser">No browser is available to download the update.</string>
     <string-array name="app_release_notes">
-        <item>Open files, manage folders, scan settings and exclusions from the folder button.</item>
-        <item>Hold a series or group to pick individual books or select the entire shelf.</item>
-        <item>Review and adjust the books in a ZIP before exporting.</item>
+        <item>Hold a series or group to select all its books in place.</item>
+        <item>Choose a folder when refreshing with device-wide scanning off.</item>
+        <item>Restored the original paper texture and refreshed series covers and bookmarks.</item>
+        <item>Identical files are preserved separately during transfer.</item>
     </string-array>
     <string name="launcher_icon">App icon</string>
     <string name="launcher_icon_bookshelf">Spines</string>

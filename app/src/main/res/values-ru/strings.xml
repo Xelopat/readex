@@ -48,6 +48,8 @@
     <string name="transfer_conflicts">Сохранены местные правки метаданных для книг: %1$d.</string>
     <string name="transfer_failed">Перенос не завершён. Проверьте доступ к файлам, свободное место и целостность ZIP.</string>
     <string name="library_notes">Заметки и цитаты</string>
+    <string name="choose_book_folder">Выбрать папку</string>
+    <string name="refresh_needs_folder">Поиск по всему устройству выключен. Выбери папку с книгами, и при обновлении Почитай будет искать новые книги в ней.</string>
     <string name="connect_book_folder">Подключить папку с книгами</string>
     <string name="connected_book_folders">Подключённые папки</string>
     <string name="disconnect_book_folder">Отключить папку</string>
@@ -108,9 +110,10 @@
     <string name="app_update_check_failed">Не удалось проверить обновления. Проверьте подключение и попробуйте ещё раз.</string>
     <string name="app_update_no_browser">Браузер для скачивания обновления недоступен.</string>
     <string-array name="app_release_notes">
-        <item>Открытие файлов, папки, поиск книг и исключения собраны под значком папки.</item>
-        <item>Удерживай серию или группу, чтобы выбрать отдельные книги или всю полку.</item>
-        <item>Список книг в ZIP можно проверить и изменить перед сохранением.</item>
+        <item>Удержание серии или группы выделяет все книги на месте. Список при этом не сдвигается.</item>
+        <item>Если поиск на устройстве выключен, при обновлении можно выбрать папку.</item>
+        <item>Вернули фактуру бумаги, обновили обложки серий и упростили закладки.</item>
+        <item>При переносе одинаковые файлы сохраняются отдельно.</item>
     </string-array>
     <string name="launcher_icon">Значок приложения</string>
     <string name="launcher_icon_bookshelf">Корешки</string>

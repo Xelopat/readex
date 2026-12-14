@@ -278,14 +278,13 @@ function atEnd(){
 function reconcileFinished(from){
     if(sliderPreview||!controller)return
     if(atEnd()){
-        if(!readMarked){readMarked=true;updateReadMark()}
+        readMarked=true
         return
     }
     const to=from&&readMarked?readingLocation():null
     if(to&&(to.position.index<from.position.index||
         to.position.index===from.position.index&&to.local<from.local-.01)){
         readMarked=false
-        updateReadMark()
     }
 }
 globalThis.readingProgress=()=>{
@@ -466,12 +465,8 @@ function nativeMenuAction(path){
     persistReadingPosition()
     location.href=path
 }
-function updateReadMark(){
-    $('read-mark').hidden=readMarked
-}
 function markRead(){
     readMarked=true
-    updateReadMark()
     nativeMenuAction('/reader-read')
 }
 function openSeriesEnd(finished=atEnd()){
@@ -561,7 +556,7 @@ function paintBookmarks(){
         const row=document.createElement('div'), jump=document.createElement('button'), remove=document.createElement('button')
         row.className='bookmark-entry'
         const place=bookmark.unlocated?t('bookmark_fragment_unlocated'):
-            (fixed||bookFixed)&&bookmark.page?t('page_number',bookmark.page):t('section_number',bookmark.position.index+1)
+            bookmark.page?t('page_number',bookmark.page):t('section_number',bookmark.position.index+1)
         const description=bookmark.note||bookmark.quote||place
         jump.textContent=description.length>200?description.slice(0,200).replace(/[\uD800-\uDBFF]$/,'')+'…':description
         if(description!==place){
@@ -586,7 +581,8 @@ function paintBookmarks(){
             controller?.refreshHighlights?.()
         })
         const removal=bookmark.note?'delete_note':bookmark.quote?'delete_quote':'delete_bookmark'
-        remove.textContent=t('delete');remove.ariaLabel=t(removal,description)
+        remove.append($('bookmark-trash').content.cloneNode(true))
+        remove.ariaLabel=t(removal,description)
         remove.onclick=()=>{
             bookmarks.splice(i,1)
             save(bookmarkKey(),bookmarks)
@@ -597,7 +593,7 @@ function paintBookmarks(){
             controller?.refreshHighlights?.()
             $('bookmark-undo').focus()
         }
-        row.append(jump,color,remove);entries.append(row)
+        row.append(color,jump,remove);entries.append(row)
     })
 }
 function storeBookmark(bookmark){
@@ -1958,8 +1954,6 @@ async function start(){
         paintBookmarks()
         controller?.refreshHighlights?.()
     }
-    $('read-mark').onclick=markRead
-    updateReadMark()
     $('next-volume').onclick=() => openSeriesEnd()
     $('last-page-next').onclick=() => openSeriesEnd()
     $('settings').onclick=()=>nativeMenuAction('/reader-settings')
@@ -2104,7 +2098,7 @@ async function start(){
     await render(null,null,true)
     void locateTransferredNotes()
     $('settings').disabled=false
-    $('bookmarks-menu').disabled=$('read-mark').disabled=!controller
+    $('bookmarks-menu').disabled=!controller
     $('read-aloud').hidden=!!fixed||bookFixed
     $('read-aloud').disabled=!controller
     $('zoom-page').hidden=!fixed||!controller

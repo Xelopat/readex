@@ -190,14 +190,19 @@ public final class ReadingSettingsActivity extends Surface {
         addBackgroundTab();
         addTextTab();
         addControlsTab();
-        float required=0;
-        for(int i=0;i<tabs.getChildCount();i++)if(tabs.getChildAt(i).getVisibility()!=View.GONE)
-            required+=((LinearLayout.LayoutParams)tabs.getChildAt(i).getLayoutParams()).weight;
-        if(required>dp(getResources().getConfiguration().screenWidthDp-20)){
+        int visibleTabs=0;
+        float widest=0;
+        for(int i=0;i<tabs.getChildCount();i++){
+            TextView tab=(TextView)tabs.getChildAt(i);
+            if(tab.getVisibility()==View.GONE)continue;
+            visibleTabs++;
+            widest=Math.max(widest,tab.getPaint().measureText(tab.getText().toString()));
+        }
+        float room=dp(getResources().getConfiguration().screenWidthDp-20)/visibleTabs-dp(16);
+        if(widest>room){
             for(int i=0;i<tabs.getChildCount();i++){
                 TextView tab=(TextView)tabs.getChildAt(i);
-                tab.setAutoSizeTextTypeUniformWithConfiguration(12,Math.max(14,Math.round(tab.getTextSize()/getResources().getDisplayMetrics().density)),1,TypedValue.COMPLEX_UNIT_DIP);
-                tab.setMaxLines(1);
+                tab.setTextSize(TypedValue.COMPLEX_UNIT_PX,Math.max(dp(12),tab.getTextSize()*room/widest));
             }
         }
         screen=new FrameLayout(this);
@@ -390,8 +395,7 @@ public final class ReadingSettingsActivity extends Surface {
             showTab(index);
             getPreferences(MODE_PRIVATE).edit().putInt(SETTINGS_TAB,index).apply();
         });
-        float width=tab.getPaint().measureText(name)+dp(18);
-        tabs.addView(tab,new LinearLayout.LayoutParams(0,-2,width));
+        tabs.addView(tab,new LinearLayout.LayoutParams(0,-1,1));
         list=newSettingsList();
         sections.addView(list,new LinearLayout.LayoutParams(-1,-2));
     }

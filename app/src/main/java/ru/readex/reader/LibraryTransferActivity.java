@@ -314,8 +314,10 @@ public final class LibraryTransferActivity extends Surface {
             int missing=previewSummary(summary,LibraryTransfer.has(mask,LibraryTransfer.FILES));
             resolve.setVisibility(missing>0?View.VISIBLE:View.GONE);
             replace.setVisibility(LibraryTransfer.has(mask,LibraryTransfer.READING)?View.VISIBLE:View.GONE);
-            applyButton.setEnabled(mask!=0);
-            applyButton.setAlpha(mask==0?.45f:1f);
+            boolean ready=mask!=0&&(mask==LibraryTransfer.SETTINGS||
+                preview.items.stream().noneMatch(item->!item.matches.isEmpty()&&item.target==null));
+            applyButton.setEnabled(ready);
+            applyButton.setAlpha(ready?1f:.45f);
         };
         for(CheckBox check:sections)if(check!=null)check.setOnCheckedChangeListener((v,value)->update.run());
         update.run();
@@ -323,12 +325,9 @@ public final class LibraryTransferActivity extends Surface {
 
     private int previewSummary(TextView summary,boolean includeFiles){
         int matched=0,added=0,missing=0;
-        Set<String> newBooks=new java.util.HashSet<>();
         for(LibraryTransfer.Item item:preview.items) {
-            if(item.target!=null || item.matches.size()==1) matched++;
-            else if(item.matches.isEmpty() && includeFiles) {
-                if(newBooks.add(item.hash))added++;else matched++;
-            }
+            if(item.target!=null)matched++;
+            else if(item.matches.isEmpty()&&includeFiles)added++;
             else missing++;
         }
         summary.setText(getString(R.string.transfer_preview,added,matched,missing));
@@ -338,9 +337,13 @@ public final class LibraryTransferActivity extends Surface {
     private void chooseItem() {
         List<LibraryTransfer.Item> unmatched=new ArrayList<>();
         for(LibraryTransfer.Item item:preview.items)
-            if(item.target==null && item.matches.size()!=1) unmatched.add(item);
+            if(item.target==null)unmatched.add(item);
+        unmatched.sort(java.util.Comparator.comparing(item->item.matches.isEmpty()));
         CharSequence[] names=new CharSequence[unmatched.size()];
-        for(int i=0;i<names.length;i++) names[i]=unmatched.get(i).name;
+        for(int i=0;i<names.length;i++){
+            LibraryTransfer.Item item=unmatched.get(i);
+            names[i]=item.name+"  #"+item.copy.substring(0,6);
+        }
         dialog().setTitle(R.string.transfer_resolve).setItems(names,(dialog,which)->{
             manual=unmatched.get(which);
             if(manual.matches.isEmpty()) {pick(PICK_MATCH);return;}
@@ -348,6 +351,9 @@ public final class LibraryTransferActivity extends Surface {
             for(int i=0;i<candidates.length;i++) candidates[i]=manual.matches.get(i).label();
             dialog().setTitle(manual.name).setItems(candidates,(list,selected)->{
                 manual.target=manual.matches.get(selected);
+                for(LibraryTransfer.Item other:preview.items)if(other.target==null&&other.hash.equals(manual.hash)){
+                    other.matches.removeIf(candidate->candidate.label().equals(manual.target.label()));
+                }
                 showPreview();
             }).setNegativeButton(android.R.string.cancel,null).show();
         }).setNegativeButton(android.R.string.cancel,null).show();

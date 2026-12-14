@@ -39,7 +39,7 @@ export default {
     "help": "Справка",
     "screen_orientation": "Ориентация экрана",
     "close_bookmarks": "Закрыть закладки",
-    "note_optional": "Заметка (необязательно)",
+    "note_optional": "Заметка",
     "bookmark_note": "Заметка к закладке",
     "bookmark_color": "Цвет заметки",
     "bookmark_color_value": "Цвет заметки ({0})",

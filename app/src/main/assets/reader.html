@@ -37,6 +37,7 @@
 <section id="options-menu" class="reader-dropdown" data-i18n-aria-label="actions" hidden>
 <div class="menu-items">
 <button id="settings" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h7m4 0h5M4 12h3m4 0h9M4 18h10m4 0h2"/><circle cx="13" cy="6" r="2"/><circle cx="9" cy="12" r="2"/><circle cx="16" cy="18" r="2"/></svg><span data-i18n="reading_settings"></span></button>
+<button id="auto-menu" type="button" disabled aria-haspopup="dialog"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16M4 10h10M4 15h6M4 20h6M15 13l6 4-6 4Z"/></svg><span data-i18n="auto_reading"></span></button>
 <button id="read-aloud" type="button" disabled><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M11 5 6.5 9H4v6h2.5l4.5 4V5ZM15 9a4 4 0 0 1 0 6m2.8-8.8a8 8 0 0 1 0 11.6"/></svg><span data-i18n="read_aloud"></span></button>
 <button id="sleep-timer" type="button" hidden aria-haspopup="dialog"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="14" r="8"/><path d="M10 2h4m-2 0v4m6 2 2-2m-8 4v4l3 2"/></svg><span data-i18n="sleep_timer"></span></button>
 <button id="recent-books" type="button" hidden aria-haspopup="dialog"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 11a9 9 0 1 1 2.5 7M3 5v6h6m3-4v5l3 2"/></svg><span data-i18n="recent_books"></span></button>
@@ -48,6 +49,23 @@
 <button id="orientation-menu" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="7" width="8" height="13" rx="1.5"/><path d="M14 4a5 5 0 0 1 5 5m-2.5-1.5L19 10l2.5-2.5M8.5 17h1"/></svg><span data-i18n="screen_orientation"></span></button>
 </div>
 </section>
+<button id="auto-pause" type="button" hidden data-i18n-aria-label="auto_hint"></button>
+<dialog id="auto-settings" aria-labelledby="auto-title">
+<div class="dialog-title"><strong id="auto-title"></strong><button type="button" data-close data-i18n-aria-label="close"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><path d="m6 6 12 12M18 6 6 18"/></svg></button></div>
+<div id="auto-modes">
+<button type="button" data-mode="scroll" data-i18n="auto_scroll"></button>
+<button type="button" data-mode="pages" data-i18n="auto_pages"></button>
+</div>
+<div class="auto-tempo"><output id="auto-value" for="auto-speed"></output><button type="button" id="auto-default" data-i18n="auto_default"></button></div>
+<div class="auto-adjust">
+<button type="button" id="auto-less" data-i18n-aria-label="auto_less">−</button>
+<input type="range" id="auto-speed" data-i18n-aria-label="auto_tempo" aria-describedby="auto-source">
+<button type="button" id="auto-more" data-i18n-aria-label="auto_more">+</button>
+</div>
+<div id="auto-source"></div>
+<p id="auto-hint" data-i18n="auto_hint"></p>
+<div class="auto-actions"><button type="button" id="auto-stop" data-close data-i18n="auto_stop"></button><button type="button" id="auto-start"></button></div>
+</dialog>
 <dialog id="reading-stats" aria-labelledby="reading-stats-title">
 <div class="dialog-title"><strong id="reading-stats-title" data-i18n="reading_speed_title"></strong><button type="button" data-close data-i18n-aria-label="close"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><path d="m6 6 12 12M18 6 6 18"/></svg></button></div>
 <dl class="reading-speed-values">

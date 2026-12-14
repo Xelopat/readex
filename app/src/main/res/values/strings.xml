@@ -110,6 +110,10 @@
     <string name="app_update_check_failed">Couldn’t check for updates. Check your connection and try again.</string>
     <string name="app_update_no_browser">No browser is available to download the update.</string>
     <string-array name="app_release_notes">
+        <item>Auto-scroll requests 60 Hz to reduce power use while maintaining your reading pace.</item>
+        <item>Auto-read scrolls in smaller steps and eases into speed changes as text density varies.</item>
+        <item>Recent books now shows covers, authors and reading progress.</item>
+        <item>Auto-read scrolls smoothly or turns pages at your own pace. Set the speed manually or use your reading history. Tap the screen to pause.</item>
         <item>Hide the status bar and navigation bar independently while reading.</item>
         <item>Tap a highlighted quote to see it in Bookmarks with its page number, color and delete button.</item>
     </string-array>

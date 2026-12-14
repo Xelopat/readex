@@ -2344,7 +2344,7 @@ public class LibraryActivity extends Surface {
 
     private void addRecentBooks(Intent reader,Book current){
         ArrayList<Book> recent=new ArrayList<>();
-        ArrayList<String> ids=new ArrayList<>(),labels=new ArrayList<>();
+        ArrayList<String> books=new ArrayList<>(),paths=new ArrayList<>();
         for(Book item:opened.values()){
             if(item.identity.equals(current.identity))continue;
             recent.add(bookEdits.apply(item));
@@ -2354,18 +2354,18 @@ public class LibraryActivity extends Surface {
         List<Book> visible=new ArrayList<>(recent);
         visible.add(current);
         for(Book item:recent){
-            ids.add(item.identity);
-            String label=item.displayTitle()+(item.author.isEmpty()?"":" — "+item.author)+" · "+item.type();
+            books.add(item.json().toString());
+            String label="";
             if(visible.stream().anyMatch(other->other!=item&&other.displayTitle().equals(item.displayTitle())&&
                     other.author.equals(item.author)&&other.type().equals(item.type()))){
                 String path=item.identity.startsWith("/")?item.identity:Uri.parse(item.location).getLastPathSegment();
                 File parent=path==null?null:new File(path).getParentFile();
-                label=(parent==null?"":parent.getName()+"/")+item.name+" — "+item.displayTitle();
+                label=(parent==null?"":parent.getName()+"/")+item.name;
             }
-            labels.add(label);
+            paths.add(label);
         }
-        reader.putStringArrayListExtra(ReaderActivity.RECENT_BOOK_IDS,ids)
-            .putStringArrayListExtra(ReaderActivity.RECENT_BOOK_LABELS,labels);
+        reader.putStringArrayListExtra(ReaderActivity.RECENT_BOOKS,books)
+            .putStringArrayListExtra(ReaderActivity.RECENT_PATHS,paths);
     }
     private List<Book> nextVolumes(Book current){
         if(current.series.isEmpty())return Collections.emptyList();

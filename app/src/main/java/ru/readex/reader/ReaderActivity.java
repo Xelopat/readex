@@ -36,8 +36,8 @@ public class ReaderActivity extends Surface {
     static final String OPEN_NOTE="open-note";
     static final int NEXT_VOLUME_RESULT=RESULT_FIRST_USER;
     static final int RECENT_BOOK_RESULT=RESULT_FIRST_USER+1;
-    static final String RECENT_BOOK_ID="recent-book-id",RECENT_BOOK_IDS="recent-book-ids",
-        RECENT_BOOK_LABELS="recent-book-labels";
+    static final String RECENT_BOOK_ID="recent-book-id",RECENT_BOOKS="recent-books",
+        RECENT_PATHS="recent-paths";
     private static final String STATE_DENSITY="reader-density";
     private static final String STATE_DISPLAY_SETTLE_UNTIL="reader-display-settle-until";
     private static final long DISPLAY_SETTLE_MS=250;
@@ -76,6 +76,8 @@ public class ReaderActivity extends Surface {
     private SelectionToolbar selectionToolbar;
     private ActionMode readingSelection;
     private boolean readerForeground;
+    private boolean scrollRateRequested;
+    private float previousRefreshRate;
     private String readingBackupRevision;
     private ActionMode selectionOnTouchDown;
     private float selectionStartX,selectionStartY;
@@ -157,7 +159,7 @@ public class ReaderActivity extends Surface {
                             ("1".equals(uri.getQueryParameter("prepared"))?" (prepared FB2)":"")+
                             ("1".equals(uri.getQueryParameter("pageLayout"))?" (cached page layout)":""));
                         readerReady=true;
-                        if(getIntent().hasExtra(RECENT_BOOK_IDS))
+                        if(getIntent().hasExtra(RECENT_BOOKS))
                             web.evaluateJavascript("document.getElementById('recent-books').hidden=false",null);
                         readAloud.refresh();
                         syncReadingClock();
@@ -183,6 +185,10 @@ public class ReaderActivity extends Surface {
                     if("/reader-bars".equals(uri.getPath())){
                         String paper=uri.getQueryParameter("paper");
                         if(paper!=null&&paper.matches("#[0-9a-f]{6}"))pageTone=Color.parseColor(paper);
+                        String auto=uri.getQueryParameter("auto");
+                        boolean scrolling=readerForeground&&"scroll".equals(auto);
+                        readerSurface.setKeepScreenOn(scrolling||readerForeground&&"1".equals(auto));
+                        requestScrollRate(scrolling);
                         boolean expanded="1".equals(uri.getQueryParameter("menu"));
                         if(menuExpanded!=expanded){
                             menuExpanded=expanded;
@@ -200,6 +206,8 @@ public class ReaderActivity extends Surface {
                         selectionToolbar.hide();
                         dialogOpen="1".equals(uri.getQueryParameter("open"));
                         if(dialogOpen){
+                            readerSurface.setKeepScreenOn(false);
+                            requestScrollRate(false);
                             readingButtons.cancel();
                             if("1".equals(uri.getQueryParameter("image")))pageTurn.clear();
                         }
@@ -660,12 +668,15 @@ public class ReaderActivity extends Surface {
         });
     }
     private void chooseRecentBook(){
-        ArrayList<String> ids=getIntent().getStringArrayListExtra(RECENT_BOOK_IDS);
-        ArrayList<String> labels=getIntent().getStringArrayListExtra(RECENT_BOOK_LABELS);
-        if(leaving||ids==null||labels==null||ids.size()!=labels.size()||ids.isEmpty())return;
-        dialog().setTitle(R.string.recent_books).setItems(labels.toArray(new String[0]),(d,index)->
-            leaveReader(RECENT_BOOK_RESULT,new Intent().putExtra(RECENT_BOOK_ID,ids.get(index))))
-            .setNegativeButton(R.string.cancel,null).show();
+        ArrayList<String> entries=getIntent().getStringArrayListExtra(RECENT_BOOKS);
+        ArrayList<String> paths=getIntent().getStringArrayListExtra(RECENT_PATHS);
+        if(leaving||entries==null||paths==null||entries.isEmpty()||entries.size()!=paths.size())return;
+        ArrayList<Book> books=new ArrayList<>();
+        try{
+            for(String entry:entries)books.add(Book.read(new JSONArray(entry)));
+        }catch(org.json.JSONException ignored){return;}
+        new RecentBooksDialog(this,books,paths,readingStatus,index->leaveReader(RECENT_BOOK_RESULT,
+            new Intent().putExtra(RECENT_BOOK_ID,books.get(index).identity))).show();
     }
     private void exitToLibrary(){
         leaveReader(RESULT_CANCELED,null);
@@ -813,8 +824,20 @@ public class ReaderActivity extends Surface {
         r.setResponseHeaders(Collections.singletonMap("Cache-Control","no-store"));return r;
     }
     private WebResourceResponse fail(int code){return new WebResourceResponse("text/plain","utf-8",code,"Unavailable",Collections.emptyMap(),new ByteArrayInputStream(new byte[0]));}
+    // Limit only the moving text. Taps, manual scrolling and page turns keep
+    // the normal window refresh rate, including after a background transition.
+    private void requestScrollRate(boolean enable){
+        if(enable==scrollRateRequested)return;
+        WindowManager.LayoutParams params=getWindow().getAttributes();
+        if(enable)previousRefreshRate=params.preferredRefreshRate;
+        scrollRateRequested=enable;
+        params.preferredRefreshRate=enable?60f:previousRefreshRate;
+        getWindow().setAttributes(params);
+    }
     @Override protected void onPause(){
         readerForeground=false;
+        requestScrollRate(false);
+        if(readerSurface!=null)readerSurface.setKeepScreenOn(false);
         if(selectionToolbar!=null){
             selectionToolbar.invalidate();
             web.evaluateJavascript("globalThis.dismissPassage?.()",null);

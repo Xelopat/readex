@@ -72,7 +72,7 @@ public class ReaderActivity extends Surface {
     private static final int PANEL_COLOR=0xff20272e;
     private static final int BOOKMARK_SELECTION_ACTION=0x52444558;
     private int pageTone=PAPER,coverColor=PANEL_COLOR,statusInset;
-    private boolean menuExpanded,readerLaunched,readerReady,readerCanScroll,hideSystemBars,leaving;
+    private boolean menuExpanded,readerLaunched,readerReady,readerCanScroll,hideStatusBar,hideNavigationBar,leaving;
     private ActionMode readingSelection;
     private boolean readerForeground;
     private String readingBackupRevision;
@@ -254,6 +254,10 @@ public class ReaderActivity extends Surface {
                 } catch(Exception e){android.util.Log.w("Readex","Cannot read book resource",e);return fail(404);}
             }
         });
+        // Measure the first page with the saved insets, even before WebView is ready.
+        String savedOptions=ReadingSettingsActivity.savedOptions(this);
+        if(!savedOptions.isEmpty())try{readBarOptions(new JSONObject(savedOptions));}
+        catch(org.json.JSONException ignored){}
         configureReaderInsets(root,recreated,savedOrientation());
     }
     private void showOpeningBook(){
@@ -412,15 +416,15 @@ public class ReaderActivity extends Surface {
             int top;
             if(Build.VERSION.SDK_INT>=30){
                 int cutout=WindowInsets.Type.displayCutout();
-                Insets padding=insets.getInsetsIgnoringVisibility(hideSystemBars?cutout:cutout|WindowInsets.Type.navigationBars());
+                Insets padding=insets.getInsetsIgnoringVisibility(hideNavigationBar?cutout:cutout|WindowInsets.Type.navigationBars());
                 view.setPadding(padding.left,0,padding.right,padding.bottom);
-                top=insets.getInsetsIgnoringVisibility(hideSystemBars?cutout:cutout|WindowInsets.Type.statusBars()).top;
+                top=insets.getInsetsIgnoringVisibility(hideStatusBar?cutout:cutout|WindowInsets.Type.statusBars()).top;
             }else{
                 android.view.DisplayCutout cutout=Build.VERSION.SDK_INT>=28?insets.getDisplayCutout():null;
-                view.setPadding(hideSystemBars?(cutout==null?0:cutout.getSafeInsetLeft()):insets.getStableInsetLeft(),0,
-                    hideSystemBars?(cutout==null?0:cutout.getSafeInsetRight()):insets.getStableInsetRight(),
-                    hideSystemBars?(cutout==null?0:cutout.getSafeInsetBottom()):insets.getStableInsetBottom());
-                top=hideSystemBars?(cutout==null?0:cutout.getSafeInsetTop()):insets.getStableInsetTop();
+                view.setPadding(hideNavigationBar?(cutout==null?0:cutout.getSafeInsetLeft()):insets.getStableInsetLeft(),0,
+                    hideNavigationBar?(cutout==null?0:cutout.getSafeInsetRight()):insets.getStableInsetRight(),
+                    hideNavigationBar?(cutout==null?0:cutout.getSafeInsetBottom()):insets.getStableInsetBottom());
+                top=hideStatusBar?(cutout==null?0:cutout.getSafeInsetTop()):insets.getStableInsetTop();
             }
             if(top!=statusInset){
                 statusInset=top;
@@ -534,12 +538,19 @@ public class ReaderActivity extends Surface {
         if(!options.isEmpty())web.evaluateJavascript(
             "globalThis.applyReadingOptions?.(JSON.parse("+JSONObject.quote(options)+"))",null);
     }
+    private boolean readBarOptions(JSONObject options){
+        boolean both=options.optBoolean("hideSystemBars");
+        boolean status=options.optBoolean("hideStatusBar",both);
+        boolean navigation=options.optBoolean("hideNavigationBar",both);
+        boolean changed=status!=hideStatusBar||navigation!=hideNavigationBar;
+        hideStatusBar=status;
+        hideNavigationBar=navigation;
+        return changed;
+    }
     private void applyDeviceOptions(JSONObject options){
         readingButtons.configure(options);
         web.setKeepScreenOn(options.optBoolean("keepScreenOn"));
-        boolean hide=options.optBoolean("hideSystemBars");
-        if(hide!=hideSystemBars){
-            hideSystemBars=hide;
+        if(readBarOptions(options)){
             pageTurn.clear();
             applySystemBars();
             readerSurface.requestApplyInsets();
@@ -596,8 +607,9 @@ public class ReaderActivity extends Surface {
         WindowInsetsController controller=getWindow().getInsetsController();
         if(controller==null)return;
         controller.setSystemBarsBehavior(WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE);
-        if(hideSystemBars)controller.hide(WindowInsets.Type.systemBars());
-        else controller.show(WindowInsets.Type.systemBars());
+        int status=WindowInsets.Type.statusBars(),navigation=WindowInsets.Type.navigationBars();
+        if(hideStatusBar)controller.hide(status);else controller.show(status);
+        if(hideNavigationBar)controller.hide(navigation);else controller.show(navigation);
     }
     private void paintCoverTheme(){
         if(coverColor==PANEL_COLOR)return;
@@ -617,7 +629,9 @@ public class ReaderActivity extends Surface {
                 (lightNavigation?WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS:0);
             if(insets!=null)insets.setSystemBarsAppearance(flags,mask);
         } else {
-            int immersive=hideSystemBars?View.SYSTEM_UI_FLAG_FULLSCREEN|View.SYSTEM_UI_FLAG_HIDE_NAVIGATION|View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY:0;
+            int immersive=(hideStatusBar?View.SYSTEM_UI_FLAG_FULLSCREEN:0)|
+                (hideNavigationBar?View.SYSTEM_UI_FLAG_HIDE_NAVIGATION:0)|
+                (hideStatusBar||hideNavigationBar?View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY:0);
             getWindow().getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_LAYOUT_STABLE|View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN|
                 View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION|immersive|
                 (light?View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR:0)|(lightNavigation?View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR:0));

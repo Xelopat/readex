@@ -508,58 +508,24 @@ function appendSeriesContinuation(parent,interactive=true){
     parent.append(continuation)
 }
 function sizeBookmarkSheet(){
-    const dialog=$('quote-editor').open?$('quote-editor'):$('bookmarks'),view=window.visualViewport
+    const dialog=$('bookmarks'),view=window.visualViewport
     if(!dialog.open||!view)return
     const keyboard=Math.max(0,innerHeight-view.height-view.offsetTop)
     dialog.style.setProperty('--keyboard',keyboard+'px')
 }
 window.visualViewport?.addEventListener('resize',sizeBookmarkSheet)
 window.visualViewport?.addEventListener('scroll',sizeBookmarkSheet)
-function openQuote(target){
-    const source=bookmarkKey(),dialog=$('quote-editor')
-    const note=$('quote-note'),color=$('quote-color')
-    let chosen=bookmarkColor(target.color)
-    const updateColor=name=>{
-        chosen=name
-        setBookmarkColorButton(color,name)
-        dialog.style.setProperty('--quote-color',bookmarkColors[name])
-    }
-    updateColor(chosen)
-    color.onclick=()=>chooseBookmarkColor(color,chosen,updateColor)
-    $('quote-text').textContent=target.quote
-    note.value=target.note||''
-    $('quote-form').onsubmit=event=>{
-        event.preventDefault()
-        if(source!==bookmarkKey())return
-        const bookmarks=stored(source,[])
-        const current=bookmarks.find(b=>target.noteId?b.noteId===target.noteId:
-            b.quote===target.quote&&b.position.index===target.position.index&&
-            b.position.cfi===target.position.cfi&&b.highlightCfi===target.highlightCfi)
-        if(current){
-            current.note=note.value.trim()
-            current.color=chosen
-            save(source,bookmarks)
-            controller?.refreshHighlights?.()
-        }
-        dialog.close()
-    }
-    $('quote-menu').onclick=()=>{
-        dialog.close()
-        setControlsVisible(true)
-    }
-    showDialog(dialog)
-    $('quote-text').scrollTop=0
-    sizeBookmarkSheet()
-}
-function showBookmarks(){
+function showBookmarks(target=null){
     $('bookmark-note').value=''
     newBookmarkColor=defaultBookmarkColor
     setBookmarkColorButton($('bookmark-new-color'),newBookmarkColor)
     clearBookmarkUndo()
-    paintBookmarks()
-    $('bookmark-entries').scrollTop=0
+    paintBookmarks(target)
     showDialog($('bookmarks'))
     sizeBookmarkSheet()
+    const entries=$('bookmark-entries')
+    entries.scrollTop=0
+    entries.querySelector('[aria-current=true]')?.scrollIntoView({block:'center'})
 }
 const bookmarkKey=()=>'bookmarks:'+key
 function clearBookmarkUndo(){
@@ -593,21 +559,25 @@ function chooseBookmarkColor(button,current,change){
     }))
     showDialog(dialog)
 }
-function paintBookmarks(){
+function paintBookmarks(target=null){
     const bookmarks=stored(bookmarkKey(),[])
     $('bookmark-count').textContent=bookmarks.length||''
     $('bookmarks-empty').hidden=bookmarks.length>0||!!removedBookmark
     const entries=$('bookmark-entries')
     entries.replaceChildren()
+    const current=target&&bookmarks.find(b=>target.noteId?b.noteId===target.noteId:
+        b.quote===target.quote&&b.position.index===target.position.index&&
+        b.position.cfi===target.position.cfi&&b.highlightCfi===target.highlightCfi)
     bookmarks.forEach((bookmark,i)=>{
         const row=document.createElement('div'), jump=document.createElement('button'), remove=document.createElement('button')
         row.className='bookmark-entry'
         jump.className='bookmark-jump'
+        if(bookmark===current)row.setAttribute('aria-current','true')
         const place=bookmark.unlocated?t('bookmark_fragment_unlocated'):
             bookmark.page?t('page_number',bookmark.page):t('section_number',bookmark.position.index+1)
         const description=bookmark.note||bookmark.quote||place
         const summary=document.createElement('span')
-        summary.textContent=description
+        summary.textContent=bookmark===current&&bookmark.note&&bookmark.quote?bookmark.note+' — '+bookmark.quote:description
         jump.append(summary)
         if(description!==place){
             const detail=document.createElement('small')
@@ -1070,7 +1040,7 @@ function frameActions(doc,swiped){
         if(quote){
             e.preventDefault()
             e.stopImmediatePropagation()
-            openQuote(quote)
+            showBookmarks(quote)
             return
         }
         const frame=doc.defaultView?.frameElement
@@ -1937,7 +1907,7 @@ async function start(){
         dismissPanel()
     },true)
     $('night').onclick=toggleNight
-    $('bookmarks-menu').onclick=showBookmarks
+    $('bookmarks-menu').onclick=()=>showBookmarks()
     $('bookmark-new-color').onclick=e=>chooseBookmarkColor(e.currentTarget,newBookmarkColor,name=>{newBookmarkColor=name})
     $('bookmark-form').onsubmit=e=>{e.preventDefault();addBookmark()}
     $('bookmark-undo').onclick=()=>{

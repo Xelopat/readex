@@ -3,7 +3,7 @@ import {t} from './i18n.js'
 const asset=async name=>(await fetch(new URL(name,import.meta.url))).json()
 const [themeData,fontCatalog]=await Promise.all([asset('./reading-palette.json'),asset('./font-catalog.json')])
 const palette={...themeData.light,...themeData.dark}
-export const defaults={theme:'paper',dayTheme:'paper',nightTheme:'night',themeScheduleEnabled:false,themeDarkAt:1320,themeLightAt:420,textColorDay:null,textColorNight:null,face:'sans',font:18,leading:1.4,indent:1.25,align:'justify',hyphenation:true,inline:12,block:9,guard:false,guardConfigured:true,volumeKeys:'system',volumeHoldScroll:true,remoteForwardKey:null,remoteBackKey:null,tapZones:'standard',tapZoneLeftWidth:32,tapZoneRightWidth:32,keepScreenOn:false,hideSystemBars:false,progressDisplay:'pages',chapterMarks:true,returnSeconds:30,returnScrollScreens:2,penScroll:'off',penHoldSpeed:160,penMotionSensitivity:100}
+export const defaults={theme:'paper',dayTheme:'paper',nightTheme:'night',themeScheduleEnabled:false,themeDarkAt:1320,themeLightAt:420,textColorDay:null,textColorNight:null,face:'sans',font:18,leading:1.4,indent:1.25,align:'justify',hyphenation:true,inline:12,block:9,guard:false,guardConfigured:true,volumeKeys:'system',volumeHoldScroll:true,remoteForwardKey:null,remoteBackKey:null,tapZones:'standard',tapZoneLeftWidth:32,tapZoneRightWidth:32,keepScreenOn:false,hideStatusBar:false,hideNavigationBar:false,progressDisplay:'pages',chapterMarks:true,returnSeconds:30,returnScrollScreens:2,penScroll:'off',penHoldSpeed:160,penMotionSensitivity:100}
 const fonts={
     sans:[t('system_sans'),'system-ui,sans-serif'],
     serif:[t('system_serif'),'"Noto Serif",serif'],
@@ -49,7 +49,9 @@ export function normalizeOptions(values){
     const motionSensitivity=Number(options.penMotionSensitivity??defaults.penMotionSensitivity)
     options.penMotionSensitivity=Number.isFinite(motionSensitivity)?Math.min(250,Math.max(50,Math.round(motionSensitivity/25)*25)):defaults.penMotionSensitivity
     options.keepScreenOn=options.keepScreenOn===true
-    options.hideSystemBars=options.hideSystemBars===true
+    for(const key of ['hideStatusBar','hideNavigationBar'])
+        options[key]=(values[key]??values.hideSystemBars)===true
+    delete options.hideSystemBars
     options.hyphenation=options.hyphenation===true
     options.chapterMarks=options.chapterMarks===true
     if(!['pages','percent','hidden'].includes(options.progressDisplay))options.progressDisplay=defaults.progressDisplay

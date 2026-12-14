@@ -110,8 +110,8 @@
     <string name="app_update_check_failed">Couldn’t check for updates. Check your connection and try again.</string>
     <string name="app_update_no_browser">No browser is available to download the update.</string>
     <string-array name="app_release_notes">
-        <item>Improved selection at the start of paragraphs, including dashes, quotation marks and drop caps.</item>
-        <item>Bookmarks are more compact. Tap a highlighted quote to add a note or change its color.</item>
+        <item>Hide the status bar and navigation bar independently while reading.</item>
+        <item>Tap a highlighted quote to see it in Bookmarks with its page number, color and delete button.</item>
     </string-array>
     <string name="launcher_icon">App icon</string>
     <string name="launcher_icon_bookshelf">Spines</string>
@@ -379,7 +379,11 @@
     <string name="pen_hold_reverse_hint">To scroll back, tap the S Pen button, then immediately press and hold it.</string>
     <string name="pen_motion_sensitivity">Pen motion sensitivity</string>
     <string name="keep_screen_on">Keep the screen on while reading</string>
-    <string name="hide_system_bars">Hide system bars while reading</string>
+    <string name="hide_status_bar">Hide status bar</string>
+    <string name="hide_navigation_bar">Hide navigation bar</string>
+    <string name="reading_navigation_hint">Swipe up from the bottom edge to briefly show the navigation buttons or gesture bar.</string>
+    <string name="reading_status_hidden">Status bar hidden</string>
+    <string name="reading_navigation_hidden">Navigation bar hidden</string>
     <string name="fast_swipe_protection">Prevent accidental fast scrolling</string>
     <string name="restore_system_brightness">Restore system brightness</string>
     <string name="using_system_brightness">Using system brightness</string>

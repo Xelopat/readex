@@ -486,7 +486,9 @@ public final class ReadingSettingsActivity extends Surface {
                 toggle(R.string.reading_chapter_marks,"chapterMarks",true);
                 break;
             case DISPLAY:
-                toggle(R.string.hide_system_bars,"hideSystemBars",false);
+                toggle(R.string.hide_status_bar,"hideStatusBar",false);
+                toggle(R.string.hide_navigation_bar,"hideNavigationBar",false);
+                hint(R.string.reading_navigation_hint);
                 action(getString(R.string.restore_system_brightness),()->{
                     ReadingBrightness.useSystemBrightness(this);
                     Toast.makeText(this,getString(R.string.using_system_brightness),Toast.LENGTH_SHORT).show();
@@ -724,7 +726,9 @@ public final class ReadingSettingsActivity extends Surface {
             getString(R.string.reading_remote_assigned,assigned));
         if(penSummary!=null)penSummary.setText(optionLabel("penScroll",PEN_LABELS,PEN_MODES));
         progressSummary.setText(optionLabel("progressDisplay",PROGRESS_LABELS,PROGRESS_MODES));
-        displaySummary.setText(settings.optBoolean("hideSystemBars")?R.string.reading_bars_hidden:R.string.reading_bars_visible);
+        boolean status=settings.optBoolean("hideStatusBar"),navigation=settings.optBoolean("hideNavigationBar");
+        displaySummary.setText(status?(navigation?R.string.reading_bars_hidden:R.string.reading_status_hidden):
+            (navigation?R.string.reading_navigation_hidden:R.string.reading_bars_visible));
     }
     private void addRemoteSettings(){
         hint(R.string.reading_remote_setup);

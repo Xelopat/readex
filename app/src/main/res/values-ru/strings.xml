@@ -110,8 +110,8 @@
     <string name="app_update_check_failed">Не удалось проверить обновления. Проверьте подключение и попробуйте ещё раз.</string>
     <string name="app_update_no_browser">Браузер для скачивания обновления недоступен.</string>
     <string-array name="app_release_notes">
-        <item>Улучшили выделение в начале абзаца, включая тире, кавычки и буквицы.</item>
-        <item>Закладки занимают меньше места. Нажми на подсвеченную цитату в книге, чтобы добавить заметку или изменить цвет.</item>
+        <item>Верхнюю строку состояния и нижнюю панель навигации можно скрывать по отдельности во время чтения.</item>
+        <item>Касание подсвеченной цитаты открывает её в закладках. Рядом видны номер страницы, цвет и кнопка удаления.</item>
     </string-array>
     <string name="launcher_icon">Значок приложения</string>
     <string name="launcher_icon_bookshelf">Корешки</string>
@@ -379,7 +379,11 @@
     <string name="pen_hold_reverse_hint">Чтобы прокрутить назад, коротко нажмите кнопку S Pen, затем сразу зажмите её.</string>
     <string name="pen_motion_sensitivity">Чувствительность движения пера</string>
     <string name="keep_screen_on">Не гасить экран во время чтения</string>
-    <string name="hide_system_bars">Скрывать системные панели</string>
+    <string name="hide_status_bar">Скрывать строку состояния</string>
+    <string name="hide_navigation_bar">Скрывать панель навигации</string>
+    <string name="reading_navigation_hint">Нижняя панель с кнопками или полоской жестов временно появится, если провести от нижнего края экрана вверх.</string>
+    <string name="reading_status_hidden">Строка состояния скрыта</string>
+    <string name="reading_navigation_hidden">Панель навигации скрыта</string>
     <string name="fast_swipe_protection">Защита от резкого свайпа</string>
     <string name="restore_system_brightness">Вернуть системную яркость</string>
     <string name="using_system_brightness">Используется системная яркость</string>

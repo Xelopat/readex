@@ -158,6 +158,8 @@ final class ReadingProfile {
             if(isDeviceBinding(key))continue;
             Object fallback=defaults.get(key);
             Object value=settings.has(key)?settings.get(key):fallback;
+            if(!settings.has(key)&&settings.has("hideSystemBars")&&
+                ("hideStatusBar".equals(key)||"hideNavigationBar".equals(key)))value=settings.get("hideSystemBars");
             boolean valid;
             if(fallback==JSONObject.NULL)valid=value==JSONObject.NULL||value instanceof String&&((String)value).matches("#[a-fA-F0-9]{6}");
             else if(fallback instanceof Number)valid=value instanceof Number&&validNumber(key,((Number)value).doubleValue());

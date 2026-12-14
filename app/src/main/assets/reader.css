@@ -141,17 +141,17 @@ dialog select { border-radius:8px; padding:6px; font:inherit; }
 #word-results { max-height:36dvh; overflow:auto; overscroll-behavior:contain; }
 #word-results button { font-weight:400; overflow-wrap:anywhere; }
 #word-results mark { background:#a9d1e5; color:#20272e; }
-#bookmarks,#quote-editor { inset:auto 0 var(--keyboard,0px); margin:0 auto; width:min(100%,520px); max-width:100%; max-height:min(78dvh,calc(100dvh - var(--keyboard,0px) - 20px)); border:none; border-radius:22px 22px 0 0; padding:8px 14px 14px; }
+#bookmarks { inset:auto 0 var(--keyboard,0px); margin:0 auto; width:min(100%,520px); max-width:100%; max-height:min(78dvh,calc(100dvh - var(--keyboard,0px) - 20px)); border:none; border-radius:22px 22px 0 0; padding:8px 14px 14px; }
 #bookmarks[open] { display:flex; flex-direction:column; }
-#bookmarks .dialog-title,#quote-editor .dialog-title { font-size:19px; margin:0; gap:9px; padding:0 0 6px 12px; }
+#bookmarks .dialog-title { font-size:19px; margin:0; gap:9px; padding:0 0 6px 12px; }
 #bookmarks .dialog-title span { flex:1; color:var(--muted); font-size:14px; }
-#bookmarks button,#quote-editor button { display:grid; place-items:center; background:none; padding:0; min-height:44px; min-width:44px; color:inherit; }
-#bookmarks svg,#quote-editor svg { width:21px; height:21px; fill:none; stroke:currentColor; stroke-width:1.75; stroke-linecap:round; stroke-linejoin:round; }
-#bookmark-form,.bookmark-entry,.quote-input { display:grid; grid-template-columns:46px minmax(0,1fr) 46px; }
-#bookmark-form,.quote-input { flex:none; background:var(--chip); align-items:center; border-radius:13px; padding:2px 0; }
-#bookmark-form:focus-within,.quote-input:focus-within { outline:1px solid var(--accent); }
+#bookmarks button { display:grid; place-items:center; background:none; padding:0; min-height:44px; min-width:44px; color:inherit; }
+#bookmarks svg { width:21px; height:21px; fill:none; stroke:currentColor; stroke-width:1.75; stroke-linecap:round; stroke-linejoin:round; }
+#bookmark-form,.bookmark-entry { display:grid; grid-template-columns:46px minmax(0,1fr) 46px; }
+#bookmark-form { flex:none; background:var(--chip); align-items:center; border-radius:13px; padding:2px 0; }
+#bookmark-form:focus-within { outline:1px solid var(--accent); }
 #bookmark-note { min-width:0; height:44px; padding:0 4px; background:transparent; color:inherit; border:0; font:inherit; outline:none; }
-#bookmark-note::placeholder,#quote-note::placeholder { color:var(--muted); }
+#bookmark-note::placeholder { color:var(--muted); }
 #bookmark-form [type=submit] { color:var(--accent); }
 #bookmark-form [type=submit] svg { width:25px; height:25px; }
 #bookmark-feedback { display:flex; align-items:center; justify-content:space-between; gap:8px; padding:4px 12px 0; font-size:14px; color:var(--muted); }
@@ -163,12 +163,8 @@ dialog select { border-radius:8px; padding:6px; font:inherit; }
 #bookmarks .bookmark-jump { display:flex; align-items:center; justify-content:space-between; gap:8px; min-width:0; padding:6px 4px; text-align:start; font:inherit; line-height:1.3; }
 .bookmark-jump span { white-space:nowrap; text-overflow:ellipsis; overflow:hidden; }
 .bookmark-jump small { flex:none; color:var(--muted); font-size:12px; }
-#quote-text { margin:2px 12px 14px; padding:0 12px; border-inline-start:3px solid var(--quote-color); max-height:24dvh; overflow-y:auto; overflow-wrap:anywhere; line-height:1.45; }
-.quote-input { grid-template-columns:46px minmax(0,1fr); align-items:start; }
-#quote-note { box-sizing:border-box; resize:none; border:none; outline:none; padding:10px 12px 10px 4px; background:transparent; color:inherit; font:inherit; line-height:1.4; }
-#quote-form footer { display:flex; justify-content:space-between; align-items:center; gap:8px; margin-top:12px; }
-#quote-form footer button { padding:0 14px; color:var(--accent); }
-#quote-form [type=submit] { background:var(--accent); color:var(--paper); }
+.bookmark-entry[aria-current=true] { background:var(--chip); border-radius:12px; }
+.bookmark-entry[aria-current=true] .bookmark-jump span { white-space:normal; overflow-wrap:anywhere; display:-webkit-box; -webkit-line-clamp:3; -webkit-box-orient:vertical; }
 #bookmarks .bookmark-entry button:last-child { color:var(--muted); }
 .bookmark-entry svg { opacity:.78; }
 .bookmark-color::before,.bookmark-color-option::before { content:''; height:19px; width:14px; border-radius:2px; background:var(--bookmark-color); clip-path:polygon(0 0,100% 0,100% 100%,50% 78%,0 100%); }

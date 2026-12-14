@@ -246,10 +246,10 @@ public class LibraryActivity extends Surface {
         page.addView(refreshLayout,new LinearLayout.LayoutParams(-1,0,1));
         list.setEmptyView(emptyState);adapter=new BookAdapter();list.setAdapter(adapter);
         list.setOnItemClickListener((parent,v,pos,id)->{
-            if(libraryMode!=LibraryMode.COVERS)activateLibraryRow(adapter.getItem(pos),false);
+            if(adapter.isBookLine(pos))activateLibraryRow(adapter.getItem(pos),false);
         });
         list.setOnItemLongClickListener((parent,v,pos,id)->{
-            if(libraryMode!=LibraryMode.COVERS)activateLibraryRow(adapter.getItem(pos),true);
+            if(adapter.isBookLine(pos))activateLibraryRow(adapter.getItem(pos),true);
             return true;
         });
         list.addOnLayoutChangeListener((view,left,top,right,bottom,oldLeft,oldTop,oldRight,oldBottom)->{
@@ -536,24 +536,32 @@ public class LibraryActivity extends Surface {
             row.expanded=preferences.getBoolean(row.expansionKey(),searching);
             if(row.expanded)for(Book book:row.members)libraryRows.add(new LibraryRow(book,row.expansionKey()));
         }
+        adapter.rebuildCoverLayout();
     }
     private void setCollectionExpanded(LibraryRow row,boolean expanded){
-        boolean animate=libraryMode!=LibraryMode.COVERS&&row.expanded!=expanded&&ValueAnimator.areAnimatorsEnabled();
+        boolean animate=row.expanded!=expanded&&ValueAnimator.areAnimatorsEnabled();
         Map<String,Integer> previousTops=animate?new HashMap<>():Collections.emptyMap();
         float previousAngle=row.expanded?90f:0f;
         if(animate)for(int i=0;i<list.getChildCount();i++){
-            BookRow child=(BookRow)list.getChildAt(i);
-            previousTops.put(child.boundRow.rowKey(),child.getTop()+Math.round(child.getTranslationY()));
+            View line=list.getChildAt(i);
+            BookRow child=bookRowIn(line);
+            if(child==null||child.boundRow==null)continue;
+            previousTops.put(child.boundRow.rowKey(),line.getTop()+Math.round(child.getTranslationY()));
             if(child.boundRow==row)previousAngle=child.chevron.getRotation();
         }
+        LibraryAnchor anchor=captureAnchor();
+        if(!expanded&&anchor!=null&&anchor.key.startsWith(row.expansionKey()+"\n"))
+            anchor=new LibraryAnchor(row.rowKey(),anchor.index,0);
         getPreferences(MODE_PRIVATE).edit().putBoolean(row.expansionKey(),expanded).apply();
-        int first=list.getFirstVisiblePosition();
-        View anchor=list.getChildAt(0);
-        int top=anchor==null?0:anchor.getTop();
         rebuildVisibleRows();
         adapter.notifyDataSetChanged();
-        list.setSelectionFromTop(first,top);
+        restoreAnchor(anchor,true);
         if(animate)animateCollectionRows(row.expansionKey(),expanded,previousAngle,previousTops);
+    }
+    private BookRow bookRowIn(View line){
+        if(line instanceof BookRow)return (BookRow)line;
+        if(line instanceof CoverVolumeLine)return ((CoverVolumeLine)line).bookRow;
+        return null;
     }
     private void animateCollectionRows(String key,boolean expanded,float previousAngle,Map<String,Integer> previousTops){
         int animation=++collectionAnimation;
@@ -562,10 +570,12 @@ public class LibraryActivity extends Surface {
                 list.getViewTreeObserver().removeOnPreDrawListener(this);
                 if(animation!=collectionAnimation)return true;
                 for(int i=0;i<list.getChildCount();i++){
-                    BookRow child=(BookRow)list.getChildAt(i);
+                    View line=list.getChildAt(i);
+                    BookRow child=bookRowIn(line);
+                    if(child==null||child.boundRow==null)continue;
                     LibraryRow row=child.boundRow;
                     Integer oldTop=previousTops.get(row.rowKey());
-                    if(oldTop!=null&&oldTop!=child.getTop())child.animateEntry(oldTop-child.getTop(),1f);
+                    if(oldTop!=null&&oldTop!=line.getTop())child.animateEntry(oldTop-line.getTop(),1f);
                     else if(oldTop==null&&expanded&&key.equals(row.parentKey))child.animateEntry(-dp(12),0f);
                     if(row.isCollection()&&key.equals(row.expansionKey()))child.animateChevron(previousAngle,expanded);
                 }
@@ -780,6 +790,7 @@ public class LibraryActivity extends Surface {
         libraryMode=mode;
         getPreferences(0).edit().putString("library-view",mode.name()).apply();
         updateListDivider();
+        adapter.rebuildCoverLayout();
         adapter.notifyDataSetChanged();
         restoreAnchor(anchor,false);
     }
@@ -794,6 +805,7 @@ public class LibraryActivity extends Surface {
         LibraryAnchor anchor=captureAnchor();
         coverColumns=next;
         if(libraryMode==LibraryMode.COVERS){
+            adapter.rebuildCoverLayout();
             adapter.notifyDataSetChanged();
             restoreAnchor(anchor,false);
         }
@@ -2201,26 +2213,98 @@ public class LibraryActivity extends Surface {
         }
     }
 
-    private class BookAdapter extends BaseAdapter {
-        int libraryIndex(int displayIndex){return libraryMode==LibraryMode.COVERS?displayIndex*coverColumns:displayIndex;}
-        int displayIndex(int libraryIndex){return libraryMode==LibraryMode.COVERS?libraryIndex/coverColumns:libraryIndex;}
-        public int getCount(){
-            int items=libraryRows.size();
-            return libraryMode==LibraryMode.COVERS?(items+coverColumns-1)/coverColumns:items;
+    private static final class CoverDisplayRow {
+        final List<Integer> positions;
+        final boolean volume;
+        final String collectionHeading;
+        CoverDisplayRow(List<Integer> positions,boolean volume,String collectionHeading){
+            this.positions=positions;
+            this.volume=volume;
+            this.collectionHeading=collectionHeading;
         }
+    }
+
+    private class BookAdapter extends BaseAdapter {
+        private final List<CoverDisplayRow> coverLayout=new ArrayList<>();
+        private int[] coverDisplayIndices=new int[0];
+
+        void rebuildCoverLayout(){
+            if(libraryMode!=LibraryMode.COVERS)return;
+            coverLayout.clear();
+            coverDisplayIndices=new int[libraryRows.size()];
+            int position=0;
+            while(position<libraryRows.size()){
+                List<Integer> cards=new ArrayList<>(coverColumns);
+                for(int column=0;column<coverColumns&&position<libraryRows.size();column++){
+                    cards.add(position);
+                    coverDisplayIndices[position]=coverLayout.size();
+                    LibraryRow row=libraryRows.get(position);
+                    position+=1+(row.expanded?row.members.size():0);
+                }
+                coverLayout.add(new CoverDisplayRow(cards,false,null));
+                for(int card:cards){
+                    LibraryRow collection=libraryRows.get(card);
+                    if(!collection.expanded)continue;
+                    for(int i=0;i<collection.members.size();i++){
+                        int member=card+i+1;
+                        coverDisplayIndices[member]=coverLayout.size();
+                        coverLayout.add(new CoverDisplayRow(Collections.singletonList(member),true,i==0?collection.title:null));
+                    }
+                }
+            }
+        }
+
+        int libraryIndex(int displayIndex){
+            return libraryMode==LibraryMode.COVERS?coverLayout.get(displayIndex).positions.get(0):displayIndex;
+        }
+        int displayIndex(int libraryIndex){
+            return libraryMode==LibraryMode.COVERS?coverDisplayIndices[libraryIndex]:libraryIndex;
+        }
+        boolean isBookLine(int index){return libraryMode!=LibraryMode.COVERS||coverLayout.get(index).volume;}
+        public int getCount(){return libraryMode==LibraryMode.COVERS?coverLayout.size():libraryRows.size();}
         public LibraryRow getItem(int i){return libraryRows.get(libraryIndex(i));}
         public long getItemId(int i){return i;}
-        @Override public int getViewTypeCount(){return 3;}
-        @Override public int getItemViewType(int i){return libraryMode==LibraryMode.COVERS?2:libraryMode==LibraryMode.COMPACT?1:0;}
+        @Override public int getViewTypeCount(){return 4;}
+        @Override public int getItemViewType(int i){
+            if(libraryMode==LibraryMode.COVERS)return coverLayout.get(i).volume?3:2;
+            return libraryMode==LibraryMode.COMPACT?1:0;
+        }
         public View getView(int i,View recycled,ViewGroup parent){
             if(libraryMode==LibraryMode.COVERS){
+                CoverDisplayRow layout=coverLayout.get(i);
+                if(layout.volume){
+                    CoverVolumeLine row=recycled==null?new CoverVolumeLine():(CoverVolumeLine)recycled;
+                    row.bind(getItem(i),layout.collectionHeading);
+                    return row;
+                }
                 CoverLine row=recycled==null?new CoverLine():(CoverLine)recycled;
-                row.bind(libraryIndex(i));
+                row.bind(layout.positions);
                 return row;
             }
             BookRow row=recycled==null?new BookRow(libraryMode==LibraryMode.COMPACT):(BookRow)recycled;
             row.bind(getItem(i));
             return row;
+        }
+    }
+
+    private final class CoverVolumeLine extends LinearLayout {
+        private final TextView heading;
+        private final BookRow bookRow;
+        CoverVolumeLine(){
+            super(LibraryActivity.this);
+            setOrientation(VERTICAL);
+            heading=label("",13,MUTED);
+            themedText(heading,MUTED,Typeface.BOLD);
+            heading.setPadding(dp(38),dp(8),dp(16),dp(2));
+            if(Build.VERSION.SDK_INT>=28)heading.setAccessibilityHeading(true);
+            addView(heading,new LayoutParams(-1,-2));
+            bookRow=new BookRow(false);
+            addView(bookRow,new LayoutParams(-1,-2));
+        }
+        void bind(LibraryRow row,String collectionHeading){
+            heading.setText(collectionHeading);
+            heading.setVisibility(collectionHeading==null?View.GONE:View.VISIBLE);
+            bookRow.bind(row);
         }
     }
 
@@ -2231,7 +2315,7 @@ public class LibraryActivity extends Surface {
             setBaselineAligned(false);
             setPadding(dp(16),dp(7),dp(16),dp(9));
         }
-        void bind(int start){
+        void bind(List<Integer> positions){
             while(getChildCount()>coverColumns)removeViewAt(getChildCount()-1);
             for(int i=getChildCount();i<coverColumns;i++){
                 LayoutParams params=new LayoutParams(0,-2,1);
@@ -2240,12 +2324,11 @@ public class LibraryActivity extends Surface {
             }
             for(int i=0;i<coverColumns;i++){
                 LibraryCoverTile tile=(LibraryCoverTile)getChildAt(i);
-                int index=start+i;
-                tile.setVisibility(index<libraryRows.size()?View.VISIBLE:View.INVISIBLE);
-                if(index>=libraryRows.size())continue;
-                LibraryRow row=libraryRows.get(index);
+                tile.setVisibility(i<positions.size()?View.VISIBLE:View.INVISIBLE);
+                if(i>=positions.size())continue;
+                LibraryRow row=libraryRows.get(positions.get(i));
                 if(row.isCollection()){
-                    tile.bindCollection(row.title,row.group!=null,row.members,covers,rules,
+                    tile.bindCollection(row.title,row.group!=null,row.members,row.expanded,selectedMembers(row),covers,rules,
                         ()->activateLibraryRow(row,false),()->activateLibraryRow(row,true));
                     continue;
                 }
@@ -2258,6 +2341,13 @@ public class LibraryActivity extends Surface {
                     !selecting&&!deleting?anchor->showBookActions(anchor,book):null);
             }
         }
+    }
+
+    private int selectedMembers(LibraryRow row){
+        if(selection.isEmpty())return 0;
+        int count=0;
+        for(Book member:row.members)if(isRowSelected(member))count++;
+        return count;
     }
 
     private int readingProgress(Book book){
@@ -2371,8 +2461,7 @@ public class LibraryActivity extends Surface {
                 title.setText(row.title);
                 String name=row.group!=null?getString(R.string.group):book.author.isEmpty()?getString(R.string.series):getString(R.string.series_with_author,book.author);
                 String count=getString(row.group!=null?R.string.books_count:R.string.volumes_count,row.members.size());
-                int selected=0;
-                if(selecting)for(Book member:row.members)if(isRowSelected(member))selected++;
+                int selected=selectedMembers(row);
                 String summary=selected>0?getString(R.string.collection_selected_count,count,selected):count;
                 subtitle.setText(compact?name+" · "+summary:name);
                 details.setText(summary);

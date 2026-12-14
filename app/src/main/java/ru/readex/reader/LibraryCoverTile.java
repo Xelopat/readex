@@ -27,7 +27,7 @@ import java.util.function.Consumer;
 final class LibraryCoverTile extends LinearLayout {
     private final Surface host;
     private final FrameLayout jacket;
-    private final ImageView cover,selection;
+    private final ImageView cover,selection,disclosure;
     private final ImageButton actions;
     private final TextView placeholder,title,byline;
     private final ProgressBar progress;
@@ -86,6 +86,15 @@ final class LibraryCoverTile extends LinearLayout {
         selection.setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
         jacket.addView(selection,new FrameLayout.LayoutParams(host.dp(44),host.dp(44),Gravity.TOP|Gravity.END));
 
+        disclosure=new ImageView(host);
+        disclosure.setScaleType(ImageView.ScaleType.CENTER);
+        disclosure.setImageResource(R.drawable.library_disclosure);
+        disclosure.setImageTintList(ColorStateList.valueOf(Color.WHITE));
+        disclosure.setBackground(cornerControl(0xb7232926));
+        disclosure.setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
+        disclosure.setVisibility(GONE);
+        jacket.addView(disclosure,new FrameLayout.LayoutParams(host.dp(44),host.dp(44),Gravity.TOP|Gravity.END));
+
         title=text(14,Surface.INK,Typeface.BOLD);
         title.setLines(2);
         title.setEllipsize(TextUtils.TruncateAt.END);
@@ -129,6 +138,7 @@ final class LibraryCoverTile extends LinearLayout {
               Runnable activate,Runnable select,Consumer<View> menu){
         collection=false;
         placeholder.setVisibility(VISIBLE);
+        disclosure.setVisibility(GONE);
         if(collectionCovers!=null)collectionCovers.setVisibility(GONE);
         String name=book.displayTitle();
         String progressLabel=percent==100?host.getString(R.string.finished):percent<0?"":percent+"%";
@@ -156,17 +166,18 @@ final class LibraryCoverTile extends LinearLayout {
         covers.bind(cover,book,rules);
     }
 
-    void bindCollection(String name,boolean group,List<Book> books,CoverLoader covers,CatalogRules rules,
+    void bindCollection(String name,boolean group,List<Book> books,boolean expanded,int selectedCount,CoverLoader covers,CatalogRules rules,
                         Runnable open,Runnable longOpen){
         collection=true;
         selected=false;
         setActivated(false);
         title.setText(name);
         String kind=host.getString(group?R.string.group:R.string.series);
-        byline.setText(host.getString(R.string.library_cover_collection,kind,books.size()));
         String count=host.getString(group?R.string.books_count:R.string.volumes_count,books.size());
-        setContentDescription(name+", "+kind+", "+count);
-        if(Build.VERSION.SDK_INT>=30)setStateDescription(null);
+        String summary=selectedCount>0?host.getString(R.string.collection_selected_count,count,selectedCount):count;
+        byline.setText(selectedCount>0?summary:host.getString(R.string.library_cover_collection,kind,books.size()));
+        setContentDescription(name+", "+kind+", "+summary);
+        if(Build.VERSION.SDK_INT>=30)setStateDescription(host.getString(expanded?R.string.collection_expanded:R.string.collection_collapsed));
         placeholder.setVisibility(GONE);
         cover.setTag(null);
         cover.setImageDrawable(null);
@@ -181,6 +192,9 @@ final class LibraryCoverTile extends LinearLayout {
         }
         collectionCovers.setVisibility(VISIBLE);
         collectionCovers.bind(books,covers,rules);
+        disclosure.setVisibility(VISIBLE);
+        disclosure.setRotation(expanded?90f:0f);
+        disclosure.bringToFront();
         setOnClickListener(view->open.run());
         setOnLongClickListener(view->{longOpen.run();return true;});
         paint(host.appearance);

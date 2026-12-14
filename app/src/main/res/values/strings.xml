@@ -92,6 +92,7 @@
     <string name="app_update_check_failed">Couldn’t check for updates. Check your connection and try again.</string>
     <string name="app_update_no_browser">No browser is available to download the update.</string>
     <string-array name="app_release_notes">
+        <item>Volumes expand below their series in the cover grid. Nearby covers stay in place.</item>
         <item>The reader remembers how a book is split into pages and reuses that layout when you reopen it.</item>
         <item>Preview catalog fonts before downloading them. Downloaded fonts work offline, and you can add your own fonts from files.</item>
         <item>Paragraph and margin settings are always visible. You can reset individual settings and see the page-turn zones as you adjust their widths.</item>

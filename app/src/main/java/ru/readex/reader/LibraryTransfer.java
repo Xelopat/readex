@@ -76,10 +76,16 @@ final class LibraryTransfer {
         for (Book book : BookIndex.load(context)) books.put(book.identity, book);
         SharedPreferences library = context.getSharedPreferences(LibraryActivity.PREFERENCES, Context.MODE_PRIVATE);
         try {
+            Set<Uri> grants = BookTreeSources.readGrants(context.getContentResolver());
             JSONArray opened = new JSONArray(library.getString("opened", "[]"));
             for (int i = 0; i < opened.length(); i++) {
                 Book book = Book.read(opened.getJSONArray(i));
-                books.putIfAbsent(book.identity, book);
+                // The picker and a folder scan may expose the same file via different URIs.
+                // Keep the readable URI used by the reader, which owns its local records.
+                boolean readable = book.isDocument() ? BookTreeSources.canRead(grants, Uri.parse(book.location))
+                    : new File(book.location).canRead();
+                if (readable) books.put(book.identity, book.withIndexMetadata(books.get(book.identity)));
+                else books.putIfAbsent(book.identity, book);
             }
         } catch (JSONException ignored) {}
         return books;
@@ -144,7 +150,8 @@ final class LibraryTransfer {
                                 .put("archived",shelves.archive.contains(book.identity));
                         }
                         if (has(sections, READING)) {
-                            item.put("reading",portableRecords(records,recordKeys,book,member));
+                            item.put("reading",portableRecords(records,recordKeys,book,member,
+                                snapshot.getJSONObject("sources").optString(fingerprint.hash,"")));
                             item.put("status",remapStatus(status,book.identity,PORTABLE_STATUS));
                         }
                         entries.put(item);
@@ -192,7 +199,8 @@ final class LibraryTransfer {
         return result;
     }
 
-    private static JSONObject portableRecords(JSONObject records,Map<String,List<String>> keys,Book book,String member) throws JSONException {
+    private static JSONObject portableRecords(JSONObject records,Map<String,List<String>> keys,Book book,String member,
+                                               String source) throws JSONException {
         JSONObject result = new JSONObject();
         String id=book.readerId();
         for(String key:keys.getOrDefault(id,Collections.emptyList())){
@@ -200,6 +208,15 @@ final class LibraryTransfer {
             String suffix=key.substring(last);
             if(member.isEmpty())result.put(key.substring(0,first)+PORTABLE_ID+suffix,records.get(key));
             else if(suffix.equals(":"+member))result.put(key.substring(0,first)+PORTABLE_ID,records.get(key));
+        }
+        // If a grant was lost, recover missing fields only for identical bytes and the same member.
+        String suffix = member.isEmpty() ? "" : ":"+member;
+        if (source.length() == "position:".length()+36+suffix.length() && source.endsWith(suffix)) {
+            for (String prefix : Arrays.asList("", "bookmarks:", "elapsed:")) {
+                String portable = prefix+"position:"+PORTABLE_ID;
+                if (!result.has(portable) && records.has(prefix+source))
+                    result.put(portable, records.get(prefix+source));
+            }
         }
         String entry = "archive-entry:"+id;
         if (member.isEmpty() && records.has(entry)) result.put("archive-entry:"+PORTABLE_ID,records.get(entry));
@@ -368,7 +385,7 @@ final class LibraryTransfer {
                 JSONObject records=json.getJSONObject("reading");
                 for (Iterator<String> keys=records.keys();keys.hasNext();) {
                     String key=keys.next();
-                    if (!key.matches("(?:bookmarks:)?position:"+PORTABLE_ID+"(?::[\\s\\S]+)?") &&
+                    if (!key.matches("(?:(?:bookmarks|elapsed):)?position:"+PORTABLE_ID+"(?::[\\s\\S]+)?") &&
                         !key.equals("archive-entry:"+PORTABLE_ID)) throw new IOException();
                 }
                 JSONObject status=ReadingStatus.validateBackup(json.getJSONObject("status"));

@@ -2,7 +2,8 @@ param(
     [string]$Sdk = $env:ANDROID_HOME,
     [string]$Jdk = $env:JAVA_HOME,
     [string]$Kotlin,
-    [string]$DebugKeystore
+    [string]$DebugKeystore,
+    [switch]$Website
 )
 $ErrorActionPreference = 'Stop'
 $PSNativeCommandUseErrorActionPreference = $true
@@ -26,9 +27,13 @@ if ($DebugKeystore) {
     $keystore = (Get-Item -LiteralPath $DebugKeystore).FullName
     $keyAlias = 'androiddebugkey'
 }
+if ($Website -and ($DebugKeystore -or !(Test-Path -LiteralPath $keystore -PathType Leaf))) {
+    throw 'Website builds require the existing website keystore. Refusing to substitute or create a key.'
+}
 $work = Join-Path $PSScriptRoot 'build/sdk-open-spen'
 $out = Join-Path $PSScriptRoot 'build/outputs'
 $apkName = 'pochitay.apk'
+if ($Website) { $apkName = 'pochitay-website.apk' }
 $gradle = Get-Content -LiteralPath (Join-Path $PSScriptRoot 'app/build.gradle') -Raw
 $codeMatch = [regex]::Match($gradle, '(?m)^\s*versionCode\s+(\d+)\s*$')
 $nameMatch = [regex]::Match($gradle, "(?m)^\s*versionName\s+'([0-9]+(?:\.[0-9]+)+)'\s*$")
@@ -83,8 +88,18 @@ foreach ($abi in $abis.Keys) {
 if (!$DebugKeystore -and !(Test-Path -LiteralPath $keystore)) {
     & "$Jdk/bin/keytool.exe" -genkeypair -keystore $keystore -storepass android -keypass android -alias $keyAlias -dname 'CN=Readex Debug' -keyalg RSA -keysize 2048 -validity 3650
 }
-& "$tools/apksigner.bat" sign --ks $keystore --ks-key-alias $keyAlias --ks-pass pass:android --key-pass pass:android --out "$out/$apkName" "$work/aligned.apk"
-& "$tools/apksigner.bat" verify "$out/$apkName"
+& "$tools/apksigner.bat" sign --ks $keystore --ks-key-alias $keyAlias --ks-pass pass:android --key-pass pass:android --out "$work/signed.apk" "$work/aligned.apk"
+$signer = & "$tools/apksigner.bat" verify --print-certs "$work/signed.apk"
+if ($LASTEXITCODE -ne 0) { throw 'Signature verification failed' }
+if ($Website) {
+    $source = Get-Content -Raw -LiteralPath "$src/java/ru/readex/reader/AppUpdates.java"
+    $expected = [regex]::Match($source, 'SITE_SIGNER = "([0-9a-f]{64})"').Groups[1].Value
+    if (!$expected -or !($signer -match "certificate SHA-256 digest: $expected$")) { throw 'Wrong website signing key' }
+}
+Copy-Item -LiteralPath "$work/signed.apk" -Destination "$out/$apkName" -Force
+if (Test-Path -LiteralPath "$work/signed.apk.idsig") {
+    Copy-Item -LiteralPath "$work/signed.apk.idsig" -Destination "$out/$apkName.idsig" -Force
+}
 $notes = @{}
 foreach ($locale in @{ en = 'values'; ru = 'values-ru' }.GetEnumerator()) {
     [xml]$strings = Get-Content -LiteralPath "$src/res/$($locale.Value)/strings.xml" -Raw -Encoding utf8
@@ -92,5 +107,6 @@ foreach ($locale in @{ en = 'values'; ru = 'values-ru' }.GetEnumerator()) {
 }
 $releaseJson = @{ versionCode = $versionCode; versionName = $versionName; notes = $notes } | ConvertTo-Json -Depth 4
 if ([Text.Encoding]::UTF8.GetByteCount($releaseJson) -gt 4096) { throw 'Release metadata exceeds 4096 UTF-8 bytes.' }
-$releaseJson | Set-Content -Encoding utf8 -NoNewline -LiteralPath "$out/pochitay-release.json"
+$metadata = if ($Website) { 'pochitay-release.json' } else { 'pochitay-test.json' }
+$releaseJson | Set-Content -Encoding utf8 -NoNewline -LiteralPath "$out/$metadata"
 Write-Output "$out/$apkName"

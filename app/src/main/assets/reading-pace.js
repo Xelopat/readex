@@ -3,7 +3,7 @@ import {t} from './i18n.js'
 const minimumSeconds=3
 const idleSeconds=90
 const idleSecondsWithoutHistory=60
-const minimumPauseLimit=45
+const minimumPauseLimit=18
 const idlePaceMultiplier=2.5
 const sampleLimit=12
 const speedSampleLimit=24
@@ -47,6 +47,43 @@ export function countReadingWords(text){
     return text.match(/[\p{L}\p{N}][\p{L}\p{N}\p{M}]*(?:[’'-][\p{L}\p{N}\p{M}]+)*/gu)?.length??0
 }
 
+// Use the two actual top-of-viewport anchors. Geometry alone treats an
+// illustration or a chapter heading as a full screen of ordinary text.
+export function wordsBetween(start,end){
+    if(!start||!end||start.startContainer.ownerDocument!==end.startContainer.ownerDocument)return null
+    try{
+        const range=start.cloneRange()
+        range.setEnd(end.startContainer,end.startOffset)
+        if(range.collapsed)return 0
+        const part=range.cloneContents()
+        for(const block of part.querySelectorAll('p,br,li,div,h1,h2,h3,h4,h5,h6,blockquote,tr,td'))block.after(' ')
+        return countReadingWords(part.textContent)
+    }catch{return null}
+}
+
+// Count only visible reading intervals, with a bounded tail after the last input.
+// Flushes never extend the idle deadline.
+export class ActiveReadingTime {
+    constructor(elapsed=0){
+        this.elapsed=Number.isSafeInteger(elapsed)&&elapsed>=0?elapsed:0
+        this.since=null
+    }
+    update(now,active,input=false){
+        if(this.since!=null)this.elapsed+=Math.max(0,Math.min(now,this.deadline)-this.since)
+        if(active&&(this.since==null||input))this.deadline=now+60000
+        this.since=active?now:null
+        return Math.floor(this.elapsed)
+    }
+}
+
+export function elapsedLabel(ms){
+    const minutes=Math.floor(ms/60000)
+    if(!minutes)return t('reading_elapsed_short')
+    if(minutes<60)return t('reading_minutes',minutes)
+    const hours=Math.floor(minutes/60)
+    return minutes%60?t('reading_hours_minutes',hours,String(minutes%60).padStart(2,'0')):t('reading_hours',hours)
+}
+
 export class ReadingPace {
     constructor(samples=[]){
         this.samples=Array.isArray(samples)?samples.filter(n=>Number.isFinite(n)&&n>=minimumSeconds&&n<=idleSeconds).slice(-sampleLimit):[]
@@ -54,20 +91,22 @@ export class ReadingPace {
     reset(){
         this.anchor=null
     }
-    observe(at,now,moved,words,referenceSpeed){
+    observe(at,now,moved,words,referenceSpeed,range){
         if(!Number.isFinite(at))return false
         const previous=this.anchor
-        if(!previous){this.anchor={at,now,words};return false}
+        const anchor={at,now,words,range}
+        if(!previous){this.anchor=anchor;return false}
         const distance=at-previous.at
         const seconds=(now-previous.now)/1000
         if(distance<-.1||distance>1.5){
-            this.anchor={at,now,words}
+            this.anchor=anchor
             return false
         }
         if(distance<.8)return false
-        this.anchor={at,now,words}
-        if(!moved||seconds<minimumSeconds)return false
-        const wordsRead=Number.isFinite(words)&&Number.isFinite(previous.words)?words-previous.words:0
+        this.anchor=anchor
+        if(!moved||seconds<minimumSeconds||seconds>idleSeconds)return false
+        const exact=wordsBetween(previous.range,range)
+        const wordsRead=exact??(Number.isFinite(words)&&Number.isFinite(previous.words)?words-previous.words:0)
         const expectedSeconds=wordsRead>0&&plausibleSpeed(referenceSpeed)?60*wordsRead/referenceSpeed:
             this.samples.length>=3?distance*median(this.samples):null
         const pauseLimit=expectedSeconds==null?idleSecondsWithoutHistory:

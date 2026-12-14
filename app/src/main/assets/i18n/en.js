@@ -145,6 +145,8 @@ export default {
     "reading_time_remaining": "About {0} left",
     "reading_speed": "{0} words/min",
     "reading_speed_open": "Show reading speed statistics",
+    "reading_elapsed": "Time spent reading this book",
+    "reading_elapsed_short": "Less than a minute",
     "reading_speed_title": "Reading speed",
     "reading_speed_overall": "All books",
     "reading_speed_book": "This book",

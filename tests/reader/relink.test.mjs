@@ -62,3 +62,68 @@ test('an edition replaced at the same path keeps note text and archives the old 
     assert.deepEqual(read(storage,original),anchor)
     assert.deepEqual(read(storage,'bookmarks:'+original),[note,bookmark])
 })
+import {transferSources,readLibraryNotes,exportReadingBackup,importReadingBackup} from '../../app/src/main/assets/reading-backup.js'
+class BrowserStorage extends Storage {
+    get length(){return this.size}
+    key(index){return [...this.keys()][index]}
+}
+
+test('relink, scanning a third URI and reimport keep two independent notes, full text and elapsed time',()=>{
+    const storage=new BrowserStorage()
+    const other='position:11111111-2222-3333-4444-777777777777'
+    linkReadingContent(storage,oldKey,oldHash)
+    const quote='Текст '.repeat(60)+'📚 конец'
+    write(storage,'bookmarks:'+oldKey,[{...note,quote,noteId:'first'},{...note,quote,noteId:'second'}])
+    write(storage,'elapsed:'+oldKey,63000)
+    const notes=()=>Object.values(readLibraryNotes(storage)).flat()
+    relinkReading(storage,oldId,newId,'',oldHash,true,'revision1')
+    assert.equal(notes().length,2)
+    linkReadingContent(storage,other,oldHash)
+    assert.equal(notes().length,2)
+    assert.equal(notes()[0].quote,quote)
+    const backup=exportReadingBackup(storage)
+    assert.equal(backup['elapsed:'+other],63000)
+    write(storage,'elapsed:'+other,92000)
+    importReadingBackup(storage,backup,'revision2')
+    importReadingBackup(storage,backup,'revision3')
+    assert.equal(notes().length,2)
+    assert.equal(read(storage,'elapsed:'+other),92000)
+    write(storage,'bookmarks:'+other,[])
+    linkReadingContent(storage,oldKey,oldHash)
+    assert.equal(notes().length,0)
+})
+
+test('legacy mirrors collapse by digest and anchor, without merging editions or ZIP members',()=>{
+    const storage=new BrowserStorage()
+    for(const key of [oldKey,newKey,oldKey+':separate.fb2']){
+        storage.setItem('reading-content:'+key,oldHash)
+        write(storage,'bookmarks:'+key,[{...note,page:key===newKey?37:12}])
+    }
+    const notes=()=>Object.values(readLibraryNotes(storage)).flat()
+    assert.equal(notes().length,2)
+    storage.setItem('reading-content:'+newKey,newHash)
+    assert.equal(notes().length,3)
+})
+
+test('portable backup resolves a renamed book only through a verified content binding',()=>{
+    const storage=new BrowserStorage()
+    linkReadingContent(storage,oldKey,oldHash)
+    relinkReading(storage,oldId,newId,'',oldHash,true,'revision')
+    assert.deepEqual(transferSources(storage),{[oldHash]:newKey})
+    storage.setItem('reading-content:'+newKey,newHash)
+    assert.deepEqual(transferSources(storage),{})
+})
+
+test('storage exhaustion keeps the original notes intact',()=>{
+    const store=new BrowserStorage()
+    linkReadingContent(store,oldKey,oldHash)
+    write(store,'bookmarks:'+oldKey,[note])
+    const original=store.setItem.bind(store)
+    store.setItem=(key,value)=>{
+        if(key==='reading-content:'+newKey)throw Error('quota')
+        original(key,value)
+    }
+    assert.throws(()=>linkReadingContent(store,newKey,oldHash),/quota/)
+    assert.deepEqual(read(store,'bookmarks:'+oldKey),[note])
+    assert.equal(store.has('bookmarks:'+newKey),false)
+})

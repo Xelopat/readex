@@ -23,13 +23,13 @@ import java.util.UUID;
 final class ReadingBackup extends WebViewClient {
     private static final String PAGE=ReaderActivity.ROOT+"/reading-backup.html";
     private static final List<String> ASSETS=Arrays.asList("/reading-backup.html","/reading-backup.js","/reader-appearance.js",
-        "/reading-palette.json","/i18n.js","/i18n/en.js","/i18n/ru.js");
+        "/"+ReadingAppearance.PALETTE,"/"+ReadingFonts.CATALOG,"/i18n.js","/i18n/en.js","/i18n/ru.js");
     private static String lastRestore;
     private final Context context;
     private final WebView view;
     private final Handler handler=new Handler(Looper.getMainLooper());
     private final Runnable timeout=()->finish(null);
-    private final String operation;
+    private final String operation, page;
     private final ValueCallback<String> complete;
     private boolean started,finished;
 
@@ -42,7 +42,7 @@ final class ReadingBackup extends WebViewClient {
     }
 
     static void transferSnapshot(Context context,ValueCallback<String> complete){
-        new ReadingBackup(context,"globalThis.transferSnapshot()",complete);
+        new ReadingBackup(context,"globalThis.transferSnapshot()",complete,true);
     }
 
     static void readBinding(Context context,String id,ValueCallback<String> complete){
@@ -81,7 +81,12 @@ final class ReadingBackup extends WebViewClient {
     static String lastRestore(){return lastRestore;}
 
     private ReadingBackup(Context context,String operation,ValueCallback<String> complete){
+        this(context,operation,complete,false);
+    }
+
+    private ReadingBackup(Context context,String operation,ValueCallback<String> complete,boolean transfer){
         this.context=context;
+        page=transfer?PAGE+"?transfer":PAGE;
         this.operation=operation;
         this.complete=complete;
         view=new WebView(context);
@@ -91,7 +96,7 @@ final class ReadingBackup extends WebViewClient {
         view.getSettings().setAllowContentAccess(false);
         view.setWebViewClient(this);
         handler.postDelayed(timeout,15000);
-        view.loadUrl(PAGE);
+        view.loadUrl(page);
     }
 
     @Override public boolean shouldOverrideUrlLoading(WebView view,WebResourceRequest request){return true;}
@@ -99,7 +104,7 @@ final class ReadingBackup extends WebViewClient {
     @Override public WebResourceResponse shouldInterceptRequest(WebView view,WebResourceRequest request){
         String path=request.getUrl().getPath();
         if("GET".equals(request.getMethod())&&path!=null&&ASSETS.contains(path)&&
-            (ReaderActivity.ROOT+path).equals(request.getUrl().toString())){
+            ((ReaderActivity.ROOT+path).equals(request.getUrl().toString())||page.equals(request.getUrl().toString()))){
             String mime=path.endsWith(".html")?"text/html":path.endsWith(".json")?"application/json":"application/javascript";
             try{
                 return new WebResourceResponse(mime,"UTF-8",context.getAssets().open(path.substring(1)));
@@ -109,16 +114,17 @@ final class ReadingBackup extends WebViewClient {
     }
 
     @Override public void onPageFinished(WebView view,String url){
-        if(started||finished||!PAGE.equals(url))return;
+        if(started||finished||!page.equals(url))return;
         started=true;
         runWhenReady();
     }
 
     private void runWhenReady(){
         if(finished)return;
-        view.evaluateJavascript("globalThis.readingBackupReady===true",ready->{
+        view.evaluateJavascript("globalThis.readingBackupReady",ready->{
             if(finished)return;
             if("true".equals(ready))view.evaluateJavascript(operation,this::finish);
+            else if("false".equals(ready))finish(null);
             else handler.postDelayed(this::runWhenReady,50);
         });
     }

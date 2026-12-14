@@ -185,7 +185,6 @@ final class LibraryNotes {
             content.setText(text);
             String detail=value.bookLabel();
             if(value.unlocated)detail+=" · "+getContext().getString(R.string.transfer_note_unlocated);
-            if(value.page>0)detail+=" · "+getContext().getString(R.string.notes_page,value.page);
             if(value.book==null)detail+=" · "+getContext().getString(R.string.notes_book_unavailable);
             book.setText(detail);
         }

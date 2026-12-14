@@ -92,13 +92,10 @@
     <string name="app_update_check_failed">Couldn’t check for updates. Check your connection and try again.</string>
     <string name="app_update_no_browser">No browser is available to download the update.</string>
     <string-array name="app_release_notes">
-        <item>Volumes expand below their series in the cover grid. Nearby covers stay in place.</item>
-        <item>The reader remembers how a book is split into pages and reuses that layout when you reopen it.</item>
-        <item>Preview catalog fonts before downloading them. Downloaded fonts work offline, and you can add your own fonts from files.</item>
-        <item>Paragraph and margin settings are always visible. You can reset individual settings and see the page-turn zones as you adjust their widths.</item>
-        <item>Expand series and groups in place in the library. You can pull to refresh immediately after leaving a book.</item>
-        <item>The library now offers a cover grid, a compact list, notes from all books, and connected folders.</item>
-        <item>Transfer settings and reading data, switch between recent books, and set a sleep timer for reading aloud.</item>
+        <item>Book statistics now include active reading time. Speed uses words between visible lines.</item>
+        <item>If your last book was renamed, you can select it again or return to the library.</item>
+        <item>Fixed backups and library notes. Changing the path of a book no longer duplicates its notes.</item>
+        <item>New long quotes are saved in full.</item>
     </string-array>
     <string name="launcher_icon">App icon</string>
     <string name="launcher_icon_bookshelf">Spines</string>

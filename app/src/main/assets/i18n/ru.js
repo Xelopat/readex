@@ -145,6 +145,8 @@ export default {
     "reading_time_remaining": "{0} до конца",
     "reading_speed": "{0} слов/мин",
     "reading_speed_open": "Показать статистику скорости",
+    "reading_elapsed": "Время чтения этой книги",
+    "reading_elapsed_short": "Меньше минуты",
     "reading_speed_title": "Скорость чтения",
     "reading_speed_overall": "Все книги",
     "reading_speed_book": "Эта книга",

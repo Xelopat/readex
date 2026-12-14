@@ -3,7 +3,7 @@ import {makeDocument} from './documents.js'
 import {imageBook} from './images.js'
 import {fileType,archiveEntries,chmBook,fb3Book} from './containers.js'
 import {PageNumbers,configurePaginator,measurePages,readPageLayout,savePageLayout} from './pagination.js'
-import {ReadingPace,averageReadingSpeed,typicalReadingSpeed,readingSpeedSamples,readingPercentile,readingTimeLabel} from './reading-pace.js'
+import {ReadingPace,ActiveReadingTime,elapsedLabel,typicalReadingSpeed,readingSpeedSamples,readingPercentile,readingTimeLabel} from './reading-pace.js'
 import {scrollGuard} from './scroll-guard.js'
 import {defaults,appearanceCatalog,normalizeOptions,layoutSettings,readerCss,backgroundStyle,darkTheme,fontStyle} from './reader-appearance.js'
 import {searchBook} from './reader-search.js'
@@ -53,9 +53,23 @@ let stageSize='', resizeTimer
 let pace,paceLayout,paceKey,paceScrollTimer,lastInput=-Infinity,scrollInputAt=-Infinity,foreground=true
 let waitForReadingMove=resuming==='1'
 const speedKey='reading-speed-v1'
-const bookSpeedKey=speedKey+':'+id
+let bookSpeedKey=speedKey+':'+id
 let readingSpeeds=readingSpeedSamples(stored(speedKey,[]))
-let bookReadingSpeeds=readingSpeedSamples(stored(bookSpeedKey,[])), sectionWords
+let bookReadingSpeeds=[],sectionWords,elapsed,elapsedStorageKey,elapsedTimer,speechActive=false
+function readingActive(){
+    return !!controller&&foreground&&!document.hidden&&!speechActive&&!rendering&&!navigationPending&&!sliderPreview&&
+        document.body.classList.contains('reading')&&!document.querySelector('dialog[open]')&&!punctuationSelection.isActive()
+}
+function syncElapsed(input=false,flush=false){
+    if(!elapsed||hasRestoredReadingBackup())return
+    const active=readingActive()
+    const value=elapsed.update(performance.now(),active,input)
+    if(active&&!elapsedTimer)elapsedTimer=setInterval(()=>syncElapsed(false,true),15000)
+    if(!active&&elapsedTimer){clearInterval(elapsedTimer);elapsedTimer=null}
+    if(flush||!active){
+        try{if(value>0)save(elapsedStorageKey,value)}catch(error){console.warn(error)}
+    }
+}
 let overlayOpen=false, screenOrientation=initialOrientation||'system', activeSearch
 let activePanel
 let chapterTargetsPromise,chapterPages=new Map(),chapterMarkSignature,chapterMarkTotal
@@ -67,6 +81,10 @@ let scrollLockedUntil=0
 const punctuationSelection=createPunctuationSelection($('punctuation-selection'),$('stage'),bookmarkSelectedText,syncDialogState)
 
 globalThis.setReadAloudActive=(active,timed)=>{
+    if(speechActive!==active){
+        speechActive=active
+        resetReadingInterval()
+    }
     $('read-aloud').querySelector('span').textContent=active?t('stop_reading'):t('read_aloud')
     $('sleep-timer').hidden=!active
     $('sleep-timer').querySelector('span').textContent=t(timed?'sleep_timer_on':'sleep_timer')
@@ -237,10 +255,10 @@ function trackFastScroll(surface){
     return {...tracker,connect}
 }
 
-function report(next,local=0,count){
+function report(next,local=0,count,range){
     const from=performance.now()-lastInput<1600&&!rendering?readingLocation():null
     position=inPages?{...next,layout:'pages'}:next
-    located={index:next.index,local:Math.floor(local),fraction:local-Math.floor(local)}
+    located={index:next.index,local:Math.floor(local),fraction:local-Math.floor(local),range}
     if(count)numbers?.update(next.index,count)
     reconcileFinished(from)
     paintPages()
@@ -280,7 +298,11 @@ function progressPercent(page,total){
     if(!page||!total)return null
     return Math.min(99,Math.floor(100*(page-1)/Math.max(1,total-1)))
 }
-function noteReadingInput(){lastInput=performance.now()}
+function noteReadingInput(){
+    const now=performance.now()
+    if(now-lastInput>500)syncElapsed(true)
+    lastInput=now
+}
 function noteScrollInput(){
     noteReadingInput()
     scrollInputAt=lastInput
@@ -292,14 +314,13 @@ function readingWordPosition(){
 }
 function trackReading(moved=false){
     const at=elapsedProgress()
-    if(!pace||!moved&&(pace.anchor||waitForReadingMove)||at==null||numbers.total==null||rendering||navigationPending||sliderPreview||
-        !foreground||document.hidden||!document.body.classList.contains('reading')||document.querySelector('dialog[open]'))return
+    if(!pace||!moved&&(pace.anchor||waitForReadingMove)||at==null||numbers.total==null||!readingActive())return
     if(waitForReadingMove){
         waitForReadingMove=false
         pace.reset()
     }
     const referenceSpeed=moved?typicalReadingSpeed(bookReadingSpeeds)??typicalReadingSpeed(readingSpeeds):null
-    const sample=pace.observe(at,performance.now(),moved,readingWordPosition(),referenceSpeed)
+    const sample=pace.observe(at,performance.now(),moved,readingWordPosition(),referenceSpeed,located.range)
     if(!sample)return
     save(paceKey,{layout:paceLayout,samples:pace.samples})
     if(sample.speed!=null){
@@ -319,6 +340,7 @@ function settleScrollPace(){
     paceScrollTimer=setTimeout(()=>trackReading(true),320)
 }
 function resetReadingInterval(restart=true){
+    syncElapsed()
     clearTimeout(paceScrollTimer)
     pace?.reset()
     scrollInputAt=-Infinity
@@ -331,7 +353,7 @@ function paintReadingTime(){
     const info=$('reading-time')
     info.hidden=!pace||document.body.classList.contains('reading')
     if(info.hidden)return
-    const speed=numbers?.words?typicalReadingSpeed(readingSpeeds):null
+    const speed=numbers?.words?(typicalReadingSpeed(bookReadingSpeeds)??typicalReadingSpeed(readingSpeeds)):null
     const words=speed==null?null:readingWordPosition()
     const totalWords=speed==null?null:numbers.totalWords
     const seconds=words!=null&&totalWords>words?60*(totalWords-words)/speed:
@@ -339,8 +361,10 @@ function paintReadingTime(){
     info.firstElementChild.textContent=readingTimeLabel(seconds)
 }
 function openReadingStats(){
-    const speed=averageReadingSpeed(readingSpeeds)
-    const bookSpeed=averageReadingSpeed(bookReadingSpeeds)
+    syncElapsed(false,true)
+    $('reading-elapsed').textContent=elapsedLabel(elapsed?.elapsed??0)
+    const speed=typicalReadingSpeed(readingSpeeds)
+    const bookSpeed=typicalReadingSpeed(bookReadingSpeeds)
     const format=value=>value==null?t('reading_speed_pending'):t('reading_speed',Math.round(value))
     $('reading-speed-overall').textContent=format(speed)
     $('reading-speed-book').textContent=format(bookSpeed)
@@ -537,9 +561,9 @@ function paintBookmarks(){
         const row=document.createElement('div'), jump=document.createElement('button'), remove=document.createElement('button')
         row.className='bookmark-entry'
         const place=bookmark.unlocated?t('bookmark_fragment_unlocated'):
-            bookmark.page?t('page_number',bookmark.page):t('section_number',bookmark.position.index+1)
+            (fixed||bookFixed)&&bookmark.page?t('page_number',bookmark.page):t('section_number',bookmark.position.index+1)
         const description=bookmark.note||bookmark.quote||place
-        jump.textContent=description
+        jump.textContent=description.length>200?description.slice(0,200).replace(/[\uD800-\uDBFF]$/,'')+'…':description
         if(description!==place){
             const detail=document.createElement('small')
             detail.textContent=place
@@ -579,7 +603,8 @@ function paintBookmarks(){
 function storeBookmark(bookmark){
     if(removedBookmark?.key===bookmarkKey())removedBookmark.index++
     const bookmarks=stored(bookmarkKey(),[])
-    bookmarks.unshift({...bookmark,bookTitle:$('title').textContent,bookAuthor:$('author').textContent})
+    const noteId=Array.from(crypto.getRandomValues(new Uint8Array(16)),b=>b.toString(16).padStart(2,'0')).join('')
+    bookmarks.unshift({...bookmark,noteId,bookTitle:$('title').textContent,bookAuthor:$('author').textContent})
     save(bookmarkKey(),bookmarks)
 }
 function addBookmark(){
@@ -596,7 +621,7 @@ function selectedExcerpt(doc){
     if(!text)return
     const range=selection.getRangeAt(0).cloneRange(),anchor=range.cloneRange()
     anchor.collapse(true)
-    return {range,anchor,quote:text.length>200?text.slice(0,200)+'…':text}
+    return {range,anchor,quote:text}
 }
 function excerptBookmark(nav,index,excerpt,offset,local){
     let cfi,highlightCfi
@@ -693,7 +718,7 @@ globalThis.setReaderForeground=visible=>{
     resumeReadingViewport()
     resetReadingInterval()
 }
-addEventListener('pagehide',checkpointReadingPosition)
+addEventListener('pagehide',()=>{syncElapsed(false,true);checkpointReadingPosition()})
 document.addEventListener('visibilitychange',()=>{
     if(document.hidden)waitForReadingMove=true
     resetReadingInterval()
@@ -1106,7 +1131,7 @@ async function paginated(at,overlap,opening){
             next.pageLayout=pageLayout
             next.pageAlignment=view.renderer.pageAlignment
         }
-        report(next,local,detail.pages)
+        report(next,local,detail.pages,detail.range)
     })
     if(!bookFixed){
         configurePaginator(view.renderer,css(false),view.clientWidth,settings)
@@ -1346,12 +1371,13 @@ async function continuous(at,opening,sectionHeights){
         const scrollHeight=host.offsetHeight
         const offset=Math.min(1,y/Math.max(1,scrollHeight))
         const doc=active.get(current)?.frame?.contentDocument
-        let cfi,anchorInset
+        let cfi,anchorInset,wordAnchor
         if(doc?.body && y<scrollHeight){
             for(const x of [settings.inline+4,settings.inline+20,settings.inline+45,settings.inline+90]){
                 const range=doc.caretRangeFromPoint?.(x,y+4)
                 if(range?.startContainer.nodeType!==3)continue
                 try{
+                    wordAnchor=range
                     cfi=nav.getCFI(current,range)
                     const rect=range.getBoundingClientRect()
                     if(rect.height)anchorInset=rect.top-y
@@ -1361,7 +1387,7 @@ async function continuous(at,opening,sectionHeights){
         }
         const screen=Math.max(1,canvas.clientHeight)
         const boundary=Math.round(y/screen)*screen
-        report({index:current,offset,cfi,anchorInset,scrollLayout,scrollHeight,scrollY:y},(Math.abs(y-boundary)<1?boundary:y)/screen)
+        report({index:current,offset,cfi,anchorInset,scrollLayout,scrollHeight,scrollY:y},(Math.abs(y-boundary)<1?boundary:y)/screen,undefined,wordAnchor)
     }
     async function goto(href){
         const resolved=await nav.resolveNavigation(href)
@@ -1774,6 +1800,7 @@ async function render(gesture,overlap,opening=false){
     if(rendering){renderQueued=true;return}
     punctuationSelection.dismiss()
     rendering=true
+    syncElapsed()
     const stage=$('stage')
     const previous=controller
     const outgoing=previous?[...stage.children]:[]
@@ -1835,6 +1862,7 @@ async function render(gesture,overlap,opening=false){
     }
     finally{
         rendering=false
+        syncElapsed()
         void resumeSpeechPosition()
         trackReading()
         if(renderQueued){
@@ -2023,6 +2051,10 @@ async function start(){
         }
     }
     await bindReadingContent(entry&&openingType==='pdf'?null:file,entry)
+    elapsedStorageKey='elapsed:'+key
+    elapsed=new ActiveReadingTime(stored(elapsedStorageKey,0))
+    if(entry)bookSpeedKey+=':'+entry
+    bookReadingSpeeds=readingSpeedSamples(stored(bookSpeedKey,[]))
     if(openingNote?.entry===(entry??'')&&openingNote.position){
         const target=openingNote.position
         const moved=['index','offset','cfi'].some(field=>position[field]!==target[field])

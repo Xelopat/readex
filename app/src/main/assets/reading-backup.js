@@ -1,6 +1,7 @@
 // The reader keeps these records in the shared WebView origin.
 export const readingBackupRevision='reading-backup-revision'
 const positionKey=/^(position:|bookmarks:position:)[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}(?::[\s\S]+)?$/
+const elapsedKey=/^elapsed:position:[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}(?::[\s\S]+)?$/
 const archiveKey=/^archive-entry:[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/
 const object=value=>value!==null&&typeof value==='object'&&!Array.isArray(value)
 const position=value=>object(value)&&Number.isSafeInteger(value.index)&&value.index>=0&&
@@ -12,36 +13,58 @@ const bookmark=value=>object(value)&&position(value.position)&&
     ['note','quote','highlightCfi','color','bookTitle','bookAuthor'].every(key=>value[key]==null||typeof value[key]==='string')&&
     (value.page==null||(Number.isSafeInteger(value.page)&&value.page>0))
 
-function isReadingKey(key){return positionKey.test(key)||archiveKey.test(key)}
+function isReadingKey(key){return positionKey.test(key)||archiveKey.test(key)||elapsedKey.test(key)}
 function valid(key,value){
+    if(elapsedKey.test(key))return Number.isSafeInteger(value)&&value>=0
     if(archiveKey.test(key))return typeof value==='string'&&value.length>0
     if(!positionKey.test(key))return false
     return key.startsWith('bookmarks:')?Array.isArray(value)&&value.every(bookmark):position(value)
+}
+
+// Reading positions remain per URI. For identical content only one URI owns
+// the notes, so a deleted note cannot reappear when opening the old path.
+const memberOf=key=>key.slice('position:'.length+36)
+function stageElapsed(storage,changes,from,to){
+    const value=Number(storage.getItem('elapsed:'+from))
+    const previous=Number(changes.has('elapsed:'+to)?changes.get('elapsed:'+to):storage.getItem('elapsed:'+to))
+    if(value>0&&Number.isSafeInteger(value))changes.set('elapsed:'+to,String(Math.max(value,previous||0)))
+}
+function relocateNotes(storage,changes,source,key){
+    const from='bookmarks:'+source,to='bookmarks:'+key
+    const raw=storage.getItem(from)
+    if(raw==null)return
+    const incoming=JSON.parse(raw)
+    const current=JSON.parse(changes.has(to)?changes.get(to):storage.getItem(to))??[]
+    if(!valid(from,incoming)||!valid(to,current))throw new Error('Invalid bookmark data')
+    changes.set(to,JSON.stringify(mergeBookmarks(incoming,current,true)))
+    changes.set(from,null)
 }
 
 export function linkReadingContent(storage,key,digest){
     if(!/^position:/.test(key)||!positionKey.test(key)||!/^[a-f0-9]{64}$/.test(digest))return
     const binding='reading-content:'+key
     const previousDigest=storage.getItem(binding)
-    if(previousDigest&&previousDigest!==digest){
+    const changes=new Map()
+    const changed=previousDigest&&previousDigest!==digest
+    if(changed){
         const detached='position:'+previousDigest.replace(/^(.{8})(.{4})(.{4})(.{4})(.{12}).*$/,'$1-$2-$3-$4-$5')
-        for(const prefix of ['', 'bookmarks:']){
+        for(const prefix of ['', 'bookmarks:', 'elapsed:']){
             const value=storage.getItem(prefix+key)
-            if(value!==null)storage.setItem(prefix+detached,value)
+            if(value!==null)changes.set(prefix+detached,value)
+            changes.set(prefix+key,null)
         }
-        storage.setItem('reading-source:'+previousDigest,detached)
-        storage.removeItem(key)
-        storage.removeItem('bookmarks:'+key)
+        changes.set('reading-source:'+previousDigest,detached)
     }
     const source=storage.getItem('reading-source:'+digest)
-    if(source&&source!==key&&positionKey.test(source)){
-        for(const prefix of ['', 'bookmarks:']){
-            const value=storage.getItem(prefix+source)
-            if(value!==null&&storage.getItem(prefix+key)===null)storage.setItem(prefix+key,value)
-        }
+    if(source&&source!==key&&positionKey.test(source)&&source.startsWith('position:')&&memberOf(source)===memberOf(key)){
+        const value=storage.getItem(source)
+        if(value!==null&&(changed||storage.getItem(key)===null))changes.set(key,value)
+        relocateNotes(storage,changes,source,key)
+        stageElapsed(storage,changes,source,key)
     }
-    storage.setItem(binding,digest)
-    storage.setItem('reading-source:'+digest,key)
+    changes.set(binding,digest)
+    changes.set('reading-source:'+digest,key)
+    writeChanges(storage,changes)
 }
 
 export function readBinding(storage,id){
@@ -64,13 +87,13 @@ export function relinkReading(storage,previous,replacement,entry,digest,exact,re
     const previousPosition=read(from)
     const previousNotes=read(bookmarks+from)??[]
     const linked=digest?storage.getItem('reading-source:'+digest):null
-    const alternate=linked&&linked!==to&&positionKey.test(linked)?linked:null
+    const alternate=linked&&linked!==to&&positionKey.test(linked)&&memberOf(linked)===suffix?linked:null
     const targetPosition=(different?null:read(to))??(alternate?read(alternate):null)
     const currentNotes=(different?null:read(bookmarks+to))??(alternate?read(bookmarks+alternate):null)??[]
     const changes=new Map([[readingBackupRevision,revision]])
     if(different){
         const detached='position:'+targetDigest.replace(/^(.{8})(.{4})(.{4})(.{4})(.{12}).*$/,'$1-$2-$3-$4-$5')
-        for(const prefix of ['',bookmarks]){
+        for(const prefix of ['',bookmarks,'elapsed:']){
             const value=storage.getItem(prefix+to)
             if(value!==null)changes.set(prefix+detached,value)
             changes.set(prefix+to,null)
@@ -86,12 +109,34 @@ export function relinkReading(storage,previous,replacement,entry,digest,exact,re
             unlocated:note.quote?.trim()?'search':'missing'}
     })
     if(notes.length||currentNotes.length)changes.set(bookmarks+to,JSON.stringify(mergeBookmarks(notes,currentNotes,false)))
+    if(exact&&from!==to){
+        stageElapsed(storage,changes,from,to)
+        if(digest&&storage.getItem('reading-content:'+from)===digest)changes.set(bookmarks+from,null)
+    }
+    if(alternate&&alternate!==from){
+        relocateNotes(storage,changes,alternate,to)
+        stageElapsed(storage,changes,alternate,to)
+    }
     if(entry)changes.set('archive-entry:'+replacement,entry)
     if(digest){
         changes.set(binding,digest)
         changes.set('reading-source:'+digest,to)
     }
     writeChanges(storage,changes)
+}
+
+// This lookup stays local. Only the matching reading records go into the ZIP.
+export function transferSources(storage){
+    const sources={}
+    const prefix='reading-source:'
+    for(let i=0;i<storage.length;i++){
+        const key=storage.key(i)
+        if(!key?.startsWith(prefix))continue
+        const digest=key.slice(prefix.length),source=storage.getItem(key)
+        if(/^[a-f0-9]{64}$/.test(digest)&&source?.startsWith('position:')&&positionKey.test(source)
+            &&storage.getItem('reading-content:'+source)===digest)sources[digest]=source
+    }
+    return sources
 }
 
 export function exportReadingBackup(storage){
@@ -107,7 +152,7 @@ export function exportReadingBackup(storage){
 }
 
 export function readLibraryNotes(storage){
-    const records={}
+    const records={}, groups=new Map()
     for(let i=0;i<storage.length;i++){
         const key=storage.key(i)
         if(!key?.startsWith('bookmarks:position:')||!positionKey.test(key))continue
@@ -115,15 +160,26 @@ export function readLibraryNotes(storage){
             const values=JSON.parse(storage.getItem(key))
             if(!Array.isArray(values))continue
             const notes=values.filter(value=>bookmark(value)&&(value.note?.trim()||value.quote?.trim()))
-            if(notes.length)records[key]=notes
+            if(!notes.length)continue
+            // Old releases copied notes for every URI. Group verified aliases
+            // without modifying the original storage during a read or export.
+            const path=key.slice('bookmarks:'.length)
+            const hash=storage.getItem('reading-content:'+path)
+            const group=hash?hash+memberOf(path):path
+            const prior=groups.get(group)
+            const primary=hash&&storage.getItem('reading-source:'+hash)===path
+            if(!prior)groups.set(group,{key,notes})
+            else if(primary)groups.set(group,{key,notes:mergeBookmarks(prior.notes,notes,true)})
+            else prior.notes=mergeBookmarks(notes,prior.notes,true)
         }catch{}
     }
+    for(const {key,notes} of groups.values())records[key]=notes
     return records
 }
 
 function mergeBookmarks(incoming,existing,preferLocal){
-    const signature=bookmark=>bookmark.transferId||JSON.stringify([bookmark.position.index,bookmark.position.offset,bookmark.position.cfi,
-        bookmark.page,bookmark.note,bookmark.quote,bookmark.highlightCfi])
+    const signature=bookmark=>bookmark.transferId||bookmark.noteId||JSON.stringify([bookmark.position.index,
+        bookmark.position.cfi||bookmark.position.offset,bookmark.note,bookmark.quote,bookmark.highlightCfi])
     const remaining=new Map()
     for(let i=incoming.length-1;i>=0;i--){
         const key=signature(incoming[i])
@@ -157,12 +213,13 @@ export function importReadingBackup(storage,records,revision,preferLocal=false){
     for(const [key,value] of Object.entries(records)){
         const previous=storage.getItem(key)
         let current
-        if(key.startsWith('bookmarks:')||preferLocal){
+        if(key.startsWith('bookmarks:')||elapsedKey.test(key)||preferLocal){
             try{current=JSON.parse(previous)}catch{}
         }
         let merged=value
         if(valid(key,current)){
             if(key.startsWith('bookmarks:'))merged=mergeBookmarks(value,current,preferLocal)
+            else if(elapsedKey.test(key))merged=Math.max(value,current)
             else if(preferLocal)merged=current
         }
         const next=JSON.stringify(merged)

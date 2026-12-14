@@ -47,7 +47,13 @@ final class BookMetadata {
 
     static InputStream open(Context context, Book book) throws IOException {
         if (!book.isDocument()) return new FileInputStream(book.location);
-        InputStream in = context.getContentResolver().openInputStream(Uri.parse(book.location));
+        InputStream in;
+        try {
+            in = context.getContentResolver().openInputStream(Uri.parse(book.location));
+        } catch (IllegalArgumentException missing) {
+            // A DocumentsProvider can reject the tree membership check after a rename.
+            throw new IOException("Document no longer available", missing);
+        }
         if (in == null) throw new FileNotFoundException();
         return in;
     }

@@ -1,6 +1,11 @@
 package ru.readex.reader;
 
 import android.content.Context;
+import android.content.pm.PackageManager;
+import android.content.pm.Signature;
+import android.os.Build;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
 import android.content.SharedPreferences;
 import android.net.Uri;
 import org.json.JSONException;
@@ -30,8 +35,26 @@ final class AppUpdates {
 
     private AppUpdates() {}
 
+    // SHA-256 of the signer of the original website releases, not a local debug key.
+    private static final String SITE_SIGNER = "63803cbf0cac02d18f515273cc8bb85017e0156915ece607929aa8ee0afce18e";
+    private static volatile Boolean compatibleSigner;
+
     static boolean supportsWebsiteUpdates(Context context) {
-        return !"com.android.vending".equals(context.getPackageManager().getInstallerPackageName(context.getPackageName()));
+        PackageManager manager=context.getPackageManager();
+        String name=context.getPackageName();
+        if ("com.android.vending".equals(manager.getInstallerPackageName(name))) return false;
+        if (compatibleSigner!=null) return compatibleSigner;
+        try {
+            Signature[] signatures=Build.VERSION.SDK_INT>=28
+                ?manager.getPackageInfo(name,PackageManager.GET_SIGNING_CERTIFICATES).signingInfo.getApkContentsSigners()
+                :manager.getPackageInfo(name,PackageManager.GET_SIGNATURES).signatures;
+            if(signatures==null||signatures.length!=1)return false;
+            byte[] digest=MessageDigest.getInstance("SHA-256").digest(signatures[0].toByteArray());
+            compatibleSigner=SITE_SIGNER.equals(BookContent.hex(digest));
+            return compatibleSigner;
+        } catch(PackageManager.NameNotFoundException|NoSuchAlgorithmException unavailable) {
+            return false;
+        }
     }
 
     static SharedPreferences preferences(Context context) {

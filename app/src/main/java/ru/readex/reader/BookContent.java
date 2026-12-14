@@ -80,11 +80,15 @@ final class BookContent {
             digest.update(buffer, 0, count);
             if (output != null) output.write(buffer, 0, count);
         }
-        StringBuilder hash = new StringBuilder(64);
-        for (byte value : digest.digest()) {
+        return new Fingerprint(hex(digest.digest()), length);
+    }
+
+    static String hex(byte[] bytes) {
+        StringBuilder hash = new StringBuilder(bytes.length*2);
+        for (byte value : bytes) {
             hash.append(HEX.charAt((value & 0xff) >>> 4)).append(HEX.charAt(value & 15));
         }
-        return new Fingerprint(hash.toString(), length);
+        return hash.toString();
     }
 
     static final class Fingerprint {

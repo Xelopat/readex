@@ -87,6 +87,8 @@ dialog::backdrop { background:#0007 }
 .reading-speed-values > div { background:var(--chip); padding:10px; border-radius:8px; }
 .reading-speed-values dt { color:var(--muted); font-size:13px; }
 .reading-speed-values dd { margin:4px 0 0; font-weight:650; font-variant-numeric:tabular-nums; }
+.reading-speed-values .elapsed-row { grid-column:1/-1; display:flex; align-items:center; justify-content:space-between; gap:8px; flex-wrap:wrap; }
+.reading-speed-values .elapsed-row dd { margin:0; }
 #reading-speed-comparison { color:var(--accent); margin:12px 0 0; }
 #reading-speed-rank { margin:0 0 6px; font-weight:650; }
 #reading-speed-meter { display:block; appearance:none; width:100%; height:4px; border:0; border-radius:2px; overflow:hidden; background:var(--line); }

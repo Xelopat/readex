@@ -9,10 +9,12 @@ import android.webkit.MimeTypeMap;
 import org.json.JSONArray;
 import org.json.JSONException;
 import java.io.File;
+import java.nio.charset.StandardCharsets;
 import java.util.Arrays;
 import java.util.HashSet;
 import java.util.Locale;
 import java.util.Set;
+import java.util.UUID;
 
 class Book {
     static final Set<String> FORMATS = new HashSet<>(Arrays.asList(
@@ -44,6 +46,8 @@ class Book {
         this.series=series;this.volume=volume;this.seriesKeyOverride=seriesKeyOverride;
         this.identity=physicalIdentity(location);
     }
+    String readerId(){return UUID.nameUUIDFromBytes(location.getBytes(StandardCharsets.UTF_8)).toString();}
+
     String displayTitle() {
         if (!title.isEmpty()) return title;
         String ext=extension(name);

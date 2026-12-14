@@ -35,6 +35,15 @@ final class BookEdits {
         }catch(JSONException ignored){return new JSONObject();}
     }
 
+    JSONObject transferFields(String identity){return fields(identity);}
+
+    boolean restoreTransferFields(String identity,JSONObject incoming){
+        if(incoming.length()==0)return false;
+        if(preferences.contains(identity))return !fields(identity).toString().equals(incoming.toString());
+        preferences.edit().putString(identity,incoming.toString()).apply();
+        return false;
+    }
+
     boolean hasDisplayEdits(String identity){
         if(!preferences.contains(identity))return false;
         JSONObject fields=fields(identity);

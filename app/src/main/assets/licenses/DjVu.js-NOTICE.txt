@@ -1,0 +1,8 @@
+DjVu.js decoder
+https://github.com/RussCoder/djvujs/tree/eca3e69c966f3b7fcf0453f39029bc1e409fea8a/library/src
+
+Pochitay adapted the decoder's ES module imports to work with explicit .js
+extensions in Android WebView. These modifications were recorded in the Pochitay
+repository on 2026-11-25 and are distributed in this application under GPL version 3
+or any later version. The original DjVu.js notices and GPL-2.0-or-later terms are
+preserved alongside the source files in app/src/main/assets/vendor/djvu.

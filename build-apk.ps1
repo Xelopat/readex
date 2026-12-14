@@ -1,7 +1,8 @@
 param(
     [string]$Sdk = $env:ANDROID_HOME,
     [string]$Jdk = $env:JAVA_HOME,
-    [string]$Kotlin
+    [string]$Kotlin,
+    [string]$DebugKeystore
 )
 $ErrorActionPreference = 'Stop'
 $PSNativeCommandUseErrorActionPreference = $true
@@ -19,6 +20,12 @@ $android = Join-Path $Sdk 'platforms/android-36/android.jar'
 $src = Join-Path $PSScriptRoot 'app/src/main'
 $pen = Join-Path $PSScriptRoot 'third_party/spen-remote-open'
 $signing = Join-Path $PSScriptRoot 'build/sdk'
+$keystore = Join-Path $signing 'readex-debug.jks'
+$keyAlias = 'readex'
+if ($DebugKeystore) {
+    $keystore = (Get-Item -LiteralPath $DebugKeystore).FullName
+    $keyAlias = 'androiddebugkey'
+}
 $work = Join-Path $PSScriptRoot 'build/sdk-open-spen'
 $out = Join-Path $PSScriptRoot 'build/outputs'
 $apkName = 'pochitay.apk'
@@ -73,11 +80,10 @@ foreach ($abi in $abis.Keys) {
 }
 & "$Jdk/bin/jar.exe" uf "$work/resources.apk" -C $work lib
 & "$tools/zipalign.exe" -f 4 "$work/resources.apk" "$work/aligned.apk"
-$keystore = "$signing/readex-debug.jks"
-if (!(Test-Path -LiteralPath $keystore)) {
-    & "$Jdk/bin/keytool.exe" -genkeypair -keystore $keystore -storepass android -keypass android -alias readex -dname 'CN=Readex Debug' -keyalg RSA -keysize 2048 -validity 3650
+if (!$DebugKeystore -and !(Test-Path -LiteralPath $keystore)) {
+    & "$Jdk/bin/keytool.exe" -genkeypair -keystore $keystore -storepass android -keypass android -alias $keyAlias -dname 'CN=Readex Debug' -keyalg RSA -keysize 2048 -validity 3650
 }
-& "$tools/apksigner.bat" sign --ks $keystore --ks-pass pass:android --key-pass pass:android --out "$out/$apkName" "$work/aligned.apk"
+& "$tools/apksigner.bat" sign --ks $keystore --ks-key-alias $keyAlias --ks-pass pass:android --key-pass pass:android --out "$out/$apkName" "$work/aligned.apk"
 & "$tools/apksigner.bat" verify "$out/$apkName"
 $notes = @{}
 foreach ($locale in @{ en = 'values'; ru = 'values-ru' }.GetEnumerator()) {

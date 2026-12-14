@@ -200,14 +200,14 @@ export function connectImageViewer(dialog,showDialog){
         image.removeAttribute('src')
     })
 
-    return source=>{
+    return (source,initialScale=1)=>{
         const embedded=source.localName==='svg'?source.querySelector('image'):null
         const src=source.currentSrc||source.src||embedded?.href?.baseVal
         if(dialog.open||!src)return false
         let url
         try{url=new URL(src,source.baseURI)}catch{return false}
         if(url.origin!==location.origin&&!['blob:','data:'].includes(url.protocol))return false
-        scale=1;x=0;y=0;width=0;height=0
+        scale=initialScale;x=0;y=0;width=0;height=0
         pointers.clear()
         lastTap=null
         tappedOutside=false

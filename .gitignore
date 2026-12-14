@@ -5,3 +5,5 @@ local.properties
 __pycache__/
 reference-apks/
 .cxx/
+*.keystore
+*.jks

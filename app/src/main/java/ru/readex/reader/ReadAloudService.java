@@ -9,6 +9,7 @@ import android.content.BroadcastReceiver;
 import android.content.Context;
 import android.content.Intent;
 import android.content.IntentFilter;
+import android.content.SharedPreferences;
 import android.media.AudioAttributes;
 import android.media.AudioFocusRequest;
 import android.media.AudioManager;
@@ -21,11 +22,15 @@ import android.os.Handler;
 import android.os.IBinder;
 import android.os.Looper;
 import android.os.PowerManager;
+import android.os.SystemClock;
 import android.speech.tts.TextToSpeech;
 import android.speech.tts.UtteranceProgressListener;
 import android.speech.tts.Voice;
 import android.util.Log;
 import android.widget.Toast;
+
+import org.json.JSONObject;
+import org.json.JSONException;
 
 import java.io.File;
 import java.io.FileInputStream;
@@ -35,18 +40,40 @@ import java.util.ArrayList;
 import java.util.Locale;
 
 public final class ReadAloudService extends Service {
-    static final String START="start", APPEND="append", FINISH="finish", STOP="stop";
+    static final String START="start", APPEND="append", FINISH="finish", STOP="stop", TIMER="timer";
     static final String STATUS="ru.readex.reader.READ_ALOUD_STATUS";
     private static final String TOGGLE="toggle", CHANNEL="read-aloud", TAG="ReadexReadAloud";
     private static final int NOTIFICATION=22;
     private static String activeBook;
+    private static SleepTimer timer;
+
+    static SleepTimer timerFor(String book){return reads(book)?timer:null;}
 
     static boolean reads(String book) { return activeBook!=null&&activeBook.equals(book); }
+
+    private static SharedPreferences positions(Context context){
+        return context.getSharedPreferences("read-aloud-position",Context.MODE_PRIVATE);
+    }
+
+    static String finishedPosition(Context context,String book){
+        return reads(book)?null:positions(context).getString(book,null);
+    }
+
+    static void clearFinishedPosition(Context context,String book,String session){
+        if(session==null||reads(book))return;
+        SharedPreferences saved=positions(context);
+        String position=saved.getString(book,null);
+        if(position==null)return;
+        try{
+            if(session.equals(new JSONObject(position).optString("session")))saved.edit().remove(book).apply();
+        }catch(JSONException ignored){}
+    }
 
     private final Handler main=new Handler(Looper.getMainLooper());
     private final ArrayDeque<Speech> queue=new ArrayDeque<>();
     private final Runnable speechTimeout=()->fail(getString(R.string.tts_timeout));
     private final Runnable inputTimeout=()->fail(getString(R.string.prepare_speech_failed));
+    private final Runnable sleepTimeout=this::checkSleepTimer;
     private final BroadcastReceiver headphones=new BroadcastReceiver(){
         @Override public void onReceive(Context context,Intent intent){
             Log.i(TAG,"Audio output disconnected");
@@ -61,14 +88,19 @@ public final class ReadAloudService extends Service {
     private TextToSpeech speech;
     private String session, title, utterance, language;
     private File synthesizing, ready, playingFile;
+    private Speech synthesizingSpeech, readySpeech, playingSpeech, lastSpoken;
     private MediaPlayer player;
     private boolean prepared, playerStarted;
     private boolean initialized, initFailed, playing, inputEnded, inputFailed, focused, focusInterrupted, foreground;
     private int sequence, state=-1;
 
     private static final class Speech {
-        final String text, language;
-        Speech(String text,String language){ this.text=text;this.language=language; }
+        final String text, language, entry, cfi;
+        final int index, chapter;
+        Speech(String text,String language,String entry,int index,int chapter,String cfi){
+            this.chapter=chapter;
+            this.text=text;this.language=language;this.entry=entry;this.index=index;this.cfi=cfi;
+        }
     }
 
     @Override public void onCreate(){
@@ -112,12 +144,15 @@ public final class ReadAloudService extends Service {
     @Override public int onStartCommand(Intent intent,int flags,int startId){
         String action=intent==null?null:intent.getAction();
         if(START.equals(action)){
+            saveSpokenPosition();
             clearAudio();
             queue.clear();
             inputEnded=inputFailed=false;
             sequence=0;
             session=intent.getStringExtra("session");
+            timer=new SleepTimer();
             activeBook=intent.getStringExtra("book");
+            if(activeBook!=null)positions(this).edit().remove(activeBook).apply();
             title=intent.getStringExtra("title");
             state=-1;
             media.setMetadata(new MediaMetadata.Builder().putString(MediaMetadata.METADATA_KEY_TITLE,title)
@@ -129,11 +164,24 @@ public final class ReadAloudService extends Service {
             advance();
         }else if(session==null){
             stopSelf(startId);
+        }else if(TIMER.equals(action)&&reads(intent.getStringExtra("book"))){
+            if(timer.expired(SystemClock.elapsedRealtime()))stopReading();
+            else{
+                timer.set(intent.getIntExtra(TIMER,SleepTimer.OFF),SystemClock.elapsedRealtime());
+                checkSleepTimer();
+                broadcastStatus();
+            }
         }else if(intent!=null&&session.equals(intent.getStringExtra("session"))){
             if(APPEND.equals(action)){
                 String locale=intent.getStringExtra("language");
+                String entry=intent.getStringExtra("entry");
+                int index=intent.getIntExtra("index",-1);
+                int chapter=intent.getIntExtra("chapter",index);
                 ArrayList<String> parts=intent.getStringArrayListExtra("parts");
-                if(!inputEnded&&parts!=null)for(String part:parts)queue.addLast(new Speech(part,locale));
+                ArrayList<String> anchors=intent.getStringArrayListExtra("anchors");
+                if(!inputEnded&&parts!=null&&anchors!=null&&parts.size()==anchors.size()&&entry!=null&&index>=0){
+                    for(int i=0;i<parts.size();i++)queue.addLast(new Speech(parts.get(i),locale,entry,index,chapter,anchors.get(i)));
+                }
                 advance();
             }else if(FINISH.equals(action)){
                 inputEnded=true;
@@ -146,8 +194,24 @@ public final class ReadAloudService extends Service {
         return START_NOT_STICKY;
     }
 
+    private void checkSleepTimer(){
+        main.removeCallbacks(sleepTimeout);
+        if(session==null||timer.mode()<=0)return;
+        long now=SystemClock.elapsedRealtime();
+        if(timer.expired(now))stopReading();
+        else main.postDelayed(sleepTimeout,timer.remaining(now));
+    }
+
+    private boolean reachesChapterEnd(Speech next){
+        return lastSpoken!=null&&next!=null&&timer.crossesChapter(lastSpoken.chapter,next.chapter);
+    }
+
     private void advance(){
         if(session==null||!playing||focusInterrupted)return;
+        // A paused device may have slept through the Handler deadline.
+        if(timer.expired(SystemClock.elapsedRealtime())){stopReading();return;}
+        if(player==null&&reachesChapterEnd(readySpeech!=null?readySpeech:
+                synthesizingSpeech!=null?synthesizingSpeech:queue.peekFirst())){stopReading();return;}
         // Keep the CPU awake through synthesis and player handoffs while the display is off.
         if(!wake.isHeld())wake.acquire(120_000);
         main.removeCallbacks(inputTimeout);
@@ -156,6 +220,7 @@ public final class ReadAloudService extends Service {
             if(!openAudio())return;
         }
         if(prepared&&!playerStarted){
+            if(reachesChapterEnd(playingSpeech)){stopReading();return;}
             if(!focused){
                 focused=audio.requestAudioFocus(focus)==AudioManager.AUDIOFOCUS_REQUEST_GRANTED;
                 if(!focused){pause();return;}
@@ -163,9 +228,11 @@ public final class ReadAloudService extends Service {
             wake.acquire(120_000);
             player.start();
             playerStarted=true;
+            lastSpoken=playingSpeech;
             publish(PlaybackState.STATE_PLAYING);
         }
-        if(initialized&&synthesizing==null&&ready==null&&!queue.isEmpty())synthesize(queue.removeFirst());
+        if(initialized&&synthesizing==null&&ready==null&&!queue.isEmpty()&&!reachesChapterEnd(queue.peekFirst()))
+            synthesize(queue.removeFirst());
         if(session==null||player!=null)return;
         if(synthesizing!=null){publish(PlaybackState.STATE_BUFFERING);return;}
         if(inputEnded&&queue.isEmpty()){
@@ -181,6 +248,8 @@ public final class ReadAloudService extends Service {
     private boolean openAudio(){
         playingFile=ready;
         ready=null;
+        playingSpeech=readySpeech;
+        readySpeech=null;
         MediaPlayer clip=new MediaPlayer();
         player=clip;
         clip.setAudioAttributes(attributes);
@@ -223,6 +292,7 @@ public final class ReadAloudService extends Service {
         }
         try{synthesizing=File.createTempFile("read-aloud-",".wav",getCacheDir());}
         catch(IOException e){fail(getString(R.string.prepare_speech_audio_failed));return;}
+        synthesizingSpeech=next;
         utterance=session+":"+(++sequence);
         wake.acquire(120_000);
         main.postDelayed(speechTimeout,120_000);
@@ -238,6 +308,8 @@ public final class ReadAloudService extends Service {
             utterance=null;
             ready=synthesizing;
             synthesizing=null;
+            readySpeech=synthesizingSpeech;
+            synthesizingSpeech=null;
             advance();
         }); }
         @Override public void onError(String id){ main.post(()->{
@@ -285,11 +357,13 @@ public final class ReadAloudService extends Service {
 
     private void closePlayer(){
         prepared=playerStarted=false;
+        playingSpeech=null;
         if(player!=null){ player.release();player=null; }
         if(playingFile!=null){ playingFile.delete();playingFile=null; }
     }
 
     private void clearAudio(){
+        main.removeCallbacks(sleepTimeout);
         main.removeCallbacks(speechTimeout);
         main.removeCallbacks(inputTimeout);
         utterance=null;
@@ -297,6 +371,7 @@ public final class ReadAloudService extends Service {
         closePlayer();
         if(synthesizing!=null){ synthesizing.delete();synthesizing=null; }
         if(ready!=null){ ready.delete();ready=null; }
+        synthesizingSpeech=readySpeech=null;
         abandonFocus();
         releaseWake();
     }
@@ -344,10 +419,20 @@ public final class ReadAloudService extends Service {
 
     private void broadcastStatus(){ sendBroadcast(new Intent(STATUS).setPackage(getPackageName())); }
 
+    private void saveSpokenPosition(){
+        if(activeBook==null||lastSpoken==null)return;
+        String position="{\"index\":"+lastSpoken.index+",\"entry\":"+JSONObject.quote(lastSpoken.entry)+
+            ",\"cfi\":"+JSONObject.quote(lastSpoken.cfi)+",\"session\":"+JSONObject.quote(session)+"}";
+        positions(this).edit().putString(activeBook,position).apply();
+        lastSpoken=null;
+    }
+
     private void stopReading(){
+        saveSpokenPosition();
         clearAudio();
         session=null;
         activeBook=null;
+        timer=null;
         playing=false;
         queue.clear();
         media.setActive(false);

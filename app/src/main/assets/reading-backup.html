@@ -1,0 +1,18 @@
+<!doctype html>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'unsafe-inline'; connect-src 'self'">
+<script type="module">
+    import {exportReadingBackup,importReadingBackup,readLibraryNotes,validateReadingBackup,readBinding,relinkReading} from './reading-backup.js'
+    import {defaults,appearanceCatalog} from './reader-appearance.js'
+    globalThis.exportReadingBackup=()=>exportReadingBackup(localStorage)
+    globalThis.readLibraryNotes=()=>readLibraryNotes(localStorage)
+    globalThis.transferSnapshot=()=>({defaults,catalog:appearanceCatalog,records:exportReadingBackup(localStorage)})
+    globalThis.validateReadingBackup=validateReadingBackup
+    globalThis.readBinding=id=>readBinding(localStorage,id)
+    globalThis.relinkReading=(...args)=>{relinkReading(localStorage,...args);return true}
+    globalThis.importReadingBackup=(records,revision,preferLocal)=>{
+        importReadingBackup(localStorage,records,revision,preferLocal)
+        return true
+    }
+    globalThis.readingBackupReady=true
+</script>

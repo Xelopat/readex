@@ -36,6 +36,33 @@ class Surface extends Activity {
     static final int PAPER = Color.rgb(245,248,249), INK = Color.rgb(25,36,44),
         MUTED = Color.rgb(77,92,102), GREEN = Color.rgb(36,86,113);
     ReadingAppearance appearance;
+    private static final int PICK_CARD_PHOTO=0x5ca1;
+    private IllustratedCard photoTarget;
+
+    void pickCardPhoto(IllustratedCard card){
+        photoTarget=card;
+        try{
+            Intent open=new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE)
+                .setType("image/*").addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+            if(Build.VERSION.SDK_INT>=33){
+                Intent picker=new Intent(android.provider.MediaStore.ACTION_PICK_IMAGES).setType("image/*");
+                if(picker.resolveActivity(getPackageManager())!=null)open=picker;
+            }
+            startActivityForResult(open,PICK_CARD_PHOTO);
+        }catch(android.content.ActivityNotFoundException|SecurityException failure){
+            photoTarget=null;
+            android.widget.Toast.makeText(this,R.string.read_image_failed,android.widget.Toast.LENGTH_SHORT).show();
+        }
+    }
+
+    @Override protected void onActivityResult(int requestCode,int resultCode,Intent data){
+        super.onActivityResult(requestCode,resultCode,data);
+        if(requestCode!=PICK_CARD_PHOTO)return;
+        IllustratedCard target=photoTarget;
+        photoTarget=null;
+        if(resultCode==RESULT_OK&&data!=null&&data.getData()!=null)
+            CardGallery.importPhoto(this,target,data.getData());
+    }
     private View surfaceRoot;
     private static int resumedSurfaces;
     private static long accumulatedForeground=-1,foregroundStarted;
@@ -193,6 +220,24 @@ class Surface extends Activity {
             @Override public void onScrollStateChanged(AbsListView view,int state){}
             @Override public void onScroll(AbsListView view,int first,int visible,int total){paintTree(view,true);}
         });
+    }
+
+    void setBarVisibility(boolean hideStatusBar,boolean hideNavigationBar){
+        if(Build.VERSION.SDK_INT<30){
+            View decor=getWindow().getDecorView();
+            int mask=View.SYSTEM_UI_FLAG_FULLSCREEN|View.SYSTEM_UI_FLAG_HIDE_NAVIGATION|View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY;
+            int flags=(hideStatusBar?View.SYSTEM_UI_FLAG_FULLSCREEN:0)|
+                (hideNavigationBar?View.SYSTEM_UI_FLAG_HIDE_NAVIGATION:0)|
+                (hideStatusBar||hideNavigationBar?View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY:0);
+            decor.setSystemUiVisibility((decor.getSystemUiVisibility()&~mask)|flags);
+            return;
+        }
+        WindowInsetsController controller=getWindow().getInsetsController();
+        if(controller==null)return;
+        controller.setSystemBarsBehavior(WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE);
+        int status=WindowInsets.Type.statusBars(),navigation=WindowInsets.Type.navigationBars();
+        if(hideStatusBar)controller.hide(status);else controller.show(status);
+        if(hideNavigationBar)controller.hide(navigation);else controller.show(navigation);
     }
 
     private void paintSurface(){

@@ -22,7 +22,7 @@ import java.util.UUID;
 /** Provides one-shot access to the reader's existing DOM storage on the UI thread. */
 final class ReadingBackup extends WebViewClient {
     private static final String PAGE=ReaderActivity.ROOT+"/reading-backup.html";
-    private static final List<String> ASSETS=Arrays.asList("/reading-backup.html","/reading-backup.js","/reader-appearance.js",
+    private static final List<String> ASSETS=Arrays.asList("/reading-backup.html","/reading-backup.js","/reading-journal.js","/reader-appearance.js",
         "/"+ReadingAppearance.PALETTE,"/"+ReadingFonts.CATALOG,"/i18n.js","/i18n/en.js","/i18n/ru.js");
     private static String lastRestore;
     private final Context context;
@@ -32,6 +32,10 @@ final class ReadingBackup extends WebViewClient {
     private final String operation, page;
     private final ValueCallback<String> complete;
     private boolean started,finished;
+
+    static void annualReading(Context context,ValueCallback<String> complete){
+        new ReadingBackup(context,"globalThis.annualReading()",complete);
+    }
 
     static void exportState(Context context,ValueCallback<String> complete){
         new ReadingBackup(context,"globalThis.exportReadingBackup()",complete);

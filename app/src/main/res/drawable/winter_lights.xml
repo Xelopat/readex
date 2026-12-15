@@ -1,0 +1,63 @@
+<animated-vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt">
+    <aapt:attr name="android:drawable">
+        <vector android:width="360dp" android:height="14dp"
+            android:viewportWidth="360" android:viewportHeight="14">
+            <path android:strokeColor="#aa53766b" android:strokeWidth="0.9"
+                android:pathData="M0,0q60,13 120,0q60,13 120,0q60,13 120,0" />
+            <path android:strokeColor="#9970917e" android:strokeWidth="2"
+                android:pathData="M12,2.34v2 M36,5.46v2 M60,6.5v2 M84,5.46v2 M108,2.34v2 M132,2.34v2 M156,5.46v2 M180,6.5v2 M204,5.46v2 M228,2.34v2 M252,2.34v2 M276,5.46v2 M300,6.5v2 M324,5.46v2 M348,2.34v2" />
+            <path android:name="gold" android:fillColor="#efa62c"
+                android:strokeColor="#27eca846" android:strokeWidth="3"
+                android:pathData="M12,3.34a2,2.45 0,1 0,0,4.9a2,2.45 0,1 0,0,-4.9Z
+                    M108,3.34a2,2.45 0,1 0,0,4.9a2,2.45 0,1 0,0,-4.9Z
+                    M204,6.46a2,2.45 0,1 0,0,4.9a2,2.45 0,1 0,0,-4.9Z
+                    M300,7.50a2,2.45 0,1 0,0,4.9a2,2.45 0,1 0,0,-4.9Z" />
+            <path android:name="red" android:fillColor="#d85142"
+                android:strokeColor="#27eca846" android:strokeWidth="3"
+                android:pathData="M36,6.46a2,2.45 0,1 0,0,4.9a2,2.45 0,1 0,0,-4.9Z
+                    M132,3.34a2,2.45 0,1 0,0,4.9a2,2.45 0,1 0,0,-4.9Z
+                    M228,3.34a2,2.45 0,1 0,0,4.9a2,2.45 0,1 0,0,-4.9Z
+                    M324,6.46a2,2.45 0,1 0,0,4.9a2,2.45 0,1 0,0,-4.9Z" />
+            <path android:name="teal" android:fillColor="#24937b"
+                android:strokeColor="#27eca846" android:strokeWidth="3"
+                android:pathData="M60,7.50a2,2.45 0,1 0,0,4.9a2,2.45 0,1 0,0,-4.9Z
+                    M156,6.46a2,2.45 0,1 0,0,4.9a2,2.45 0,1 0,0,-4.9Z
+                    M252,3.34a2,2.45 0,1 0,0,4.9a2,2.45 0,1 0,0,-4.9Z
+                    M348,3.34a2,2.45 0,1 0,0,4.9a2,2.45 0,1 0,0,-4.9Z" />
+            <path android:name="blue" android:fillColor="#577fd5"
+                android:strokeColor="#27eca846" android:strokeWidth="3"
+                android:pathData="M84,6.46a2,2.45 0,1 0,0,4.9a2,2.45 0,1 0,0,-4.9Z
+                    M180,7.50a2,2.45 0,1 0,0,4.9a2,2.45 0,1 0,0,-4.9Z
+                    M276,6.46a2,2.45 0,1 0,0,4.9a2,2.45 0,1 0,0,-4.9Z" />
+        </vector>
+    </aapt:attr>
+    <target android:name="gold">
+        <aapt:attr name="android:animation">
+            <objectAnimator android:propertyName="fillColor" android:valueType="colorType"
+                android:valueFrom="#efa62c" android:valueTo="#d74b62"
+                android:duration="1700" android:repeatCount="-1" android:repeatMode="reverse" />
+        </aapt:attr>
+    </target>
+    <target android:name="red">
+        <aapt:attr name="android:animation">
+            <objectAnimator android:propertyName="fillColor" android:valueType="colorType"
+                android:valueFrom="#d85142" android:valueTo="#497bd1"
+                android:duration="2050" android:repeatCount="-1" android:repeatMode="reverse" />
+        </aapt:attr>
+    </target>
+    <target android:name="teal">
+        <aapt:attr name="android:animation">
+            <objectAnimator android:propertyName="fillColor" android:valueType="colorType"
+                android:valueFrom="#24937b" android:valueTo="#efa525"
+                android:duration="1850" android:repeatCount="-1" android:repeatMode="reverse" />
+        </aapt:attr>
+    </target>
+    <target android:name="blue">
+        <aapt:attr name="android:animation">
+            <objectAnimator android:propertyName="fillColor" android:valueType="colorType"
+                android:valueFrom="#577fd5" android:valueTo="#2c9f7d"
+                android:duration="2170" android:repeatCount="-1" android:repeatMode="reverse" />
+        </aapt:attr>
+    </target>
+</animated-vector>

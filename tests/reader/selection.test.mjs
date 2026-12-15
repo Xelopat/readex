@@ -2,7 +2,14 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import {paintQuoteHighlights,quoteAtPoint} from '../../app/src/main/assets/reader-highlights.js'
 import {tapPageDirection} from '../../app/src/main/assets/reader-navigation.js'
-import {openingTokens,tokenAt,toolbarY,selectionBand,selectionSpeed,wordBoundary,refineBoundary,signedQuote} from '../../app/src/main/assets/reader-selection.js'
+import {openingTokens,tokenAt,toolbarY,selectionBand,selectionSpeed,wordBoundary,refineBoundary,signedQuote,quoteParts} from '../../app/src/main/assets/reader-selection.js'
+
+test('quote cards preserve dialogue breaks and omit missing attribution',()=>{
+    const text='— Неужели?\n\n— Именно.'
+    assert.deepEqual(quoteParts(text,'  Моя\n книга ','Имя\tФамилия'),{text,source:'Имя Фамилия, Моя книга'})
+    assert.deepEqual(quoteParts(text,null,''),{text,source:''})
+    assert.equal(quoteParts('  \n','Книга','Автор'),null)
+})
 
 test('shared quotes keep their lines and omit missing source fields',()=>{
     assert.equal(signedQuote('Один.\nДва.','Моя книга','Иван\nИванов'),'Один.\nДва.\n\n— Иван Иванов, Моя книга')

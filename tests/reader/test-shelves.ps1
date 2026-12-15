@@ -1,4 +1,5 @@
-param([Parameter(Mandatory=$true)][ValidatePattern('^emulator-\d+$')][string]$Serial)
+param([Parameter(Mandatory=$true)][ValidatePattern('^emulator-\d+$')][string]$Serial,
+      [string]$DebugKeystore="$env:USERPROFILE/.android/debug.keystore")
 $ErrorActionPreference='Stop'
 $env:ANDROID_SERIAL=$Serial
 if((adb shell getprop ro.kernel.qemu).Trim() -ne '1'){throw 'Use a disposable emulator.'}
@@ -8,7 +9,8 @@ function Confirm-AndroidTool {
 }
 $env:JAVA_HOME='C:/Program Files/Android/Android Studio/jbr'
 $env:Path="$env:JAVA_HOME/bin;"+$env:Path
-$sdk="$env:LOCALAPPDATA/Android/Sdk"
+$sdk=$env:ANDROID_HOME
+if(!$sdk){$sdk=Join-Path $env:USERPROFILE 'AppData/Local/Android/sdk'}
 $tools="$sdk/build-tools/36.0.0"
 $android="$sdk/platforms/android-36/android.jar"
 $work='build/shelf-test'
@@ -26,7 +28,7 @@ jar uf "$work/test.apk" -C $work classes.dex
 Confirm-AndroidTool
 & "$tools/zipalign.exe" -f 4 "$work/test.apk" "$work/aligned.apk"
 Confirm-AndroidTool
-& "$tools/apksigner.bat" sign --ks "$env:USERPROFILE/.android/debug.keystore" --ks-pass pass:android --out "$work/signed.apk" "$work/aligned.apk"
+& "$tools/apksigner.bat" sign --ks "$DebugKeystore" --ks-pass pass:android --out "$work/signed.apk" "$work/aligned.apk"
 Confirm-AndroidTool
 adb install --no-incremental -r "$work/signed.apk"
 Confirm-AndroidTool

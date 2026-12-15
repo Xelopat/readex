@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import {suggestedSpeed,screenSeconds,scrollFrameDue,scrollStep,scrollMotion} from '../../app/src/main/assets/auto-reading.js'
+import {suggestedSpeed,screenSeconds,scrollStep,scrollMotion} from '../../app/src/main/assets/auto-reading.js'
 
 test('auto-read uses 90% of the book median, then overall, then a cold-start pace',()=>{
     assert.equal(suggestedSpeed([240,260,650],[410,420]),234)
@@ -41,23 +41,12 @@ test('slow text moves on every frame across scroll commits and fractional pixel 
     }
 })
 
-test('auto-scroll cuts 120 Hz draws in half while preserving distance and regular cadence',()=>{
-    for(const [hz,drawRate] of [[30,30],[60,60],[75,75],[90,45],[120,60],[144,72]]){
-        let last,draws=0,distance=0
-        for(let i=0;i<=hz*10;i++){
-            const now=i*1000/hz
-            if(!scrollFrameDue(now,last))continue
-            if(last!=null){
-                const elapsed=now-last
-                assert.ok(Math.abs(elapsed-1000/drawRate)<1e-6)
-                distance+=scrollStep(elapsed,14,14).pixels
-                draws++
-            }
-            last=now
-        }
-        assert.equal(draws,drawRate*10)
-        assert.ok(Math.abs(distance-140)<1e-6)
+test('auto-scroll preserves speed as the system changes refresh rate mid-scroll',()=>{
+    let distance=0
+    for(const hz of [120,90,60,30,60,144]){
+        for(let i=0;i<hz;i++)distance+=scrollStep(1000/hz,14,14).pixels
     }
+    assert.ok(Math.abs(distance-84)<1e-6)
 })
 
 test('density changes ease in and a stalled frame cannot cause a large jump',()=>{

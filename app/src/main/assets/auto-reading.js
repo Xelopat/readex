@@ -77,13 +77,6 @@ export function scrollMotion(surface,layer){
     }
 }
 
-// Some WebViews keep delivering 120 Hz callbacks despite the window hint.
-// Skip the intervening callback, retaining its elapsed time for the next step.
-// A little tolerance avoids skipping frames on 60/75 Hz screens.
-export function scrollFrameDue(now,last){
-    return last==null||now-last>=12.5
-}
-
 export function scrollStep(elapsed,speed,target){
     // Ease toward the new text density. Never rush to catch up after a stall.
     const dt=Math.max(0,Math.min(elapsed,34))/1000
@@ -202,10 +195,6 @@ export function createAutoReading({preferences,save,context,screenWords,ready,en
             return
         }
         const tick=now=>{
-            if(!scrollFrameDue(now,last)){
-                frame=requestAnimationFrame(tick)
-                return
-            }
             if(!ready()||end()){stop();return}
             const step=scrollStep(now-(last??now),velocity,target)
             last=now

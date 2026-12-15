@@ -10,6 +10,7 @@ import android.view.*;
 import android.webkit.WebView;
 import android.widget.*;
 import org.json.JSONTokener;
+import org.json.JSONObject;
 import org.json.JSONException;
 
 /** Native actions stay outside the book frame. The page supplies geometry, never an intent. */
@@ -121,13 +122,20 @@ final class SelectionToolbar {
             });
             return;
         }
-        web.evaluateJavascript(TextActions.SHARE.equals(item.id)?"globalThis.sharedPassage?.()":"globalThis.selectedPassage?.()",json->{
+        boolean image=TextActions.CARD.equals(item.id);
+        String script=image?"globalThis.sharedPassage?.(true)":
+            TextActions.SHARE.equals(item.id)?"globalThis.sharedPassage?.()":"globalThis.selectedPassage?.()";
+        web.evaluateJavascript(script,json->{
             if(token!=generation||host.isFinishing()||host.isDestroyed()||json==null)return;
             try{
                 Object value=new JSONTokener(json).nextValue();
-                if(value instanceof String)actions.send(item,(String)value,()->{
+                Runnable done=()->{
                     if(token==generation)web.evaluateJavascript("globalThis.dismissPassage?.()",null);
-                });
+                };
+                if(image&&value instanceof JSONObject){
+                    JSONObject parts=(JSONObject)value;
+                    QuoteCard.show(host,parts.getString("text"),parts.getString("source"),done);
+                }else if(!image&&value instanceof String)actions.send(item,(String)value,done);
             }catch(JSONException ignored){}
         });
     }

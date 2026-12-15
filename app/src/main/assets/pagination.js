@@ -69,7 +69,7 @@ function validLayout(entry,numbers,scroll){
         if(scroll&&count>0&&(!Number.isFinite(entry.heights[i])||entry.heights[i]<=0))return false
     }
     return entry.marks.every(mark=>Array.isArray(mark)&&Number.isInteger(mark[0])&&mark[0]>=0&&mark[0]<length&&
-        Array.isArray(mark[1])&&mark[1].every(page=>Number.isSafeInteger(page)&&page>=0))
+        Array.isArray(mark[1])&&mark[1].every(page=>(scroll?Number.isFinite(page):Number.isSafeInteger(page))&&page>=0))
 }
 
 export function readPageLayout(key,numbers,scroll){
@@ -209,7 +209,7 @@ async function measureScrollChapter(host, section, style, width, height, prepare
         const sectionHeight = Math.max(60, doc.body.getBoundingClientRect().height)
         const chapterPages = measureChapterAnchors(targets, doc, anchor=>{
             const top=typeof anchor==='number'?anchor*sectionHeight:anchor?.getBoundingClientRect?.().top
-            return Number.isFinite(top)?Math.floor(Math.max(0,top)/height):null
+            return Number.isFinite(top)?Math.max(0,top)/height:null
         })
         const body=doc.body
         return {sectionHeight,chapterPages,stable:layoutSettled(doc),

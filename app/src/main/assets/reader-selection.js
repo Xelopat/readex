@@ -1,8 +1,13 @@
-export function signedQuote(text,title,author){
-    if(!text?.trim())return ''
+export function quoteParts(text,title,author){
+    if(!text?.trim())return null
     const clean=value=>(value??'').replace(/\s+/g,' ').trim()
     const source=[clean(author),clean(title)].filter(Boolean).join(', ')
-    return source?text.trim()+'\n\n— '+source:text
+    return {text:source?text.trim():text,source}
+}
+export function signedQuote(text,title,author){
+    const parts=quoteParts(text,title,author)
+    if(!parts)return ''
+    return parts.source?parts.text+'\n\n— '+parts.source:parts.text
 }
 
 // Some books put the initial in its own span. Keep DOM offsets (including soft

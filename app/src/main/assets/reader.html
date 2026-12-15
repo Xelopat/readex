@@ -31,8 +31,16 @@
 <div class="compact-progress"><progress id="compact-track" max="1" value="0" data-i18n-aria-label="reading_progress"></progress><button id="last-page-next" type="button" hidden data-i18n="next_volume"></button><span id="compact-page"></span></div>
 <button id="return-to-reading" type="button" data-i18n-aria-label="return_to_reading" data-i18n-aria-description="hold_to_hide" data-i18n-title="return_to_reading" hidden>
 <svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m9 5-5 5 5 5M4 10h10a4.5 4.5 0 0 1 0 9h-2"/></svg></button>
-<button id="reading-time" type="button" aria-haspopup="dialog" aria-controls="reading-stats" data-i18n-aria-description="reading_speed_open" hidden><span></span><svg viewBox="0 0 16 16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="m6 4 4 4-4 4"/></svg></button>
-<div class="page-line"><div class="page-slider-wrap"><div id="chapter-marks" aria-hidden="true"></div><input type="range" id="page-slider" min="1" max="1" value="1" data-i18n-aria-label="page_number_label" disabled></div><button id="position" data-i18n-aria-label="go_to_page" disabled>…</button></div>
+<button id="reading-time" type="button" aria-haspopup="dialog" aria-controls="reading-stats" data-i18n-aria-description="reading_speed_open" hidden>
+<span id="time-single"></span>
+<span id="time-pair" hidden>
+<span><span data-i18n="reading_chapter_left"></span><strong id="time-chapter"></strong></span>
+<span><span data-i18n="reading_book_left"></span><strong id="time-book"></strong></span>
+</span>
+<svg viewBox="0 0 16 16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="m6 4 4 4-4 4"/></svg></button>
+<div class="page-line">
+<div id="fine-pages" aria-hidden="true" hidden><span></span><span></span><strong></strong><span></span><span></span></div>
+<div class="page-slider-wrap"><div id="chapter-marks" aria-hidden="true"></div><input type="range" id="page-slider" min="1" max="1" value="1" data-i18n-aria-label="page_number_label" disabled></div><button id="position" data-i18n-aria-label="go_to_page" disabled>…</button></div>
 </footer>
 <section id="navigation" class="reader-dropdown" data-i18n-aria-label="search_and_navigation" hidden>
 <div class="menu-items"><button id="chapters" data-i18n="table_of_contents"></button><button id="jump-menu" data-i18n="go_to_page"></button></div>
@@ -72,13 +80,63 @@
 <div class="auto-actions"><button type="button" id="auto-stop" data-close data-i18n="auto_stop"></button><button type="button" id="auto-start"></button></div>
 </dialog>
 <dialog id="reading-stats" aria-labelledby="reading-stats-title">
-<div class="dialog-title"><strong id="reading-stats-title" data-i18n="reading_speed_title"></strong><button type="button" data-close data-i18n-aria-label="close"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><path d="m6 6 12 12M18 6 6 18"/></svg></button></div>
+<div class="dialog-title"><strong id="reading-stats-title" data-i18n="reading_speed_title"></strong>
+<button id="open-calendar" type="button" aria-haspopup="dialog" aria-controls="reading-calendar" data-i18n-aria-label="calendar_title" data-i18n-title="calendar_title">
+<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="16" rx="3"/><path d="M7.5 3v4m9-4v4M3 10h18m-13 5h2m4 0h2"/></svg>
+</button><button type="button" data-close data-i18n-aria-label="close"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><path d="m6 6 12 12M18 6 6 18"/></svg></button></div>
 <dl class="reading-speed-values">
 <div><dt data-i18n="reading_speed_overall"></dt><dd id="reading-speed-overall"></dd></div>
 <div><dt data-i18n="reading_speed_book"></dt><dd id="reading-speed-book"></dd></div>
-<div class="elapsed-row"><dt data-i18n="reading_elapsed"></dt><dd id="reading-elapsed"></dd></div>
 </dl>
+<button id="open-dates" type="button" aria-haspopup="dialog" data-i18n-aria-description="reading_dates">
+<span data-i18n="reading_elapsed"></span><strong id="reading-elapsed"></strong>
+<svg viewBox="0 0 16 16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="m6 4 4 4-4 4"/></svg>
+</button>
 <div id="reading-speed-comparison" hidden><p id="reading-speed-rank"></p><progress id="reading-speed-meter" max="1" value="0" aria-labelledby="reading-speed-rank"></progress></div>
+</dialog>
+<dialog id="reading-calendar" aria-labelledby="calendar-title">
+<div class="dialog-title">
+<button data-close type="button" data-i18n-aria-label="reading_speed_title"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m14 5-7 7 7 7"/></svg></button>
+<strong id="calendar-title" data-i18n="calendar_title"></strong>
+<button id="calendar-today" type="button" data-i18n="calendar_today"></button>
+</div>
+<div id="calendar-nav">
+<button id="month-prev" data-i18n-aria-label="calendar_prev"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m14 6-6 6 6 6"/></svg></button>
+<strong id="calendar-month" aria-live="polite"></strong>
+<button id="month-next" data-i18n-aria-label="calendar_next"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m10 6 6 6-6 6"/></svg></button>
+</div>
+<div id="calendar-grid" role="group" aria-labelledby="calendar-month"></div>
+<div id="calendar-period" role="group" data-i18n-aria-label="calendar_period">
+<button data-period="day" data-i18n="calendar_day"></button>
+<button data-period="week" data-i18n="calendar_week"></button>
+<button data-period="month" data-i18n="calendar_month"></button>
+</div>
+<div aria-live="polite">
+<div id="calendar-range"></div>
+<dl class="reading-speed-values">
+<div><dt data-i18n="calendar_time"></dt><dd id="calendar-duration"></dd></div>
+<div><dt data-i18n="calendar_speed"></dt><dd id="calendar-pace"></dd></div>
+</dl>
+<div id="calendar-trend"></div>
+</div>
+<button id="open-goal" type="button" aria-haspopup="dialog" aria-controls="goal-editor">
+<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><circle id="goal-ring" cx="12" cy="12" r="9" pathLength="100" transform="rotate(-90 12 12)"/><circle id="goal-center" cx="12" cy="12" r="4"/><path id="goal-check" d="m8 12 3 3 5-6"/></svg>
+<span id="goal-name" data-i18n="goal_title"></span><span id="goal-value"></span>
+<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg>
+</button>
+</dialog>
+<dialog id="goal-editor" aria-labelledby="goal-title">
+<div class="dialog-title">
+<strong id="goal-title" data-i18n="goal_title"></strong>
+<button type="button" data-close data-i18n-aria-label="close"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><path d="m6 6 12 12M18 6 6 18"/></svg></button>
+</div>
+<form id="goal-form" novalidate>
+<label for="goal-minutes"><span data-i18n="goal_minutes"></span>
+<input id="goal-minutes" type="number" inputmode="numeric" min="1" max="1440" step="1" required aria-describedby="goal-info"></label>
+<div id="goal-presets"><button type="button">15</button><button type="button">30</button><button type="button">45</button><button type="button">60</button></div>
+<p id="goal-info" data-i18n="goal_info"></p>
+<div id="goal-actions"><button type="button" id="goal-off" data-i18n="goal_off"></button><button type="submit" id="goal-save" data-i18n="goal_save"></button></div>
+</form>
 </dialog>
 <dialog id="bookmarks" aria-labelledby="bookmarks-title">
 <header class="dialog-title">

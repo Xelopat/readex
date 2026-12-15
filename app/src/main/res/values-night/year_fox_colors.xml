@@ -1,0 +1,10 @@
+<resources>
+    <color name="year_fox_bg">#151c27</color>
+    <color name="year_fox_base">#262e3b</color>
+    <color name="year_fox_bark">#dbb67c</color>
+    <color name="year_fox_twig">#b99a69</color>
+    <color name="year_fox_sun">#ffca73</color>
+    <color name="year_fox_page">#ffe3af</color>
+    <color name="year_fox_paper">#bc8a55</color>
+    <color name="year_fox_edge">#251a18</color>
+</resources>

@@ -244,7 +244,7 @@ final class LibraryTransfer {
 
     private static JSONObject remapStatus(JSONObject source,String from,String to) throws JSONException {
         JSONObject result = new JSONObject();
-        for (String prefix : Arrays.asList("progress:", "read:"))
+        for (String prefix : Arrays.asList("progress:", "read:", ReadingStatus.DATES))
             if (source.has(prefix+from)) result.put(prefix+to,source.get(prefix+from));
         return result;
     }
@@ -656,7 +656,7 @@ final class LibraryTransfer {
 
     private static void addStatus(Item item,Book book,JSONObject current,JSONObject incoming,boolean preferLocal) throws JSONException {
         String identity=book.identity;
-        if (!preferLocal || !current.has("progress:"+identity) && !current.has("read:"+identity)) {
+        if (!preferLocal || !current.has("progress:"+identity) && !current.has("read:"+identity) && !current.has(ReadingStatus.DATES+identity)) {
             JSONObject status=remapStatus(item.json.getJSONObject("status"),PORTABLE_STATUS,identity);
             for (Iterator<String> keys=status.keys();keys.hasNext();) {
                 String key=keys.next();

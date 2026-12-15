@@ -456,8 +456,13 @@ public final class ReadingSettingsActivity extends Surface {
         tabScroll[selectedSection]=scroll.getScrollY();
         showPage(next);
     }
+    private void previewBars(){
+        setBarVisibility(page==Page.DISPLAY&&settings.optBoolean("hideStatusBar"),
+            page==Page.DISPLAY&&settings.optBoolean("hideNavigationBar"));
+    }
     private void showPage(Page next){
         page=next;
+        if(page==Page.DISPLAY)previewBars();
         tabs.setVisibility(View.GONE);
         sections.setVisibility(View.GONE);
         detail.setVisibility(View.VISIBLE);
@@ -544,7 +549,9 @@ public final class ReadingSettingsActivity extends Surface {
             tapZoneEditor=null;
             zoneReset=null;
         }
+        boolean restoreBars=page==Page.DISPLAY;
         page=null;
+        if(restoreBars)previewBars();
         detail.removeAllViews();
         volumeHold=null;
         penSpeedRow=null;
@@ -1625,6 +1632,7 @@ public final class ReadingSettingsActivity extends Surface {
         try{settings.put(key,value);}
         catch(JSONException e){throw new IllegalArgumentException(e);}
         if("theme".equals(key)||"face".equals(key))applyAppearance(settings);
+        if("hideStatusBar".equals(key)||"hideNavigationBar".equals(key))previewBars();
         if("tapZones".equals(key)&&tapZoneEditor!=null){
             tapZoneEditor.setScheme(settings.optString(key));
             setResetEnabled(zoneReset,!tapZoneEditor.isDefault());
@@ -1657,6 +1665,7 @@ public final class ReadingSettingsActivity extends Surface {
     @Override protected void onResume(){
         super.onResume();
         onThemeClockChanged();
+        if(page==Page.DISPLAY)previewBars();
     }
     @Override protected void onDestroy(){
         if(speechDialog!=null)speechDialog.dismiss();

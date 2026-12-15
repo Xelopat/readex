@@ -1,5 +1,12 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="expand_shelf">Показать книги на полке «%1$s»</string>
+    <string name="collapse_shelf">Свернуть полку «%1$s»</string>
+    <string name="custom_order">Свой порядок</string>
+    <string name="choose_order_shelf">Выберите полку</string>
+    <string name="no_shelves_to_order">Для перестановки нужны хотя бы две книги на одной полке. Подойдут избранное, очередь, серия или группа.</string>
+    <string name="queue_number">Очередь №%1$d</string>
+    <string name="more_book_actions">Ещё</string>
     <string name="random_book">Случайная книга</string>
     <string name="random_unread">Случайная непрочитанная книга</string>
     <string name="no_unread">Здесь нет непрочитанных книг</string>
@@ -11,7 +18,7 @@
     <string name="shelf_move_up">Переместить выше</string>
     <string name="shelf_move_down">Переместить ниже</string>
     <string name="favorites">Избранное</string>
-    <string name="reading_queue">Что читать дальше</string>
+    <string name="reading_queue">Очередь чтения</string>
     <string name="favorite_add">В избранное</string>
     <string name="favorite_remove">Убрать из избранного</string>
     <string name="queue_add">В очередь чтения</string>
@@ -139,13 +146,55 @@
     <string name="download_app_update">Скачать обновление</string>
     <string name="app_update_check_failed">Не удалось проверить обновления. Проверьте подключение и попробуйте ещё раз.</string>
     <string name="app_update_no_browser">Браузер для скачивания обновления недоступен.</string>
+    <string name="reading_dates">Даты чтения</string>
+    <string name="reading_dates_empty">Пока нет дат чтения</string>
+    <string name="reading_first">Первое чтение</string>
+    <string name="reading_repeat">Перечитывание %1$d</string>
+    <string name="reading_started">Начало</string>
+    <string name="reading_ended">Завершение</string>
+    <string name="reading_days">Дней на книгу</string>
+    <string name="reading_unfinished">В процессе</string>
+    <string name="winter_effects">Зимнее оформление</string>
+    <string name="winter_snow">Падающий снег</string>
+    <string name="winter_lights">Новогодняя гирлянда</string>
+    <string name="year_review">Итоги года</string>
+    <string name="year_heading">Мой год в книгах</string>
+    <string name="year_time">Время чтения</string>
+    <string name="year_days">Дней с книгой</string>
+    <string name="year_books">Книг прочитано</string>
+    <string name="year_brand">Почитай</string>
+    <string name="year_hours">%1$d ч %2$02d мин</string>
+    <string name="year_minutes">%1$d мин</string>
+    <string name="year_short">Меньше минуты</string>
+    <string name="year_unwrap">Распаковать</string>
+    <string name="year_share">Поделиться</string>
+    <string name="year_loading">Готовим открытку…</string>
+    <string name="year_empty">Пока нет записей о чтении</string>
+    <string name="year_error">Не удалось загрузить итоги</string>
+    <string name="year_previous">Предыдущий год</string>
+    <string name="year_next">Следующий год</string>
+    <string name="year_fox">Лисичка на книге</string>
+    <string name="year_hills">Бумажные холмы</string>
+    <string name="year_coast">Маяк у моря</string>
+    <string name="year_window">Кот у окна</string>
+    <string name="card_gallery">Фоны открытки</string>
+    <string name="card_my_photo">Моё фото</string>
+    <string name="card_add_photo">Добавить фото</string>
+    <string name="card_delete_photo">Удалить фон из «Почитай»? Оригинал останется в галерее.</string>
+    <string name="year_switch">Нажмите, чтобы сменить рисунок</string>
     <string-array name="app_release_notes">
-        <item>Добавляйте книги в избранное и очередь «Что читать дальше». Меняйте порядок на полке, выбирайте случайную непрочитанную книгу и открывайте книги с главного экрана.</item>
+        <item>Выделите фразу и выберите «Ещё» → «Цитата картинкой». Коснитесь открытки для смены фона.</item>
+        <item>Для цитат и итогов года доступны маяк, кот у окна и свои фото. Листайте в обе стороны. Последний фон запоминается.</item>
+        <item>Номер в очереди виден рядом с книгой. В конце чтения можно открыть следующую книгу из очереди.</item>
+        <item>Итоги года — в настройках библиотеки. В «Виде библиотеки» можно отключить снег и гирлянду.</item>
+        <item>Время чтения книги открывает даты начала и завершения. Каждое перечитывание сохраняется отдельно.</item>
+        <item>Задайте цель в минутах по всем книгам. Календарь теперь открывается значком рядом с заголовком «Скорость чтения».</item>
+        <item>В окне скорости появился календарь чтения. Смотрите время и темп за день, неделю и месяц.</item>
+        <item>В меню чтения видно, сколько осталось до конца главы и книги. Разделители глав подстраиваются под ширину шкалы.</item>
+        <item>В сериях и группах обложки стоят ровно. На ползунке можно менять направление перемотки, сохраняя выбранную страницу.</item>
+        <item>В меню книги стало меньше команд. Загляните в очередь чтения или выберите «Свой порядок» в сортировке. Случайную книгу теперь можно узнать по обложке.</item>
         <item>Перетаскивайте книги за ручку на полке, а действия выделения текста — между разделами «На панели», «Ещё» и «Скрыто».</item>
-        <item>Сортируйте книги по дате добавления. Сохраняйте выбранные заметки и цитаты в TXT или Markdown. При отправке цитаты добавляются автор и название книги.</item>
-        <item>Автопрокрутка останавливается по касанию. При озвучке текст сдвигается плавнее. Открытие настроек голоса ставит чтение на паузу.</item>
-        <item>Справка и настройки озвучки теперь на вкладке «Управление» в настройках чтения. Перед сохранением можно прослушать пример с выбранной скоростью и высотой голоса.</item>
-        <item>Выбирайте стартовый экран в настройках библиотеки. В книге можно настроить озвучку и перенести голос касанием абзаца сбоку. После свайпа текст плавно вернётся к голосу через пять секунд. Исправлена вспышка подсветки перед первым словом.</item>
+        <item>Открывайте книги с главного экрана и добавляйте их в избранное.</item>
     </string-array>
     <string name="launcher_icon">Значок приложения</string>
     <string name="launcher_icon_bookshelf">Корешки</string>
@@ -475,6 +524,9 @@
     <string name="text_selection_copy">Копировать</string>
     <string name="text_selection_translate">Перевести</string>
     <string name="text_selection_share">Поделиться</string>
+    <string name="quote_card">Цитата картинкой</string>
+    <string name="quote_card_long">Цитата не помещается на открытке. Можно отправить её текстом или вернуться и выделить фрагмент покороче.</string>
+    <string name="quote_card_as_text">Отправить текстом</string>
     <string name="text_selection_more">Ещё</string>
     <string name="text_selection_reset">Вернуть исходные действия</string>
     <string name="text_selection_no_translation">Нет приложения для перевода. Можно отправить текст через «Поделиться».</string>

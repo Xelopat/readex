@@ -86,20 +86,57 @@ export async function collectChapterTargets(book){
     return targets
 }
 
-export function chapterMarkRatios(numbers,chapterPages){
-    const total=numbers?.total
-    if(!(total>1))return []
-    const pages=new Set()
-    for(const [index,locations] of chapterPages){
-        for(const local of locations){
-            const page=numbers.number(index,local)
-            if(page>1&&page<=total)pages.add(page)
-        }
+// Start-of-section marks need no DOM measurement. Older FB2 layouts may
+// contain only nested marks, so keep those and fill in missing starts.
+export function addChapterStarts(pages,targets,fixed=false){
+    for(const [index,anchors] of targets){
+        if(!fixed&&anchors.every(anchor=>typeof anchor==='function'))continue
+        const local=pages.get(index)??[]
+        if(!local.includes(0))pages.set(index,[0,...local])
     }
+}
+
+// These are the real TOC boundaries, including chapters too short to draw.
+// Build them once per layout, without walking all earlier sections per mark.
+export function chapterTimeline(numbers,chapterPages,heights=null,screenHeight=0){
+    if(!numbers?.total||!chapterPages.size)return []
+    const starts=[]
+    let page=0,word=0
+    for(const [index,count] of numbers.counts.entries()){
+        if(!count)continue
+        const words=numbers.words?.[index]
+        const span=heights?.[index]>0&&screenHeight>0?heights[index]/screenHeight:count
+        const localPages=chapterPages.get(index)
+        if(localPages)for(const local of [...new Set(localPages)].sort((a,b)=>a-b)){
+            if(!Number.isFinite(local)||local<0||local>=count)continue
+            starts.push({page:page+local,word:word!=null&&words!=null?
+                word+Math.round(words*Math.min(1,local/span)):null})
+        }
+        page+=count
+        word=word!=null&&words!=null?word+words:null
+    }
+    return starts
+}
+
+export function chapterMarkRatios(starts,total,width){
+    if(!(total>1)||!(width>0))return []
     const marks=[]
-    for(const page of [...pages].sort((a,b)=>a-b)){
-        const ratio=(page-1)/(total-1)
-        if(!marks.length||ratio-marks.at(-1)>=.012)marks.push(ratio)
+    for(const {page} of starts){
+        const ratio=page/(total-1)
+        if(ratio>(marks.at(-1)??0)&&ratio<1)marks.push(ratio)
     }
     return marks
+}
+
+// Each pair of neighbours shares a cut. Reduce both the gap and corner
+// radii in proportion to the shorter segment, without shifting the cut.
+export function chapterSegments(marks,width){
+    const points=[0,...marks,1]
+    const lengths=points.slice(1).map((end,i)=>end-points[i])
+    const edges=points.map((_,i)=>{
+        const shortest=Math.min(lengths[i-1]??Infinity,lengths[i]??Infinity)
+        const scale=Math.min(1,shortest*width/10)
+        return {gap:i===0||i===lengths.length?0:1.5*scale,radius:2*scale}
+    })
+    return lengths.map((length,i)=>({start:points[i],length,left:edges[i],right:edges[i+1]}))
 }

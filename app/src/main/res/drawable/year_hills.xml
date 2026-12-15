@@ -1,0 +1,132 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android" xmlns:aapt="http://schemas.android.com/aapt"
+    android:width="360dp" android:height="450dp" android:viewportWidth="720" android:viewportHeight="900">
+    <path android:fillColor="@color/year_hills_sky"
+        android:pathData="M0 0H720V900H0Z"/>
+    <group android:translateX="85" android:translateY="157">
+        <path android:fillColor="@color/year_hills_stars"
+            android:pathData="M0-7Q1 0 5 0 1 0 0 7-1 0-5 0-1 0 0-7"/>
+    </group>
+    <group android:translateX="646" android:translateY="301">
+        <path android:fillColor="@color/year_hills_stars"
+            android:pathData="M0-7Q1 0 5 0 1 0 0 7-1 0-5 0-1 0 0-7"/>
+    </group>
+    <group android:translateX="403" android:translateY="577">
+        <path android:fillColor="@color/year_hills_stars"
+            android:pathData="M0-7Q1 0 5 0 1 0 0 7-1 0-5 0-1 0 0-7"/>
+    </group>
+    <group android:translateX="185" android:translateY="543">
+        <path android:fillColor="@color/year_hills_stars"
+            android:pathData="M0-7Q1 0 5 0 1 0 0 7-1 0-5 0-1 0 0-7"/>
+    </group>
+    <path android:fillColor="@color/year_hills_dust"
+        android:pathData="M52 401h3v3h-3zM579 110h3v3h-3zM637 471h4v4h-4zM138 72h4v4h-4zM313 564h3v3h-3zM488 517h3v3h-3zM59 528h4v4h-4zM686 222h3v3h-3zM650 555h3v3h-3z"/>
+    <path android:fillColor="@color/year_hills_sun" android:fillAlpha=".07"
+        android:pathData="M558,585a44,44 0,1 0,88,0a44,44 0,1 0,-88,0Z"/>
+    <path
+        android:pathData="M575,585a27,27 0,1 0,54,0a27,27 0,1 0,-54,0Z">
+        <aapt:attr name="android:fillColor">
+            <gradient android:startX="602" android:startY="558" android:endX="602" android:endY="612">
+                <item android:offset="0" android:color="@color/year_hills_sun"/>
+                <item android:offset="1" android:color="#ffe4a9"/>
+            </gradient>
+        </aapt:attr>
+    </path>
+    <path android:fillColor="@color/year_hills_ridge"
+        android:pathData="M0 594Q95 575 147 604T270 621Q314 604 388 628T548 601Q644 589 720 566V710H0Z"/>
+    <path android:fillColor="@color/year_hills_hills"
+        android:pathData="M0 600Q126 574 213 628Q320 674 446 613T594 586L720 617V716H0Z"/>
+    <path android:fillColor="@color/year_hills_blue"
+        android:pathData="M0 633Q107 593 265 649Q361 680 527 627T720 597V725H0Z"/>
+    <group android:translateX="137" android:translateY="625" android:scaleX=".48" android:scaleY=".48">
+        <path android:fillColor="@color/year_hills_fir"
+            android:pathData="M-2 0v-12L-33-8q14-6 22-18l-17 2q13-9 19-17l-13 1q11-8 15-17l-10 2q13-14 17-34 5 21 16 32l-9-1q4 10 16 17l-14-1q6 10 18 16l-16 1q8 11 22 17L2-13V0Z"/>
+        <path android:fillColor="@color/year_hills_snow"
+            android:pathData="M0-89q-6 22-16 31l9-3 7-11 6 9 10 5Q5-71 0-89M-12-53l-10 12 11-2 9-9-1-5-7 6Zm17-3 5 11 14 5-11-11-1 2Zm-18 17-16 14q15-1 23-10l4-9-10 8Zm17 2 6 8 18 4-9-8-4 1-10-10Zm-16 15-11 5-11 10 17-4 13-9 2-7-11 8Zm20 1 9 10 17 3-10-7h-5l-13-11Z"/>
+    </group>
+    <group android:translateX="279" android:translateY="654" android:scaleX=".28" android:scaleY=".28">
+        <path android:fillColor="@color/year_hills_fir"
+            android:pathData="M-2 0v-12L-33-8q14-6 22-18l-17 2q13-9 19-17l-13 1q11-8 15-17l-10 2q13-14 17-34 5 21 16 32l-9-1q4 10 16 17l-14-1q6 10 18 16l-16 1q8 11 22 17L2-13V0Z"/>
+        <path android:fillColor="@color/year_hills_snow"
+            android:pathData="M0-89q-6 22-16 31l9-3 7-11 6 9 10 5Q5-71 0-89M-12-53l-10 12 11-2 9-9-1-5-7 6Zm17-3 5 11 14 5-11-11-1 2Zm-18 17-16 14q15-1 23-10l4-9-10 8Zm17 2 6 8 18 4-9-8-4 1-10-10Zm-16 15-11 5-11 10 17-4 13-9 2-7-11 8Zm20 1 9 10 17 3-10-7h-5l-13-11Z"/>
+    </group>
+    <group android:translateX="294" android:translateY="659" android:scaleX=".38" android:scaleY=".38">
+        <path android:fillColor="@color/year_hills_fir"
+            android:pathData="M-2 0v-12L-33-8q14-6 22-18l-17 2q13-9 19-17l-13 1q11-8 15-17l-10 2q13-14 17-34 5 21 16 32l-9-1q4 10 16 17l-14-1q6 10 18 16l-16 1q8 11 22 17L2-13V0Z"/>
+        <path android:fillColor="@color/year_hills_snow"
+            android:pathData="M0-89q-6 22-16 31l9-3 7-11 6 9 10 5Q5-71 0-89M-12-53l-10 12 11-2 9-9-1-5-7 6Zm17-3 5 11 14 5-11-11-1 2Zm-18 17-16 14q15-1 23-10l4-9-10 8Zm17 2 6 8 18 4-9-8-4 1-10-10Zm-16 15-11 5-11 10 17-4 13-9 2-7-11 8Zm20 1 9 10 17 3-10-7h-5l-13-11Z"/>
+    </group>
+    <group android:translateX="644" android:translateY="617" android:scaleX=".43" android:scaleY=".43">
+        <path android:fillColor="@color/year_hills_fir"
+            android:pathData="M-2 0v-12L-33-8q14-6 22-18l-17 2q13-9 19-17l-13 1q11-8 15-17l-10 2q13-14 17-34 5 21 16 32l-9-1q4 10 16 17l-14-1q6 10 18 16l-16 1q8 11 22 17L2-13V0Z"/>
+        <path android:fillColor="@color/year_hills_snow"
+            android:pathData="M0-89q-6 22-16 31l9-3 7-11 6 9 10 5Q5-71 0-89M-12-53l-10 12 11-2 9-9-1-5-7 6Zm17-3 5 11 14 5-11-11-1 2Zm-18 17-16 14q15-1 23-10l4-9-10 8Zm17 2 6 8 18 4-9-8-4 1-10-10Zm-16 15-11 5-11 10 17-4 13-9 2-7-11 8Zm20 1 9 10 17 3-10-7h-5l-13-11Z"/>
+    </group>
+    <group android:translateX="0" android:translateY="10">
+        <path android:fillColor="@color/year_hills_shade" android:fillAlpha=".1"
+            android:pathData="M-8 718Q189 662 360 791Q530 664 728 711V791C564 745 499 747 360 807C234 751 145 744-8 789Z"/>
+    </group>
+    <group android:translateX="0" android:translateY="4">
+        <path android:fillColor="@color/year_hills_shade" android:fillAlpha=".16"
+            android:pathData="M-8 718Q189 662 360 791Q530 664 728 711V791C564 745 499 747 360 807C234 751 145 744-8 789Z"/>
+    </group>
+    <group android:translateX="0" android:translateY="0">
+        <path
+            android:pathData="M-8 718Q189 662 360 791Q530 664 728 711V791C564 745 499 747 360 807C234 751 145 744-8 789Z">
+            <aapt:attr name="android:fillColor">
+                <gradient android:startX="0" android:startY="704" android:endX="0" android:endY="807">
+                    <item android:offset="0" android:color="@color/year_hills_leaf"/>
+                    <item android:offset=".45" android:color="@color/year_hills_cut"/>
+                    <item android:offset=".62" android:color="@color/year_hills_leaf"/>
+                    <item android:offset="1" android:color="@color/year_hills_cut"/>
+                </gradient>
+            </aapt:attr>
+        </path>
+    </group>
+    <path android:strokeColor="@color/year_hills_edge" android:strokeWidth="1.8"
+        android:pathData="M0 781Q186 722 360 804Q534 722 720 782M0 774Q188 713 360 802Q537 714 720 774"/>
+    <path android:fillColor="@color/year_hills_leaf" android:strokeColor="@color/year_hills_edge" android:strokeWidth="1.8"
+        android:pathData="M-2 699Q176 624 360 742Q515 622 722 689V767Q520 698 360 800Q196 698-2 767Z"/>
+    <path android:fillColor="@color/year_hills_deep" android:strokeColor="@color/year_hills_edge" android:strokeWidth="1.8"
+        android:pathData="M-2 665Q205 597 360 716Q567 593 722 647V754Q511 684 360 800Q201 679-2 755Z"/>
+    <path android:fillColor="@color/year_hills_blue" android:strokeColor="@color/year_hills_edge" android:strokeWidth="1.8"
+        android:pathData="M-2 648Q176 625 360 721Q545 613 722 629V716C592 676 463 678 360 798C241 664 97 682-2 716Z"/>
+    <path android:fillColor="@color/year_hills_snow" android:strokeColor="@color/year_hills_edge" android:strokeWidth="1.8"
+        android:pathData="M-2 631C123 609 283 632 360 694C465 638 589 581 722 611V678C536 635 417 693 360 799C297 693 189 637-2 681Z"/>
+    <path android:strokeColor="@color/year_hills_shade" android:strokeAlpha=".09" android:strokeWidth="8"
+        android:pathData="M722 683C536 640 417 698 360 799C297 698 189 642-2 686"/>
+    <path
+        android:pathData="M290 656Q335 672 360 694Q398 675 430 660L426 779L360 807L294 780Z">
+        <aapt:attr name="android:fillColor">
+            <gradient android:startX="290" android:startY="0" android:endX="430" android:endY="0">
+                <item android:offset="0" android:color="@color/year_hills_fold0"/>
+                <item android:offset=".49" android:color="@color/year_hills_fold1"/>
+                <item android:offset=".535" android:color="@color/year_hills_fold2"/>
+                <item android:offset="1" android:color="@color/year_hills_fold0"/>
+            </gradient>
+        </aapt:attr>
+    </path>
+    <path android:fillColor="@color/year_hills_hills"
+        android:pathData="M360 694Q414 665 487 637Q391 684 360 753Z"/>
+    <path android:fillColor="@color/year_hills_ridge"
+        android:pathData="M360 694Q314 657 232 639Q331 682 360 753Z"/>
+    <path android:fillColor="@color/year_hills_blue" android:fillAlpha=".32"
+        android:pathData="M15 653q26-7 58-8t58 2q-69 1-116 6M635 634q26-7 45-6l35 2q-33 0-80 4"/>
+    <group android:translateX="22" android:translateY="643" android:scaleX=".48" android:scaleY=".48">
+        <path android:fillColor="@color/year_hills_fir"
+            android:pathData="M-2 0v-12L-33-8q14-6 22-18l-17 2q13-9 19-17l-13 1q11-8 15-17l-10 2q13-14 17-34 5 21 16 32l-9-1q4 10 16 17l-14-1q6 10 18 16l-16 1q8 11 22 17L2-13V0Z"/>
+        <path android:fillColor="@color/year_hills_snow"
+            android:pathData="M0-89q-6 22-16 31l9-3 7-11 6 9 10 5Q5-71 0-89M-12-53l-10 12 11-2 9-9-1-5-7 6Zm17-3 5 11 14 5-11-11-1 2Zm-18 17-16 14q15-1 23-10l4-9-10 8Zm17 2 6 8 18 4-9-8-4 1-10-10Zm-16 15-11 5-11 10 17-4 13-9 2-7-11 8Zm20 1 9 10 17 3-10-7h-5l-13-11Z"/>
+    </group>
+    <group android:translateX="75" android:translateY="646" android:scaleX="1.05" android:scaleY="1.05">
+        <path android:fillColor="@color/year_hills_fir"
+            android:pathData="M-2 0v-12L-33-8q14-6 22-18l-17 2q13-9 19-17l-13 1q11-8 15-17l-10 2q13-14 17-34 5 21 16 32l-9-1q4 10 16 17l-14-1q6 10 18 16l-16 1q8 11 22 17L2-13V0Z"/>
+        <path android:fillColor="@color/year_hills_snow"
+            android:pathData="M0-89q-6 22-16 31l9-3 7-11 6 9 10 5Q5-71 0-89M-12-53l-10 12 11-2 9-9-1-5-7 6Zm17-3 5 11 14 5-11-11-1 2Zm-18 17-16 14q15-1 23-10l4-9-10 8Zm17 2 6 8 18 4-9-8-4 1-10-10Zm-16 15-11 5-11 10 17-4 13-9 2-7-11 8Zm20 1 9 10 17 3-10-7h-5l-13-11Z"/>
+    </group>
+    <group android:translateX="680" android:translateY="629" android:scaleX=".84" android:scaleY=".84">
+        <path android:fillColor="@color/year_hills_fir"
+            android:pathData="M-2 0v-12L-33-8q14-6 22-18l-17 2q13-9 19-17l-13 1q11-8 15-17l-10 2q13-14 17-34 5 21 16 32l-9-1q4 10 16 17l-14-1q6 10 18 16l-16 1q8 11 22 17L2-13V0Z"/>
+        <path android:fillColor="@color/year_hills_snow"
+            android:pathData="M0-89q-6 22-16 31l9-3 7-11 6 9 10 5Q5-71 0-89M-12-53l-10 12 11-2 9-9-1-5-7 6Zm17-3 5 11 14 5-11-11-1 2Zm-18 17-16 14q15-1 23-10l4-9-10 8Zm17 2 6 8 18 4-9-8-4 1-10-10Zm-16 15-11 5-11 10 17-4 13-9 2-7-11 8Zm20 1 9 10 17 3-10-7h-5l-13-11Z"/>
+    </group>
+</vector>

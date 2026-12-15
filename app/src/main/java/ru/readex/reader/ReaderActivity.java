@@ -32,7 +32,7 @@ import java.util.*;
 
 public class ReaderActivity extends Surface {
     static final String NEXT_VOLUME_ID="next-volume-id",NEXT_VOLUME_IDS="next-volume-ids",
-        NEXT_VOLUME_TITLES="next-volume-titles";
+        NEXT_VOLUME_TITLES="next-volume-titles",QUEUED_TITLE="queued-title";
     static final String OPEN_NOTE="open-note";
     static final int NEXT_VOLUME_RESULT=RESULT_FIRST_USER;
     static final int RECENT_BOOK_RESULT=RESULT_FIRST_USER+1;
@@ -76,8 +76,6 @@ public class ReaderActivity extends Surface {
     private SelectionToolbar selectionToolbar;
     private ActionMode readingSelection;
     private boolean readerForeground;
-    private boolean scrollRateRequested;
-    private float previousRefreshRate;
     private String readingBackupRevision;
     private ActionMode selectionOnTouchDown;
     private float selectionStartX,selectionStartY;
@@ -134,6 +132,9 @@ public class ReaderActivity extends Surface {
             }
         };
         web.setBackgroundColor(pageTone);root.addView(web,0);
+        if(Build.VERSION.SDK_INT>=29)web.addOnLayoutChangeListener((v,l,t,r,b,ol,ot,or,ob)->{
+            if(menuExpanded)updateSliderGestures();
+        });
         web.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
         readAloud=new ReadAloudBridge(this,web,book.identity,intent.getStringExtra("title"));
         readAloud.setVisible(readerForeground);
@@ -155,6 +156,7 @@ public class ReaderActivity extends Surface {
                 Uri uri=r.getUrl();
                 if(r.isForMainFrame() && "https".equals(uri.getScheme()) && HOST.equals(uri.getHost())){
                     if("/reader-ready".equals(uri.getPath())){
+                        readingStatus.opened(book.identity,"1".equals(uri.getQueryParameter("known")));
                         readerCanScroll="1".equals(uri.getQueryParameter("scrollable"));
                         android.util.Log.d("pochitay","Reader ready in "+(SystemClock.uptimeMillis()-openedAt)+" ms"+
                             ("1".equals(uri.getQueryParameter("prepared"))?" (prepared FB2)":"")+
@@ -165,6 +167,16 @@ public class ReaderActivity extends Surface {
                         readAloud.refresh();
                         syncReadingClock();
                         showBookFrame();
+                    }
+                    if(readerReady&&Objects.equals(readingBackupRevision,ReadingBackup.lastRestore())){
+                        if("/reader-cycle".equals(uri.getPath())){
+                            String event=uri.getQueryParameter("event");
+                            if("reread".equals(event)||"reread-finish".equals(event))readingStatus.reread(book.identity);
+                            if("finish".equals(event)||"reread-finish".equals(event))
+                                readingStatus.markFinished(Collections.singleton(book.identity));
+                        }
+                        if("/reader-dates".equals(uri.getPath())&&r.hasGesture())
+                            ReadingDatesDialog.show(ReaderActivity.this,readingStatus.dates(book.identity));
                     }
                     if("/reader-display".equals(uri.getPath()))showBookFrame();
                     if("/reader-opening".equals(uri.getPath())&&r.hasGesture())showOpeningBook();
@@ -189,10 +201,10 @@ public class ReaderActivity extends Surface {
                         String auto=uri.getQueryParameter("auto");
                         boolean scrolling=readerForeground&&"scroll".equals(auto);
                         readerSurface.setKeepScreenOn(scrolling||readerForeground&&"1".equals(auto));
-                        requestScrollRate(scrolling);
                         boolean expanded="1".equals(uri.getQueryParameter("menu"));
                         if(menuExpanded!=expanded){
                             menuExpanded=expanded;
+                            updateSliderGestures();
                             pageTurn.clear();
                         }
                         paintStatusIcons();
@@ -208,7 +220,6 @@ public class ReaderActivity extends Surface {
                         dialogOpen="1".equals(uri.getQueryParameter("open"));
                         if(dialogOpen){
                             readerSurface.setKeepScreenOn(false);
-                            requestScrollRate(false);
                             readingButtons.cancel();
                             if("1".equals(uri.getQueryParameter("image")))pageTurn.clear();
                         }
@@ -491,6 +502,7 @@ public class ReaderActivity extends Surface {
         String extension=Book.extension(book.name);
         String preparedKey=!revision.isEmpty()&&("fb2".equals(extension)||"fbz".equals(extension))?id+":"+revision:"";
         ArrayList<String> nextTitles=getIntent().getStringArrayListExtra(NEXT_VOLUME_TITLES);
+        String queued=getIntent().getStringExtra(QUEUED_TITLE);
         String note=getIntent().getStringExtra(OPEN_NOTE);
         getIntent().removeExtra(OPEN_NOTE);
         // A changed fragment alone keeps the existing reader document and its in-memory position.
@@ -504,7 +516,8 @@ public class ReaderActivity extends Surface {
             (getIntent().getBooleanExtra("metadataEdited",false)?"1":"0")+"&"+
             Uri.encode(new JSONArray(nextTitles==null?Collections.emptyList():nextTitles).toString())+"&"+
             (readingStatus.isRead(book.identity)?"1":"0")+"&"+preparedKey+"&"+revision+"&"+
-            (getIntent().getBooleanExtra("hasBookTitle",false)?"1":"0"));
+            (getIntent().getBooleanExtra("hasBookTitle",false)?"1":"0")+"&"+
+            (ReadingDates.complete(readingStatus.dates(book.identity))?"1":"0")+"&"+Uri.encode(queued==null?"":queued));
     }
     private String fileRevision(){
         if(book.isDocument())return "";
@@ -642,12 +655,7 @@ public class ReaderActivity extends Surface {
     private static boolean darkIcons(int color){return Color.luminance(color)>.179f;}
     private void applySystemBars(){
         if(Build.VERSION.SDK_INT<30){paintStatusIcons();return;}
-        WindowInsetsController controller=getWindow().getInsetsController();
-        if(controller==null)return;
-        controller.setSystemBarsBehavior(WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE);
-        int status=WindowInsets.Type.statusBars(),navigation=WindowInsets.Type.navigationBars();
-        if(hideStatusBar)controller.hide(status);else controller.show(status);
-        if(hideNavigationBar)controller.hide(navigation);else controller.show(navigation);
+        setBarVisibility(hideStatusBar,hideNavigationBar);
     }
     private void paintCoverTheme(){
         if(coverColor==PANEL_COLOR)return;
@@ -731,8 +739,34 @@ public class ReaderActivity extends Surface {
     private void syncReadingClock(){
         if(web!=null)web.evaluateJavascript("globalThis.setReadingClock?.("+activeAppMillis()+","+readerForeground+")",null);
     }
+    private void updateSliderGestures(){
+        if(Build.VERSION.SDK_INT<29||web==null)return;
+        // The range starts near the left Android Back gesture. Reserve only
+        // that end of the visible track, leaving the Home edge to the system.
+        int height=web.getHeight();
+        web.setSystemGestureExclusionRects(menuExpanded&&height>dp(48)?
+            Collections.singletonList(new Rect(dp(16),height-dp(46),dp(64),height-dp(8))):
+            Collections.emptyList());
+    }
+
+    private boolean systemGesture;
     @Override public boolean dispatchTouchEvent(MotionEvent event) {
         int action=event.getActionMasked();
+        // Keep the entire sequence out of WebView, even before Android claims Home.
+        if(action==MotionEvent.ACTION_DOWN){
+            View decor=getWindow().getDecorView();
+            WindowInsets insets=decor.getRootWindowInsets();
+            int bottom=0;
+            if(insets!=null&&Build.VERSION.SDK_INT>=30)
+                bottom=insets.getInsetsIgnoringVisibility(WindowInsets.Type.mandatorySystemGestures()).bottom;
+            else if(insets!=null&&Build.VERSION.SDK_INT>=29)
+                bottom=insets.getMandatorySystemGestureInsets().bottom;
+            systemGesture=bottom>0&&event.getY()>=decor.getHeight()-bottom;
+        }
+        if(systemGesture){
+            if(action==MotionEvent.ACTION_UP||action==MotionEvent.ACTION_CANCEL)systemGesture=false;
+            return true;
+        }
         if(readAloud!=null&&(action==MotionEvent.ACTION_DOWN||action==MotionEvent.ACTION_UP||action==MotionEvent.ACTION_CANCEL))
             readAloud.touch(action==MotionEvent.ACTION_DOWN);
         if(selectionToolbar!=null)selectionToolbar.touch(event);
@@ -849,20 +883,9 @@ public class ReaderActivity extends Surface {
         r.setResponseHeaders(Collections.singletonMap("Cache-Control","no-store"));return r;
     }
     private WebResourceResponse fail(int code){return new WebResourceResponse("text/plain","utf-8",code,"Unavailable",Collections.emptyMap(),new ByteArrayInputStream(new byte[0]));}
-    // Limit only the moving text. Taps, manual scrolling and page turns keep
-    // the normal window refresh rate, including after a background transition.
-    private void requestScrollRate(boolean enable){
-        if(enable==scrollRateRequested)return;
-        WindowManager.LayoutParams params=getWindow().getAttributes();
-        if(enable)previousRefreshRate=params.preferredRefreshRate;
-        scrollRateRequested=enable;
-        params.preferredRefreshRate=enable?60f:previousRefreshRate;
-        getWindow().setAttributes(params);
-    }
     @Override protected void onPause(){
         readerForeground=false;
         if(readAloud!=null)readAloud.setVisible(false);
-        requestScrollRate(false);
         if(readerSurface!=null)readerSurface.setKeepScreenOn(false);
         if(selectionToolbar!=null){
             selectionToolbar.invalidate();

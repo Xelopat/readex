@@ -27,9 +27,48 @@ import java.util.function.Consumer;
 final class LibraryCoverTile extends LinearLayout {
     private final Surface host;
     private final FrameLayout jacket;
-    private final ImageView cover,selection,disclosure;
+    private final ImageView cover,selection,disclosure,star;
     private final ImageButton actions;
-    private final TextView placeholder,title,byline;
+    private final TextView placeholder,byline;
+    private final QueueTitle heading;
+
+    static final class QueueTitle extends LinearLayout {
+        private final TextView title,number;
+        QueueTitle(Surface host,TextView title){
+            super(host);
+            this.title=title;
+            setBaselineAligned(false);
+            // Reserve room for the badge before ellipsizing long titles.
+            addView(title,new LayoutParams(-2,-2,1));
+            number=new TextView(host);
+            host.themedText(number,Surface.GREEN,Typeface.BOLD);
+            number.setTextSize(10);
+            number.setGravity(Gravity.CENTER);
+            number.setIncludeFontPadding(false);
+            number.setMinWidth(host.dp(17));
+            number.setPadding(host.dp(3),0,host.dp(3),0);
+            number.setSingleLine();
+            number.setMinHeight(host.dp(17));
+            host.bindAppearance(number,a->{
+                GradientDrawable disk=new GradientDrawable();
+                disk.setCornerRadius(host.dp(20));
+                disk.setColor(ReadingAppearance.mix(a.paper,a.accent,.14f));
+                number.setBackground(disk);
+            });
+            LayoutParams params=new LayoutParams(-2,-2);
+            params.setMarginStart(host.dp(5));
+            params.topMargin=host.dp(2);
+            addView(number,params);
+        }
+        void bind(String name,Integer rank){
+            title.setText(name);
+            number.setVisibility(rank==null?GONE:VISIBLE);
+            if(rank!=null){
+                number.setText(String.valueOf(rank));
+                number.setContentDescription(getResources().getString(R.string.queue_number,rank));
+            }
+        }
+    }
     private final ProgressBar progress;
     private final GradientDrawable backdrop=new GradientDrawable();
     private CoverStack collectionCovers;
@@ -86,6 +125,12 @@ final class LibraryCoverTile extends LinearLayout {
         selection.setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
         jacket.addView(selection,new FrameLayout.LayoutParams(host.dp(44),host.dp(44),Gravity.TOP|Gravity.END));
 
+        star=new ImageView(host);
+        star.setImageResource(R.drawable.library_star);
+        star.setScaleType(ImageView.ScaleType.CENTER);
+        star.setBackground(cornerControl(0xe2232926));
+        star.setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
+        jacket.addView(star,new FrameLayout.LayoutParams(host.dp(44),host.dp(44),Gravity.TOP|Gravity.START));
         disclosure=new ImageView(host);
         disclosure.setScaleType(ImageView.ScaleType.CENTER);
         disclosure.setImageResource(R.drawable.library_disclosure);
@@ -95,13 +140,14 @@ final class LibraryCoverTile extends LinearLayout {
         disclosure.setVisibility(GONE);
         jacket.addView(disclosure,new FrameLayout.LayoutParams(host.dp(44),host.dp(44),Gravity.TOP|Gravity.END));
 
-        title=text(14,Surface.INK,Typeface.BOLD);
+        TextView title=text(14,Surface.INK,Typeface.BOLD);
         title.setLines(2);
         title.setEllipsize(TextUtils.TruncateAt.END);
         title.setGravity(Gravity.TOP|Gravity.START);
-        LayoutParams heading=new LayoutParams(-1,-2);
-        heading.topMargin=host.dp(6);
-        addView(title,heading);
+        heading=new QueueTitle(host,title);
+        LayoutParams params=new LayoutParams(-2,-2);
+        params.topMargin=host.dp(6);
+        addView(heading,params);
         byline=text(12,Surface.MUTED,Typeface.NORMAL);
         byline.setMaxLines(2);
         byline.setEllipsize(TextUtils.TruncateAt.END);
@@ -134,15 +180,17 @@ final class LibraryCoverTile extends LinearLayout {
         selection.setImageTintList(ColorStateList.valueOf(selected?appearance.paper:Color.WHITE));
     }
 
-    void bind(Book book,String description,int percent,boolean selecting,boolean checked,CoverLoader covers,CatalogRules rules,
+    void bind(Book book,Integer rank,String description,int percent,boolean selecting,boolean checked,CoverLoader covers,CatalogRules rules,
               Runnable activate,Runnable select,Consumer<View> menu){
         collection=false;
+        star.setVisibility(GONE);
         placeholder.setVisibility(VISIBLE);
         disclosure.setVisibility(GONE);
         if(collectionCovers!=null)collectionCovers.setVisibility(GONE);
         String name=book.displayTitle();
         String progressLabel=percent==100?host.getString(R.string.finished):percent<0?"":percent+"%";
-        title.setText(name);
+        heading.bind(name,rank);
+        String spokenName=rank==null?name:name+", "+host.getString(R.string.queue_number,rank);
         byline.setMaxLines(2);
         byline.setText(description);
         placeholder.setText(book.type());
@@ -150,7 +198,7 @@ final class LibraryCoverTile extends LinearLayout {
         progress.setVisibility(percent>0?VISIBLE:GONE);
         selected=selecting&&checked;
         setActivated(selected);
-        setContentDescription(progressLabel.isEmpty()?name+", "+description:name+", "+description+", "+progressLabel);
+        setContentDescription(progressLabel.isEmpty()?spokenName+", "+description:spokenName+", "+description+", "+progressLabel);
         if(Build.VERSION.SDK_INT>=30)setStateDescription(selecting?host.getString(checked?R.string.book_selected:R.string.book_not_selected):null);
         actions.setVisibility(menu==null?GONE:VISIBLE);
         if(menu!=null){
@@ -167,12 +215,13 @@ final class LibraryCoverTile extends LinearLayout {
         covers.bind(cover,book,rules);
     }
 
-    void bindCollection(String name,boolean group,boolean special,List<Book> books,boolean selecting,int selectedCount,boolean files,CoverLoader covers,CatalogRules rules,
+    void bindCollection(String name,boolean group,String specialKey,List<Book> books,boolean selecting,int selectedCount,boolean files,CoverLoader covers,CatalogRules rules,
                         Runnable open,Runnable longOpen){
         collection=true;
+        boolean special=specialKey!=null;
         selected=selecting&&selectedCount==books.size();
         setActivated(selected);
-        title.setText(name);
+        heading.bind(name,null);
         String kind=host.getString(group?R.string.group:R.string.series);
         String count=host.getString(files?R.string.files_count:group?R.string.books_count:R.string.volumes_count,books.size());
         String summary=selectedCount>0?host.getString(R.string.collection_selected_count,count,selectedCount):count;
@@ -197,6 +246,8 @@ final class LibraryCoverTile extends LinearLayout {
         collectionCovers.setVisibility(VISIBLE);
         collectionCovers.bind(books,covers,rules);
         disclosure.setVisibility(selecting?GONE:VISIBLE);
+        star.setVisibility(LibraryShelves.FAVORITES.equals(specialKey)?VISIBLE:GONE);
+        star.bringToFront();
         disclosure.bringToFront();
         selection.bringToFront();
         setOnClickListener(view->open.run());
@@ -205,8 +256,6 @@ final class LibraryCoverTile extends LinearLayout {
     }
 
     private static final class WidthCropCover extends ImageView {
-        private Runnable onImage;
-        private boolean hasImage;
         WidthCropCover(Surface host){
             super(host);
             setScaleType(ScaleType.MATRIX);
@@ -216,9 +265,7 @@ final class LibraryCoverTile extends LinearLayout {
 
         @Override public void setImageBitmap(Bitmap bitmap){
             super.setImageBitmap(bitmap);
-            hasImage=bitmap!=null;
             fitCoverWidth();
-            if(onImage!=null)onImage.run();
         }
 
         @Override protected void onSizeChanged(int width,int height,int oldWidth,int oldHeight){
@@ -238,43 +285,56 @@ final class LibraryCoverTile extends LinearLayout {
         }
     }
 
-    private static final class CoverStack extends ViewGroup {
-        private final WidthCropCover front,back;
+    static final class CoverStack extends ViewGroup {
+        private final boolean small,diagonal;
+        private final ImageView front,back;
         private final TextView fallback;
 
-        CoverStack(Surface host){
+        CoverStack(Surface host){this(host,false);}
+        CoverStack(Surface host,boolean small){this(host,small,false);}
+        static CoverStack forReview(Surface host){return new CoverStack(host,true,true);}
+        private CoverStack(Surface host,boolean small,boolean diagonal){
             super(host);
+            this.small=small;
+            this.diagonal=diagonal;
             setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
-            back=new WidthCropCover(host);
-            front=new WidthCropCover(host);
-            addCard(host,back).setRotation(8f);
+            back=new ImageView(host);
+            front=new ImageView(host){
+                @Override public void setImageBitmap(Bitmap bitmap){
+                    super.setImageBitmap(bitmap);
+                    fallback.setVisibility(bitmap==null?VISIBLE:GONE);
+                }
+            };
+            addCard(host,back);
             FrameLayout jacket=addCard(host,front);
             fallback=new TextView(host);
             host.themedText(fallback,Surface.INK,Typeface.BOLD);
-            fallback.setTextSize(13);
+            fallback.setTextSize(small?10:13);
             fallback.setGravity(Gravity.CENTER);
-            fallback.setPadding(host.dp(6),0,host.dp(6),0);
+            if(!small)fallback.setPadding(host.dp(6),0,host.dp(6),0);
             fallback.setMaxLines(4);
             fallback.setEllipsize(TextUtils.TruncateAt.END);
             jacket.addView(fallback,new FrameLayout.LayoutParams(-1,-1));
-            front.onImage=back.onImage=()->fallback.setVisibility(
-                !front.hasImage&&!back.hasImage?VISIBLE:GONE);
         }
 
-        private FrameLayout addCard(Surface host,WidthCropCover image){
+        private FrameLayout addCard(Surface host,ImageView image){
             FrameLayout frame=new FrameLayout(host);
             GradientDrawable edge=new GradientDrawable();
-            edge.setCornerRadius(host.dp(5));
+            edge.setCornerRadius(host.dp(small?3:5));
             frame.setBackground(edge);
             frame.setClipToOutline(true);
-            edge.setColor(Color.TRANSPARENT);
+            host.bindAppearance(frame,a->edge.setColor(ReadingAppearance.mix(a.paper,a.accent,image==back?.28f:.11f)));
+            image.setScaleType(ImageView.ScaleType.CENTER_CROP);
+            if(image==back){
+                image.setColorFilter(0x33000000,android.graphics.PorterDuff.Mode.SRC_ATOP);
+            }
             frame.addView(image,new FrameLayout.LayoutParams(-1,-1));
             addView(frame);
             return frame;
         }
 
         void bind(List<Book> books,CoverLoader covers,CatalogRules rules){
-            fallback.setText(books.get(0).displayTitle());
+            fallback.setText(small?books.get(0).type():books.get(0).displayTitle());
             getChildAt(0).setVisibility(books.size()>1?VISIBLE:GONE);
             if(books.size()>1)covers.bind(back,books.get(1),rules);
             else{
@@ -287,16 +347,34 @@ final class LibraryCoverTile extends LinearLayout {
 
         @Override protected void onMeasure(int widthSpec,int heightSpec){
             int width=MeasureSpec.getSize(widthSpec),height=MeasureSpec.getSize(heightSpec);
-            int cardWidth=MeasureSpec.makeMeasureSpec(Math.round(width*.74f),MeasureSpec.EXACTLY);
-            int cardHeight=MeasureSpec.makeMeasureSpec(Math.round(height*.74f),MeasureSpec.EXACTLY);
-            for(int i=0;i<getChildCount();i++)getChildAt(i).measure(cardWidth,cardHeight);
+            // The review offsets two equal covers. Library stacks still
+            // peek out at the side, inset at both ends.
+            int cardWidth=Math.round(width*(small?.80f:.76f));
+            int cardHeight=Math.round(height*(small?.85f:.76f));
+            measureCard(getChildAt(1),cardWidth,cardHeight);
+            measureCard(getChildAt(0),diagonal?cardWidth:Math.round(cardWidth*.87f),
+                diagonal?cardHeight:Math.round(cardHeight*.87f));
             setMeasuredDimension(width,height);
+        }
+
+        private void measureCard(View card,int width,int height){
+            card.measure(MeasureSpec.makeMeasureSpec(width,MeasureSpec.EXACTLY),
+                MeasureSpec.makeMeasureSpec(height,MeasureSpec.EXACTLY));
         }
 
         @Override protected void onLayout(boolean changed,int left,int top,int right,int bottom){
             int width=right-left,height=bottom-top;
-            place(getChildAt(0),Math.round(width*.18f),Math.round(height*.085f));
-            place(getChildAt(1),Math.round(width*(getChildAt(0).getVisibility()==GONE?.13f:.06f)),Math.round(height*.17f));
+            View rear=getChildAt(0),first=getChildAt(1);
+            if(diagonal&&rear.getVisibility()==VISIBLE){
+                int inset=Math.round(height*.02f);
+                place(rear,width-rear.getMeasuredWidth(),inset);
+                place(first,0,height-inset-first.getMeasuredHeight());
+                return;
+            }
+            int inset=small?0:Math.round(width*.035f);
+            place(rear,width-inset-rear.getMeasuredWidth(),(height-rear.getMeasuredHeight())/2);
+            place(first,rear.getVisibility()==GONE?(width-first.getMeasuredWidth())/2:inset,
+                (height-first.getMeasuredHeight())/2);
         }
 
         private void place(View card,int x,int y){

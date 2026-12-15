@@ -11,7 +11,7 @@ import java.util.function.Consumer;
 
 /** Device-local bindings. Never deserialize or launch arbitrary components from a book or a backup. */
 final class TextActions {
-    static final String BOOKMARK="bookmark", COPY="copy", TRANSLATE="translate", SHARE="share", WEB="web";
+    static final String BOOKMARK="bookmark", COPY="copy", TRANSLATE="translate", SHARE="share", WEB="web", CARD="quote-card";
     private static final String PREFS="selection-toolbar", SLOTS="slots", HIDDEN="hidden", TRANSLATOR="translator";
     private final SharedPreferences prefs;
     private final Set<String> hidden;
@@ -59,6 +59,7 @@ final class TextActions {
         builtin(TRANSLATE,R.string.text_selection_translate,R.drawable.selection_translate);
         builtin(SHARE,R.string.text_selection_share,R.drawable.library_share);
         builtin(WEB,R.string.text_selection_web,R.drawable.selection_search);
+        builtin(CARD,R.string.quote_card,R.drawable.selection_card);
         more=new Item("more",host.getString(R.string.text_selection_more),R.drawable.library_more,null);
         PackageManager pm=host.getPackageManager();
         List<ResolveInfo> apps=pm.queryIntentActivities(processText(),PackageManager.MATCH_DEFAULT_ONLY);

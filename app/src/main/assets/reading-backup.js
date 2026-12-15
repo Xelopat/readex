@@ -1,3 +1,5 @@
+import {annualReading,ReadingJournal,isJournalKey,validDay,mergeDay,goalKey,validGoal} from './reading-journal.js'
+
 // The reader keeps these records in the shared WebView origin.
 export const readingBackupRevision='reading-backup-revision'
 const positionKey=/^(position:|bookmarks:position:)[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}(?::[\s\S]+)?$/
@@ -13,8 +15,10 @@ const bookmark=value=>object(value)&&position(value.position)&&
     ['note','quote','highlightCfi','color','bookTitle','bookAuthor'].every(key=>value[key]==null||typeof value[key]==='string')&&
     (value.page==null||(Number.isSafeInteger(value.page)&&value.page>0))
 
-function isReadingKey(key){return positionKey.test(key)||archiveKey.test(key)||elapsedKey.test(key)}
+function isReadingKey(key){return key===goalKey||positionKey.test(key)||archiveKey.test(key)||elapsedKey.test(key)||isJournalKey(key)}
 function valid(key,value){
+    if(key===goalKey)return validGoal(value)
+    if(isJournalKey(key))return validDay(value)
     if(elapsedKey.test(key))return Number.isSafeInteger(value)&&value>=0
     if(archiveKey.test(key))return typeof value==='string'&&value.length>0
     if(!positionKey.test(key))return false
@@ -24,6 +28,39 @@ function valid(key,value){
 // Reading positions remain per URI. For identical content only one URI owns
 // the notes, so a deleted note cannot reappear when opening the old path.
 const memberOf=key=>key.slice('position:'.length+36)
+// Both the elapsed counters and the daily journal first shipped in 2026.
+// Only their difference predates the journal. Never add overlapping sessions
+// twice or invent individual calendar dates for the original counters.
+export function readingYears(storage,today=new Date()){
+    const years=annualReading(new ReadingJournal(storage).snapshot(),today)
+    const elapsed=new Map()
+    for(let i=0;i<storage.length;i++){
+        const key=storage.key(i)
+        if(!elapsedKey.test(key))continue
+        const value=Number(storage.getItem(key))
+        if(!Number.isSafeInteger(value)||value<=0)continue
+        const position=key.slice('elapsed:'.length)
+        const digest=storage.getItem('reading-content:'+position)
+        const book=digest?digest+memberOf(position):position
+        elapsed.set(book,Math.max(value,elapsed.get(book)??0))
+    }
+    const lifetime=[...elapsed.values()].reduce((sum,ms)=>sum+ms,0)
+    const dated=Object.values(years).reduce((sum,row)=>sum+row.ms,0)
+    // Only migrate records from the launch year. Once the calendar spans
+    // other years, keep the known offset instead of inferring dates anew.
+    const key='reading-pre-journal-ms'
+    let earlier=Number(storage.getItem(key))
+    if(today.getFullYear()===2026&&Object.keys(years).every(y=>y==='2026')){
+        earlier=Math.max(0,lifetime-dated)
+        if(earlier!==Number(storage.getItem(key)))storage.setItem(key,String(earlier))
+    }
+    if(earlier>0&&Number.isSafeInteger(earlier)&&today.getFullYear()>=2026){
+        const row=years[2026]??={ms:0,days:0}
+        row.ms+=earlier
+        row.incomplete=true
+    }
+    return years
+}
 function stageElapsed(storage,changes,from,to){
     const value=Number(storage.getItem('elapsed:'+from))
     const previous=Number(changes.has('elapsed:'+to)?changes.get('elapsed:'+to):storage.getItem('elapsed:'+to))
@@ -213,12 +250,13 @@ export function importReadingBackup(storage,records,revision,preferLocal=false){
     for(const [key,value] of Object.entries(records)){
         const previous=storage.getItem(key)
         let current
-        if(key.startsWith('bookmarks:')||elapsedKey.test(key)||preferLocal){
+        if(key.startsWith('bookmarks:')||elapsedKey.test(key)||isJournalKey(key)||preferLocal){
             try{current=JSON.parse(previous)}catch{}
         }
         let merged=value
         if(valid(key,current)){
             if(key.startsWith('bookmarks:'))merged=mergeBookmarks(value,current,preferLocal)
+            else if(isJournalKey(key))merged=mergeDay(current,value)
             else if(elapsedKey.test(key))merged=Math.max(value,current)
             else if(preferLocal)merged=current
         }

@@ -4,31 +4,37 @@ import {imageBook} from './images.js'
 import {fileType,archiveEntries,chmBook,fb3Book} from './containers.js'
 import {PageNumbers,configurePaginator,measurePages,readPageLayout,savePageLayout} from './pagination.js'
 import {createAutoReading,scrollMotion} from './auto-reading.js'
-import {wordsBetween,ReadingPace,ActiveReadingTime,elapsedLabel,typicalReadingSpeed,readingSpeedSamples,readingPercentile,readingTimeLabel} from './reading-pace.js'
+import {wordsBetween,ReadingPace,ActiveReadingTime,elapsedLabel,typicalReadingSpeed,readingSpeedSamples,readingPercentile,readingTimeLabel,readingDuration,chapterSeconds} from './reading-pace.js'
 import {scrollGuard} from './scroll-guard.js'
+import {bindPageSlider} from './page-slider.js'
 import {defaults,appearanceCatalog,normalizeOptions,layoutSettings,readerCss,backgroundStyle,darkTheme,fontStyle} from './reader-appearance.js'
 import {searchBook} from './reader-search.js'
-import {tapPageDirection,visibleLineAnchor,fastScrollReturn,collectChapterTargets,chapterMarkRatios} from './reader-navigation.js'
+import {tapPageDirection,visibleLineAnchor,fastScrollReturn,collectChapterTargets,addChapterStarts,chapterTimeline,chapterMarkRatios,chapterSegments} from './reader-navigation.js'
 import {bookmarkColor,bookmarkColors,defaultBookmarkColor,paintQuoteHighlights,quoteAtPoint} from './reader-highlights.js'
-import {createPassageSelection,watchSelection,signedQuote} from './reader-selection.js'
+import {createPassageSelection,watchSelection,signedQuote,quoteParts} from './reader-selection.js'
 import {connectImageViewer,prepareIllustrations,settleVisibleIllustrations} from './reader-images.js'
 import {prepareSpeech,visibleSpeechStart,speechParagraph,speechRange,speechSample,highlightSpeech,createSpeechScroll,createSpeechFollow} from './reader-speech.js'
 import {readPreparedBook,savePreparedBook} from './prepared-book.js'
+import {continuations} from './reading-next.js'
+import {readingCycles} from './reading-dates.js'
+import {ReadingJournal} from './reading-journal.js'
+import {connectCalendar} from './reading-calendar.js'
 import {readingBackupRevision} from './reading-backup.js'
 import {localizeDocument,locale,t} from './i18n.js'
 
 localizeDocument()
 const $=id=>document.getElementById(id)
 const [encodedName,id,encodedTitle,encodedAuthor,resuming,encodedOptions,initialOrientation,initialInset,metadataEdited,
-    encodedNextVolumes,wasRead,preparedKey,fileRevision,hasBookTitle]=location.hash.slice(1).split('&')
+    encodedNextVolumes,wasRead,preparedKey,fileRevision,hasBookTitle,completedBefore,encodedQueued]=location.hash.slice(1).split('&')
 const filename=decodeURIComponent(encodedName||'')
 const titleFromLibrary=decodeURIComponent(encodedTitle||'')
 const authorFromLibrary=decodeURIComponent(encodedAuthor||'')
 const openingNote=JSON.parse(new URLSearchParams(location.search).get('note')??'null')
 const nextVolumes=JSON.parse(decodeURIComponent(encodedNextVolumes||'%5B%5D'))
-const hasNextVolume=nextVolumes.length>0
-const nextVolumeLabel=nextVolumes.length>1?'choose_next_volume':'next_volume'
+const next=continuations(nextVolumes,decodeURIComponent(encodedQueued||''))
+const hasContinuation=next.actions.length>0
 let readMarked=wasRead==='1'
+let observeCycle
 const type=fileType(filename)
 const imageTypes=new Set('pdf djvu djv cbz cbr'.split(' '))
 const docTypes=new Set('txt md htm html xhtml doc docx odt rtf'.split(' '))
@@ -53,6 +59,8 @@ let restoredPageLayout=false
 let stageSize='', resizeTimer
 let pace,paceLayout,paceKey,paceScrollTimer,lastInput=-Infinity,scrollInputAt=-Infinity,foreground=true
 let waitForReadingMove=resuming==='1'
+const journal=new ReadingJournal(localStorage)
+connectCalendar(journal,showDialog)
 const speedKey='reading-speed-v1'
 let bookSpeedKey=speedKey+':'+id
 let readingSpeeds=readingSpeedSamples(stored(speedKey,[]))
@@ -68,14 +76,18 @@ function syncElapsed(input=false,flush=false){
     if(active&&!elapsedTimer)elapsedTimer=setInterval(()=>syncElapsed(false,true),15000)
     if(!active&&elapsedTimer){clearInterval(elapsedTimer);elapsedTimer=null}
     if(flush||!active){
-        try{if(value>0)save(elapsedStorageKey,value)}catch(error){console.warn(error)}
+        try{
+            if(value>0)save(elapsedStorageKey,value)
+            journal.flush()
+        }catch(error){console.warn(error)}
     }
 }
 let overlayOpen=false, screenOrientation=initialOrientation||'system', activeSearch
 let activePanel
 let chapterTargetsPromise,chapterPages=new Map(),chapterMarkSignature,chapterMarkTotal
+let chapterStarts=[],chapterHeights,chapterScreenHeight,trackWidth=0
 let navigationId=0,navigationPending=0
-let sliderPreview, removedBookmark
+let sliderPreview, removedBookmark, abortSliderGesture
 let newBookmarkColor=defaultBookmarkColor
 let speechPreparation,pendingSpeechPosition,applyingSpeechSession,liveSpeech,followingSpeech=false,speechPlaying=false
 let scrollLockedUntil=0
@@ -327,6 +339,7 @@ async function returnToReading(){
 function finishNavigation(request){
     if(navigationPending!==request)return
     navigationPending=0
+    trackCycle(false)
     resetReadingInterval()
 }
 function connectReturnButton(){
@@ -390,7 +403,13 @@ function elapsedProgress(){
     const page=located&&numbers?.number(located.index,located.local)
     return page==null?null:page-1+located.fraction
 }
-function pageNumber(){return located?numbers?.number(located.index,located.local):null}
+function pageNumber(){
+    if(!located)return null
+    // A short final page with continuation actions shares a viewport with
+    // the previous page. Keep the saved line anchor but show the last number.
+    if(hasContinuation&&numbers?.total&&controller?.isAtEnd?.())return numbers.total
+    return numbers?.number(located.index,located.local)
+}
 function atEnd(){
     return controller?.isAtEnd?.()??(numbers?.total>0&&pageNumber()===numbers.total)
 }
@@ -443,6 +462,7 @@ function trackReading(moved=false){
     if(!sample)return
     save(paceKey,{layout:paceLayout,samples:pace.samples})
     if(sample.speed!=null){
+        journal.sample(sample.speed)
         const recent=readingSpeedSamples(stored(speedKey,readingSpeeds))
         readingSpeeds=readingSpeedSamples([...recent,sample.speed])
         save(speedKey,readingSpeeds)
@@ -477,7 +497,14 @@ function paintReadingTime(){
     const totalWords=speed==null?null:numbers.totalWords
     const seconds=words!=null&&totalWords>words?60*(totalWords-words)/speed:
         pace.remaining(elapsedProgress(),numbers?.total)
-    info.firstElementChild.textContent=readingTimeLabel(seconds)
+    const chapter=chapterSeconds(chapterStarts,elapsedProgress(),words,speed,pace,seconds)
+    $('time-single').hidden=chapter!=null
+    $('time-pair').hidden=chapter==null
+    if(chapter==null)$('time-single').textContent=readingTimeLabel(seconds)
+    else{
+        $('time-chapter').textContent=readingDuration(chapter)
+        $('time-book').textContent=readingDuration(seconds)
+    }
 }
 function openReadingStats(){
     syncElapsed(false,true)
@@ -501,13 +528,14 @@ function openReadingStats(){
 function paintPages(){
     if(!numbers)return
     reconcileFinished()
-    const page=sliderPreview?.page??(located?numbers.number(located.index,located.local):null), total=numbers.total
+    const page=sliderPreview?.page??pageNumber(),total=numbers.total
     const badge=$('position')
+    badge.style.minWidth=total?'calc('+ (2*String(total).length+2)+'ch + 16px)':''
     badge.textContent=page?(total?page+' / '+total:t('page_short',page)):total?'':measuringFailed?t('pages_unavailable'):t('counting_pages')
     badge.ariaLabel=page?(total?t('page_position',page,total):t('page_number',page)):badge.textContent
     $('position').disabled=$('page-slider').disabled=!total
     $('jump-menu').disabled=!total
-    $('last-page-next').hidden=!(bookFixed&&hasNextVolume&&atEnd())
+    $('last-page-next').hidden=!(bookFixed&&hasContinuation&&atEnd())
     $('compact-track').hidden=!$('last-page-next').hidden
     $('page-slider').max=total||1
     const percent=settings.progressDisplay==='percent'?progressPercent(page,total):null
@@ -515,11 +543,9 @@ function paintPages(){
         page?(total?page+' / '+total:t('page_short',page)):''
     $('compact-track').max=Math.max(1,(total||1)-1)
     $('compact-track').value=total===1&&page?1:total&&page?page-1:0
-    if(!sliderPreview){
-        persistReadingPosition()
-        $('page-slider').value=page||1
-        paintTrack(page||1)
-    }
+    if(!sliderPreview)persistReadingPosition()
+    $('page-slider').value=page||1
+    paintTrack(page||1)
     if(total!==chapterMarkTotal)paintChapterMarks()
     if(!sliderPreview)trackReading()
     paintReadingTime()
@@ -527,17 +553,29 @@ function paintPages(){
 function paintTrack(page){
     const total=numbers?.total||1
     const completion=100*(page-1)/Math.max(1,total-1)
-    $('page-slider').style.setProperty('--completion',completion+'%')
+    $('chapter-marks').style.setProperty('--completion',completion+'%')
 }
 function paintChapterMarks(){
     chapterMarkTotal=numbers?.total
-    const marks=settings.chapterMarks?chapterMarkRatios(numbers,chapterPages):[], signature=marks.join(',')
+    chapterStarts=chapterTimeline(numbers,chapterPages,chapterHeights,chapterScreenHeight)
+    drawChapterTrack()
+    paintReadingTime()
+}
+function drawChapterTrack(){
+    const marks=settings.chapterMarks?chapterMarkRatios(chapterStarts,chapterMarkTotal,trackWidth):[]
+    const signature=trackWidth+':'+marks.join(',')
     if(signature===chapterMarkSignature)return
     chapterMarkSignature=signature
-    $('chapter-marks').replaceChildren(...marks.map(ratio=>{
-        const tick=document.createElement('span')
-        tick.style.left=(100*ratio)+'%'
-        return tick
+    const segments=chapterSegments(marks,trackWidth)
+    $('chapter-marks').replaceChildren(...segments.map(({start,length,left,right})=>{
+        const segment=document.createElement('span')
+        segment.style.left=100*start+'%'
+        segment.style.width=100*length+'%'
+        const l=left.radius+'px',r=right.radius+'px'
+        segment.style.clipPath='inset(0 '+right.gap+'px 0 '+left.gap+'px round '+[l,r,r,l].join(' ')+')'
+        segment.style.setProperty('--start',100*start+'%')
+        segment.style.setProperty('--scale',String(1/length))
+        return segment
     }))
 }
 function syncDialogState(){
@@ -589,25 +627,34 @@ function markRead(){
     readMarked=true
     nativeMenuAction('/reader-read')
 }
-function openSeriesEnd(finished=atEnd()){
-    const multiple=nextVolumes.length>1
-    $('series-end-title').textContent=t(multiple?'choose_next_volume':finished?'end_of_book':'next_volume')
-    $('series-end-book').hidden=nextVolumes.length!==1
-    $('series-end-book').textContent=nextVolumes[0]??''
-    const openVolume=index=>nativeMenuAction('/reader-next-volume?finished='+Number(finished)+'&choice='+index)
+function openSeriesEnd(finished=atEnd(),kind=null){
+    const options=next.choices.filter(item=>!kind||item.kind===kind)
+    const multiple=options.length>1,combined=!kind&&next.actions.length>1
+    const single=options.length===1?options[0]:null
+    const heading=combined?'what_next':multiple?'choose_next_volume':single?.kind==='queue'?'next_queued':
+        finished?'end_of_book':'next_volume'
+    $('series-end-title').textContent=t(heading)
+    $('series-end-book').hidden=!single
+    $('series-end-book').textContent=single?.title??''
+    const openBook=index=>nativeMenuAction('/reader-next-volume?finished='+Number(finished)+'&choice='+index)
     const choices=$('series-end-choices')
     choices.hidden=!multiple
-    choices.replaceChildren(...(multiple?nextVolumes.map((title,index)=>{
+    choices.replaceChildren(...(multiple?options.map(({title,index,kind})=>{
         const button=document.createElement('button')
         button.type='button'
-        button.textContent=title
-        button.onclick=()=>openVolume(index)
+        if(combined){
+            const label=document.createElement('small')
+            label.textContent=t(kind==='queue'?'from_queue':'next_volume')
+            button.append(label)
+        }
+        button.append(title)
+        button.onclick=()=>openBook(index)
         return button
     }):[]))
     const action=$('series-end-action')
     action.hidden=multiple
-    action.textContent=t(hasNextVolume?'open_next_volume':'mark_finished')
-    action.onclick=hasNextVolume?()=>openVolume(0):markRead
+    action.textContent=t(!single?'mark_finished':single.kind==='queue'?'open_queued':'open_next_volume')
+    action.onclick=single?()=>openBook(single.index):markRead
     showDialog($('series-end'))
 }
 function appendSeriesContinuation(parent,interactive=true){
@@ -615,16 +662,19 @@ function appendSeriesContinuation(parent,interactive=true){
     const html=name=>doc.createElementNS('http://www.w3.org/1999/xhtml',name)
     const continuation=html('div')
     continuation.className='series-continuation'
-    continuation.style.cssText='display:block;box-sizing:border-box;width:100%;padding:12px 12px 10px;text-align:center;break-inside:avoid;'
-    const button=html('button')
-    button.type='button'
-    button.style.cssText='appearance:none;box-sizing:border-box;max-width:100%;min-height:44px;padding:8px 16px;border:0;border-radius:12px;background:color-mix(in srgb,currentColor 11%,transparent);color:inherit;font:600 14px/1.3 system-ui,sans-serif;cursor:pointer;'
-    button.textContent=t(nextVolumeLabel)
-    if(interactive)button.addEventListener('click',event=>{
-        event.stopPropagation()
-        openSeriesEnd(true)
-    })
-    continuation.attachShadow({mode:'closed'}).append(button)
+    continuation.style.cssText='display:flex;justify-content:center;flex-wrap:wrap;gap:8px;box-sizing:border-box;width:100%;padding:12px 8px 10px;text-align:center;break-inside:avoid;'
+    const shadow=continuation.attachShadow({mode:'closed'})
+    for(const {kind,label} of next.actions){
+        const button=html('button')
+        button.type='button'
+        button.style.cssText='appearance:none;box-sizing:border-box;max-width:100%;min-height:44px;padding:8px 12px;border:0;border-radius:12px;background:color-mix(in srgb,currentColor 11%,transparent);color:inherit;font:600 14px/1.3 system-ui,sans-serif;cursor:pointer;'
+        button.textContent=t(label)
+        if(interactive)button.addEventListener('click',event=>{
+            event.stopPropagation()
+            openSeriesEnd(true,kind)
+        })
+        shadow.append(button)
+    }
     parent.append(continuation)
 }
 function sizeBookmarkSheet(){
@@ -787,9 +837,20 @@ function jumpToPage(page){
     void jumpWithReturn(reader=>reader.goToPage(target))
     return true
 }
+function showFinePages(page,total){
+    const row=$('fine-pages')
+    row.hidden=page==null
+    if(row.hidden)return
+    for(const [i,label] of Array.from(row.children).entries()){
+        const n=page+i-2
+        label.textContent=n>=1&&n<=total?n:''
+    }
+}
 function previewSliderPage(page){
-    if(!numbers?.locate(page)||!controller)return
+    if(!numbers?.locate(page)||!controller||sliderPreview?.cancelled)return
     if(!sliderPreview){
+        controller.capturePosition?.()
+        persistReadingPosition()
         sliderPreview={reader:controller,from:readingLocation(),page,queued:null,running:false,finished:false}
         navigationId++
         controller.resetScrollTracking?.()
@@ -797,7 +858,6 @@ function previewSliderPage(page){
     }
     const preview=sliderPreview
     preview.page=preview.queued=page
-    paintTrack(page)
     paintPages()
     if(!preview.running)void navigateSlider(preview)
 }
@@ -806,6 +866,7 @@ async function navigateSlider(preview){
     while(sliderPreview===preview&&preview.reader===controller&&preview.queued!=null){
         await new Promise(requestAnimationFrame)
         if(sliderPreview!==preview||preview.reader!==controller)return
+        if(preview.cancelled)break
         const page=preview.queued
         preview.queued=null
         const target=numbers?.locate(page)
@@ -814,15 +875,35 @@ async function navigateSlider(preview){
         }
     }
     preview.running=false
-    if(preview.finished)finishSliderPreview(preview)
+    if(preview.cancelled)await restoreSliderStart(preview)
+    else if(preview.finished)finishSliderPreview(preview)
+}
+function cancelSliderPreview(){
+    const preview=sliderPreview
+    if(!preview||preview.cancelled||preview.finished)return
+    preview.cancelled=true
+    preview.queued=null
+    if(!preview.running)void restoreSliderStart(preview)
+}
+async function restoreSliderStart(preview){
+    // A pending page load must finish before restoring the original text anchor.
+    if(sliderPreview!==preview||preview.reader!==controller)return
+    try{
+        if(preview.from)await preview.reader.goToPosition(preview.from.position)
+    }catch(error){console.warn(error)}
+    if(sliderPreview!==preview)return
+    sliderPreview=null
+    resetReadingInterval()
+    paintPages()
 }
 function finishSliderPreview(preview){
-    if(!preview||preview!==sliderPreview)return
+    if(!preview||preview!==sliderPreview||preview.cancelled)return
     preview.finished=true
     if(preview.running)return
     sliderPreview=null
     rememberJumpFrom(preview.from)
     reconcileFinished(preview.from)
+    trackCycle(false)
     resetReadingInterval()
     persistReadingPosition()
     paintPages()
@@ -832,7 +913,7 @@ function openJump(){
     if(!total)return
     $('page-error').textContent=''
     $('page-description').textContent=t('page_range',total)
-    $('page-number').value=located?numbers.number(located.index,located.local)||'':''
+    $('page-number').value=pageNumber()||''
     showDialog($('jump'))
     $('page-number').focus()
     $('page-number').select()
@@ -843,6 +924,15 @@ function persistReadingPosition(){
     if(rendering||!controller||!located||sliderPreview||hasRestoredReadingBackup())return
     save(key,position)
     lastSave=Date.now()
+    trackCycle()
+}
+function trackCycle(advance=true){
+    if(!observeCycle||navigationPending||rendering||sliderPreview||hasRestoredReadingBackup())return
+    const event=observeCycle(elapsedProgress(),numbers?.total,atEnd(),advance)
+    if(!event)return
+    if(event==='reread')readMarked=false
+    // Keep page-turn and ready notifications in their own navigation ticks.
+    setTimeout(()=>{if(!hasRestoredReadingBackup())location.href='/reader-cycle?event='+event},0)
 }
 function checkpointReadingPosition(){
     if(rendering||!controller||sliderPreview)return
@@ -860,14 +950,14 @@ function resumeReadingViewport(){
 globalThis.repaintReadingViewport=resumeReadingViewport
 globalThis.setReaderForeground=visible=>{
     foreground=visible
-    if(!visible)autoReading.stop()
+    if(!visible){abortSliderGesture?.();autoReading.stop()}
     if(!visible)waitForReadingMove=true
     resumeReadingViewport()
     resetReadingInterval()
 }
 addEventListener('pagehide',()=>{autoReading.stop();syncElapsed(false,true);checkpointReadingPosition()})
 document.addEventListener('visibilitychange',()=>{
-    if(document.hidden){waitForReadingMove=true;autoReading.stop()}
+    if(document.hidden){abortSliderGesture?.();waitForReadingMove=true;autoReading.stop()}
     resetReadingInterval()
     syncReturnButton()
     if(document.hidden)checkpointReadingPosition()
@@ -910,7 +1000,7 @@ function setControlsVisible(visible){
 function requestTurn(direction){
     if(rendering||!controller||sliderPreview||document.querySelector('dialog[open]'))return
     if(direction>0&&atEnd()){
-        if(hasNextVolume||!readMarked)openSeriesEnd()
+        if(hasContinuation||!readMarked)openSeriesEnd()
         return
     }
     scrollLockedUntil=performance.now()+160
@@ -1073,7 +1163,7 @@ globalThis.applyReadingOptions=values=>{
     }
 }
 let citationTitle=''
-globalThis.sharedPassage=()=>signedQuote(globalThis.selectedPassage?.()||controller?.selectedBookmark?.()?.quote,
+globalThis.sharedPassage=(image=false)=>(image?quoteParts:signedQuote)(globalThis.selectedPassage?.()||controller?.selectedBookmark?.()?.quote,
     citationTitle,$('author').textContent)
 function heading(title,author,hasTitle=true){
     citationTitle=hasTitle?title:''
@@ -1168,7 +1258,7 @@ function prepareReadingDocument(doc){
 }
 function preparePaginatedDocument(doc,index,interactive){
     prepareReadingDocument(doc)
-    if(hasNextVolume&&doc.body&&index===book.sections.findLastIndex(section=>section.linear!=='no'))
+    if(hasContinuation&&doc.body&&index===book.sections.findLastIndex(section=>section.linear!=='no'))
         appendSeriesContinuation(doc.body,interactive)
 }
 function frameActions(doc,swiped,index){
@@ -1392,7 +1482,7 @@ async function continuous(at,opening,sectionHeights){
         else readingOrder.push(index)
         chapters.push(el);content.append(el)
     }
-    if(hasNextVolume)appendSeriesContinuation(content)
+    if(hasContinuation)appendSeriesContinuation(content)
     function displayChapterError(error){
         console.error(error)
     }
@@ -1404,7 +1494,7 @@ async function continuous(at,opening,sectionHeights){
         const beforeViewport=oldHeight>0&&host.offsetTop+oldHeight<=before+1
         if(frame)frame.style.height=height+'px'
         host.style.minHeight=height+'px'
-        if(!hasNextVolume&&index===readingOrder.at(-1)){
+        if(!hasContinuation&&index===readingOrder.at(-1)){
             const screen=canvas.clientHeight
             if(screen)canvas.style.paddingBottom=Math.ceil(Math.ceil(height/screen)*screen-height)+'px'
         }
@@ -1727,7 +1817,7 @@ async function images(at){
         report({index,offset},offset)
     }
     for(let i=0;i<fixed.count;i++)slots.push(makeSlot(i))
-    if(hasNextVolume)appendSeriesContinuation(content)
+    if(hasContinuation)appendSeriesContinuation(content)
     function capture(){
         if(surface.hasAttribute('data-replacing'))return
         const position=surface.scrollTop
@@ -1785,7 +1875,7 @@ async function paginatedImages(at){
         index=page
         displayed=!!img.naturalWidth
         surface.replaceChildren(img)
-        if(displayed&&hasNextVolume&&index===fixed.count-1)appendSeriesContinuation(surface)
+        if(displayed&&hasContinuation&&index===fixed.count-1)appendSeriesContinuation(surface)
         report({index,offset:0})
     }
     const swiped=addPageScroll(surface)
@@ -1958,11 +2048,9 @@ async function measureLayout(width,height,signal,cacheKey,sectionHeights){
     try{
         const chapterTargets=(await chapterTargetsPromise)??new Map()
         if(signal.aborted)return
-        let measureAnchors=false
-        for(const [index,anchors] of chapterTargets){
-            if(bookFixed||anchors.some(anchor=>typeof anchor!=='function'))chapterPages.set(index,[0])
-            if(!bookFixed&&anchors.some(anchor=>typeof anchor==='function'))measureAnchors=true
-        }
+        addChapterStarts(chapterPages,chapterTargets,bookFixed)
+        const measureAnchors=!bookFixed&&Array.from(chapterTargets.values()).some(
+            anchors=>anchors.some(anchor=>typeof anchor==='function'))
         paintChapterMarks()
         const needsWords=numbers.words!=null&&numbers.totalWords==null
         if(width<=0||height<=0)return
@@ -2021,12 +2109,22 @@ async function render(gesture,overlap,opening=false){
         numbers=new PageNumbers(fixed?Array.from({length:fixed.count},()=>({})):book.sections,!!fixed||bookFixed,sectionWords)
         const cacheKey=bookRevision&&!fixed&&!bookFixed?JSON.stringify([
             key, bookRevision, paceLayout, devicePixelRatio, navigator.userAgent, locale,
-            hasNextVolume?nextVolumeLabel:'',
+            next.actions.map(action=>action.label).join(','),
         ]):null
         const cachedLayout=readPageLayout(cacheKey,numbers,mode==='scroll')
         restoredPageLayout=!!cachedLayout
         const sectionHeights=!fixed&&mode==='scroll'?(cachedLayout?.heights??Array(book.sections.length).fill(null)):null
-        if(cachedLayout)for(const [index,marks] of cachedLayout.marks)chapterPages.set(index,marks)
+        chapterHeights=sectionHeights
+        chapterScreenHeight=height
+        if(cachedLayout){
+            for(const [index,marks] of cachedLayout.marks)chapterPages.set(index,marks)
+            const layout=numbers
+            chapterTargetsPromise?.then(targets=>{
+                if(numbers!==layout)return
+                addChapterStarts(chapterPages,targets)
+                paintChapterMarks()
+            })
+        }
         sectionWords=numbers.words
         paintChapterMarks()
         paintPages()
@@ -2193,17 +2291,17 @@ async function start(){
     }
     $('position').onclick=openJump
     $('reading-time').onclick=openReadingStats
+    $('open-dates').onclick=()=>{location.href='/reader-dates'}
     const slider=$('page-slider')
-    slider.oninput=()=>previewSliderPage(Number(slider.value))
-    slider.onchange=()=>{
-        const page=Number(slider.value)
-        if(sliderPreview?.page!==page&&page!==pageNumber())previewSliderPage(page)
-        finishSliderPreview(sliderPreview)
-    }
-    for(const event of ['pointerup','pointercancel','blur'])slider.addEventListener(event,()=>{
-        const preview=sliderPreview
-        if(preview)setTimeout(()=>finishSliderPreview(preview),0)
-    })
+    new ResizeObserver(([entry])=>{
+        const width=entry.contentRect.width
+        if(width<=0||width===trackWidth)return
+        trackWidth=width
+        drawChapterTrack()
+    }).observe($('chapter-marks'))
+    abortSliderGesture=bindPageSlider(slider,page=>{
+        if(page!==(sliderPreview?.page??pageNumber()))previewSliderPage(page)
+    },()=>finishSliderPreview(sliderPreview),cancelSliderPreview,showFinePages)
     $('jump-form').onsubmit=e=>{
         e.preventDefault()
         if(jumpToPage($('page-number').value))$('jump').close()
@@ -2249,8 +2347,9 @@ async function start(){
         }
     }
     await bindReadingContent(entry&&openingType==='pdf'?null:file,entry)
+    const previouslyOpened=!!stored(key,null)||!!stored('elapsed:'+key,0)
     elapsedStorageKey='elapsed:'+key
-    elapsed=new ActiveReadingTime(stored(elapsedStorageKey,0))
+    elapsed=new ActiveReadingTime(stored(elapsedStorageKey,0),journal)
     if(entry)bookSpeedKey+=':'+entry
     bookReadingSpeeds=readingSpeedSamples(stored(bookSpeedKey,[]))
     if(openingNote?.entry===(entry??'')&&openingNote.position){
@@ -2307,13 +2406,15 @@ async function start(){
     $('read-aloud').hidden=!!fixed||bookFixed
     $('read-aloud').disabled=!controller
     $('zoom-page').hidden=!fixed||!controller
-    $('next-volume').hidden=!controller||!hasNextVolume
-    $('next-volume').querySelector('span').textContent=t(nextVolumeLabel)
-    $('last-page-next').textContent=t(nextVolumeLabel)
+    $('next-volume').hidden=!controller||!hasContinuation
+    $('next-volume').querySelector('span').textContent=t(next.label??'next_volume')
+    $('last-page-next').textContent=t(next.label??'next_volume')
     if(controller){
         await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)))
         location.href='/reader-ready?scrollable='+Number(!bookFixed)+'&prepared='+Number(preparedHit)+
-            '&pageLayout='+Number(restoredPageLayout)
+            '&pageLayout='+Number(restoredPageLayout)+'&known='+Number(previouslyOpened)
+        observeCycle=readingCycles(wasRead==='1'||completedBefore==='1')
+        trackCycle(false)
         if(preparedKey&&prepared&&!preparedHit)setTimeout(()=>savePreparedBook(preparedKey,prepared),0)
     }
     new ResizeObserver(scheduleViewportReflow).observe(stage)

@@ -349,6 +349,8 @@ export const openPreparedFB2 = ({ metadata, cover, sectionData }) => {
 
     book.resolveHref = href => {
         const [a, b] = href.split('#')
+        // A top-level FB2 chapter points at the section start, without a DOM fragment.
+        if (a && b == null) return { index: Number(a) }
         return a
             // the link is from the TOC
             ? { index: Number(a), anchor: doc => doc.querySelector(`[${dataID}="${b}"]`) }

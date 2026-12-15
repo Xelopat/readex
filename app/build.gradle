@@ -11,8 +11,8 @@ android {
         applicationId 'ru.readex.reader'
         minSdk 26
         targetSdk 36
-        versionCode 114
-        versionName '0.18.83'
+        versionCode 130
+        versionName '0.18.99'
     }
     buildFeatures { aidl true }
     bundle { language { enableSplit = false } }

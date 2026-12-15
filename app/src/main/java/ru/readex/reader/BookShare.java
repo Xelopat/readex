@@ -70,6 +70,25 @@ public final class BookShare extends ContentProvider {
         }
     }
 
+    static Transfer shareCard(Context context,android.graphics.Bitmap card,int year) throws IOException {
+        return shareImage(context,card,"pochitay-"+year+".png");
+    }
+
+    static Transfer shareImage(Context context,android.graphics.Bitmap card,String name) throws IOException {
+        File directory=archiveDirectory(context);
+        if(!directory.isDirectory()&&!directory.mkdirs())throw new IOException();
+        File file=File.createTempFile("card-",".png",directory);
+        try{
+            try(FileOutputStream output=new FileOutputStream(file)){
+                if(!card.compress(android.graphics.Bitmap.CompressFormat.PNG,100,output))throw new IOException();
+            }
+            return register(context,Collections.singletonList(new Book(name,file.getAbsolutePath())),file);
+        }catch(IOException|RuntimeException failure){
+            file.delete();
+            throw failure;
+        }
+    }
+
     static Transfer shareTransfer(Context context,File file) throws IOException {
         File directory=archiveDirectory(context);
         if(!directory.isDirectory()&&!directory.mkdirs())throw new IOException();
@@ -186,7 +205,10 @@ public final class BookShare extends ContentProvider {
         }
 
         void choose(Activity activity){
-            try{activity.startActivity(Intent.createChooser(send,activity.getString(multiple?R.string.share_selection:R.string.share_book)));}
+            choose(activity,multiple?R.string.share_selection:R.string.share_book);
+        }
+        void choose(Activity activity,int title){
+            try{activity.startActivity(Intent.createChooser(send,activity.getString(title)));}
             catch(ActivityNotFoundException e){
                 discard(activity);
                 Toast.makeText(activity,R.string.no_sharing_app,Toast.LENGTH_SHORT).show();

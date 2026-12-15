@@ -64,12 +64,20 @@ export function wordsBetween(start,end){
 // Count only visible reading intervals, with a bounded tail after the last input.
 // Flushes never extend the idle deadline.
 export class ActiveReadingTime {
-    constructor(elapsed=0){
+    constructor(elapsed=0,journal=null){
+        this.journal=journal
         this.elapsed=Number.isSafeInteger(elapsed)&&elapsed>=0?elapsed:0
         this.since=null
     }
-    update(now,active,input=false){
-        if(this.since!=null)this.elapsed+=Math.max(0,Math.min(now,this.deadline)-this.since)
+    update(now,active,input=false,wallTime=Date.now()){
+        if(this.since!=null){
+            const before=Math.floor(this.elapsed)
+            this.elapsed+=Math.max(0,Math.min(now,this.deadline)-this.since)
+            // Attribute the bounded tail to its start, even if a suspended
+            // WebView wakes up after midnight or the wall clock changes.
+            this.journal?.interval(this.wallStart,Math.floor(this.elapsed)-before)
+        }
+        this.wallStart=wallTime
         if(active&&(this.since==null||input))this.deadline=now+60000
         this.since=active?now:null
         return Math.floor(this.elapsed)
@@ -125,12 +133,31 @@ export class ReadingPace {
     }
 }
 
-export function readingTimeLabel(seconds){
-    if(seconds==null)return t('reading_time_pending')
+export function chapterSeconds(starts,at,words,speed,pace,bookSeconds){
+    if(starts.length<2||!Number.isFinite(at)||at<starts[0].page||!(bookSeconds>0))return null
+    let low=0,high=starts.length
+    while(low<high){
+        const mid=(low+high)>>>1
+        if(starts[mid].page<=at)low=mid+1
+        else high=mid
+    }
+    const next=starts[low]
+    if(!next)return bookSeconds
+    const seconds=speed>0&&Number.isFinite(words)&&Number.isFinite(next.word)&&next.word>words?
+        60*(next.word-words)/speed:pace.remaining(at,next.page)
+    return seconds>0?Math.min(seconds,bookSeconds):null
+}
+
+export function readingDuration(seconds){
+    if(seconds<60)return t('reading_short_duration')
     const minutes=Math.ceil(seconds/60)
-    if(seconds<60)return t('reading_under_minute')
     const hours=Math.floor(minutes/60)
     const remaining=minutes%60
-    const duration=hours?(remaining?t('reading_hours_minutes',hours,remaining):t('reading_hours',hours)):t('reading_minutes',minutes)
-    return t('reading_time_remaining',duration)
+    return hours?(remaining?t('reading_hours_minutes',hours,remaining):t('reading_hours',hours)):t('reading_minutes',minutes)
+}
+
+export function readingTimeLabel(seconds){
+    if(seconds==null)return t('reading_time_pending')
+    if(seconds<60)return t('reading_under_minute')
+    return t('reading_time_remaining',readingDuration(seconds))
 }

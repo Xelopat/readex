@@ -23,11 +23,23 @@ final class ShelfOrderDialog extends ListView {
     private float fingerY,offset;
     private long lastFrame;
 
-    static void show(Surface host,List<Book> books,CoverLoader covers,CatalogRules rules,Consumer<List<Book>> save){
+    static void show(Surface host,List<Book> books,CoverLoader covers,CatalogRules rules,String focusId,Consumer<List<Book>> save){
         ShelfOrderDialog editor=new ShelfOrderDialog(host,books,covers,rules);
         host.dialog().setTitle(R.string.arrange_shelf).setView(editor)
             .setPositiveButton(R.string.save,(d,w)->save.accept(editor.books))
             .setNegativeButton(R.string.cancel,null).show();
+        if(focusId!=null)for(int i=0;i<books.size();i++){
+            if(!focusId.equals(books.get(i).identity))continue;
+            editor.setSelectionFromTop(i,0);
+            break;
+        }
+    }
+
+    static String byline(Surface host,Book book){
+        String author=book.author.isEmpty()?book.type():book.author;
+        if(book.volume<=0)return author;
+        String volume=java.text.NumberFormat.getInstance(host.getResources().getConfiguration().getLocales().get(0)).format(book.volume);
+        return host.getString(R.string.volume_number,volume)+" — "+author;
     }
 
     private ShelfOrderDialog(Surface host,List<Book> books,CoverLoader covers,CatalogRules rules){
@@ -210,7 +222,7 @@ final class ShelfOrderDialog extends ListView {
             setAlpha(floating!=null&&floating!=this&&floating.book==book?0f:1f);
             number.setText(String.valueOf(index+1));
             name.setText(book.displayTitle());
-            author.setText(book.author.isEmpty()?book.type():book.author);
+            author.setText(byline(host,book));
             covers.bind(cover,book,rules);
             setContentDescription((index+1)+". "+book.displayTitle()+", "+author.getText());
         }

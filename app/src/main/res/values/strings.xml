@@ -1,5 +1,12 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="expand_shelf">Show books in %1$s</string>
+    <string name="collapse_shelf">Hide books in %1$s</string>
+    <string name="custom_order">Custom order</string>
+    <string name="choose_order_shelf">Choose a shelf</string>
+    <string name="no_shelves_to_order">Add at least two books to Favorites, the reading queue, a series or a group to reorder them.</string>
+    <string name="queue_number">Queue #%1$d</string>
+    <string name="more_book_actions">More</string>
     <string name="random_book">Random book</string>
     <string name="random_unread">Random unread book</string>
     <string name="no_unread">No unread books here</string>
@@ -139,13 +146,55 @@
     <string name="download_app_update">Download update</string>
     <string name="app_update_check_failed">Couldn’t check for updates. Check your connection and try again.</string>
     <string name="app_update_no_browser">No browser is available to download the update.</string>
+    <string name="reading_dates">Reading dates</string>
+    <string name="reading_dates_empty">No reading dates yet</string>
+    <string name="reading_first">First reading</string>
+    <string name="reading_repeat">Reread %1$d</string>
+    <string name="reading_started">Started</string>
+    <string name="reading_ended">Finished</string>
+    <string name="reading_days">Calendar days</string>
+    <string name="reading_unfinished">In progress</string>
+    <string name="winter_effects">Winter decorations</string>
+    <string name="winter_snow">Falling snow</string>
+    <string name="winter_lights">Holiday lights</string>
+    <string name="year_review">Year in books</string>
+    <string name="year_heading">My year in books</string>
+    <string name="year_time">Reading time</string>
+    <string name="year_days">Days reading</string>
+    <string name="year_books">Books finished</string>
+    <string name="year_brand">pochitay</string>
+    <string name="year_hours">%1$d h %2$02d min</string>
+    <string name="year_minutes">%1$d min</string>
+    <string name="year_short">Under a minute</string>
+    <string name="year_unwrap">Unwrap</string>
+    <string name="year_share">Share</string>
+    <string name="year_loading">Preparing your card…</string>
+    <string name="year_empty">No reading records yet</string>
+    <string name="year_error">Could not load your year in books</string>
+    <string name="year_previous">Previous year</string>
+    <string name="year_next">Next year</string>
+    <string name="year_fox">Fox on a book</string>
+    <string name="year_hills">Paper hills</string>
+    <string name="year_coast">Lighthouse by the sea</string>
+    <string name="year_window">Cat at the window</string>
+    <string name="card_gallery">Card backgrounds</string>
+    <string name="card_my_photo">My photo</string>
+    <string name="card_add_photo">Add photo</string>
+    <string name="card_delete_photo">Remove this background from pochitay? The original will stay in your gallery.</string>
+    <string name="year_switch">Tap to change the illustration</string>
     <string-array name="app_release_notes">
-        <item>Add books to Favorites and the reading queue. Reorder a shelf, pick a random unread book or pin a book to your home screen.</item>
+        <item>Select a passage and choose More → Quote as image. Tap the card to switch backgrounds.</item>
+        <item>Try the lighthouse, the cat or your photos. Swipe either way. Quotes and year cards remember your last background.</item>
+        <item>See queue positions in the library and open your next queued book when you finish reading.</item>
+        <item>Unwrap your year in books in Library settings. Snow and holiday lights can be turned off in Library layout.</item>
+        <item>Tap time spent reading a book to see when you started and finished it, including rereads.</item>
+        <item>Set a daily reading goal across all books. Open the calendar from the icon next to Reading speed.</item>
+        <item>Open the reading calendar from reading speed to see time and speed by day, week or month.</item>
+        <item>The reading menu shows the time left in the chapter and the book. Chapter gaps adapt to the slider width.</item>
+        <item>Series and groups show aligned covers. Drag the page slider back and forth without losing your place.</item>
+        <item>Find your reading queue and preview random book covers. Choose Custom order in the sort menu to reorder a shelf. Less frequent book actions are under More.</item>
         <item>Drag books to reorder a shelf. Move text selection actions between Toolbar, More and Hidden by dragging them.</item>
-        <item>Sort books by date added. Export selected notes and quotes to TXT or Markdown. Shared quotes include the author and title when available.</item>
-        <item>Tap to stop auto-scroll. Read aloud scrolls more smoothly and pauses while you adjust the voice.</item>
-        <item>Find Help and Read aloud settings in Reading settings → Controls. Listen to a sample before saving your speech rate and pitch.</item>
-        <item>Choose a start screen in Library settings. Adjust speech settings in the book or tap a paragraph at either side to read from it. After a swipe, the text returns to the voice after five seconds. Fixed the highlight flash before the first word.</item>
+        <item>Open books from the home screen and add them to favorites.</item>
     </string-array>
     <string name="launcher_icon">App icon</string>
     <string name="launcher_icon_bookshelf">Spines</string>
@@ -475,6 +524,9 @@
     <string name="text_selection_copy">Copy</string>
     <string name="text_selection_translate">Translate</string>
     <string name="text_selection_share">Share</string>
+    <string name="quote_card">Quote as image</string>
+    <string name="quote_card_long">This quote is too long for one image. Share it as text or go back and select a shorter passage.</string>
+    <string name="quote_card_as_text">Share as text</string>
     <string name="text_selection_more">More</string>
     <string name="text_selection_reset">Restore default actions</string>
     <string name="text_selection_no_translation">No translation app available. Try sharing the text instead.</string>

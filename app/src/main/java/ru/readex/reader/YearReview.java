@@ -146,7 +146,7 @@ final class YearReview {
             }
         }
         if(totals.isEmpty()){message.setText(R.string.year_empty);return;}
-        card=new YearCard(host,host.appearance.dark);
+        card=new YearCard(host);
         GradientDrawable shape=new GradientDrawable();shape.setColor(host.appearance.paper);shape.setCornerRadius(host.dp(10));
         card.setBackground(shape);card.setClipToOutline(true);
         body.addView(card.preview(host),1,new LinearLayout.LayoutParams(-1,-2));

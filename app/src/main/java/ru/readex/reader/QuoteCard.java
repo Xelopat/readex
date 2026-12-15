@@ -5,13 +5,16 @@ import android.content.Context;
 import android.graphics.Canvas;
 import android.graphics.Paint;
 import android.graphics.Typeface;
+import android.graphics.drawable.Drawable;
 import android.text.Layout;
 import android.text.StaticLayout;
 import android.text.TextPaint;
-import android.widget.ScrollView;
-import android.widget.Toast;
+import android.view.Gravity;
+import android.widget.*;
 
 import java.io.IOException;
+import java.util.HashSet;
+import java.util.function.Consumer;
 
 final class QuoteCard extends IllustratedCard {
     private static final int WIDTH=844;
@@ -28,8 +31,8 @@ final class QuoteCard extends IllustratedCard {
             .setLineSpacing(0,1.08f).build();
     }
 
-    QuoteCard(Context context,boolean dark,String text,String source){
-        super(context,dark);
+    QuoteCard(Context context,String text,String source){
+        super(context);
         credit=source.isEmpty()?null:layout(source,LABEL,36);
         int extra=credit==null?0:credit.getHeight()+62;
         StaticLayout body;
@@ -48,8 +51,12 @@ final class QuoteCard extends IllustratedCard {
     void render(){
         setContentDescription(quote.getText()+"\n"+(credit==null?"":credit.getText()+". ")+
             designName()+". "+getContext().getString(R.string.year_switch));
-        Canvas c=begin();
-        int top=140+(614-blockHeight)/2;
+        drawContent(begin());
+    }
+
+    @Override void drawContent(Canvas c){
+        // Keep even the longest attribution above the lighthouse lantern.
+        int top=102+(614-blockHeight)/2;
         p.setColor(accent);
         p.setTextAlign(Paint.Align.CENTER);
         p.setTypeface(SERIF);
@@ -67,14 +74,16 @@ final class QuoteCard extends IllustratedCard {
         }
     }
 
-    static void show(Surface host,String text,String source,Runnable done){
+    interface Bookmark { void save(Consumer<Boolean> result); }
+
+    static void show(Surface host,String text,String source,Runnable done,Bookmark bookmark){
         if(text.trim().isEmpty())return;
         if(text.length()+source.length()>99990){
             Toast.makeText(host,R.string.text_selection_long,Toast.LENGTH_SHORT).show();
             return;
         }
         QuoteCard card=text.length()+source.length()>2000?null:
-            new QuoteCard(host,host.appearance.dark,text.trim(),source);
+            new QuoteCard(host,text.trim(),source);
         if(card==null||!card.fits()){
             host.dialog().setMessage(R.string.quote_card_long)
                 .setNegativeButton(android.R.string.cancel,null)
@@ -84,39 +93,137 @@ final class QuoteCard extends IllustratedCard {
                 }).show();
             return;
         }
-        card.render();
-        ScrollView scroll=new ScrollView(host);
-        scroll.addView(card.preview(host),-1,-2);
-        AlertDialog dialog=host.dialog().setView(scroll)
-            .setNegativeButton(android.R.string.cancel,null)
-            .setPositiveButton(R.string.text_selection_share,null).show();
-        dialog.getWindow().setLayout(host.dp(Math.min(384,
-            host.getResources().getConfiguration().screenWidthDp-24)),-2);
-        dialog.getWindow().getDecorView().setClipToOutline(true);
-        dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(button->{
-            button.setEnabled(false);
-            card.setEnabled(false);
+        new Preview(host,card,done,bookmark);
+    }
+
+    private static final class Preview {
+        private final Surface host;
+        private final QuoteCard card;
+        private final AlertDialog dialog;
+        private final TextView local,gallery,share;
+        private final HashSet<String> exported=new HashSet<>();
+        private boolean bookmarked,busy,shared;
+
+        Preview(Surface host,QuoteCard card,Runnable done,Bookmark bookmark){
+            this.host=host;
+            this.card=card;
+            card.render();
+            LinearLayout body=new LinearLayout(host);
+            body.setOrientation(LinearLayout.VERTICAL);
+            ScrollView scroll=new ScrollView(host);
+            FrameLayout frame=card.preview(host);
+            scroll.addView(frame,-1,-2);
+            body.addView(scroll,new LinearLayout.LayoutParams(-1,-2,1));
+            LinearLayout actions=new LinearLayout(host);
+            body.addView(actions,-1,-2);
+            local=action(actions,R.string.add_bookmark,R.drawable.selection_bookmark);
+            gallery=action(actions,R.string.quote_to_gallery,R.drawable.font_download);
+            share=action(actions,R.string.text_selection_share,R.drawable.library_share);
+            dialog=host.dialog().setView(body).create();
+            dialog.setOnDismissListener(d->{if(bookmarked||shared||!exported.isEmpty())done.run();});
+            ImageButton close=new ImageButton(host);
+            close.setImageResource(R.drawable.library_close);
+            close.setBackground(null);
+            close.setContentDescription(host.getString(R.string.close));
+            close.setOnClickListener(v->{if(!busy)dialog.cancel();});
+            frame.addView(close,new FrameLayout.LayoutParams(host.dp(48),host.dp(48),Gravity.TOP|Gravity.START));
+            card.onChange(()->{
+                card.render();
+                close.setColorFilter(card.ink);
+                update(false);
+            });
+            close.setColorFilter(card.ink);
+            local.setOnClickListener(v->{
+                update(true);
+                bookmark.save(ok->{
+                    if(!visible())return;
+                    bookmarked=ok;
+                    update(false);
+                    toast(ok?R.string.quote_bookmarked:R.string.quote_bookmark_failed);
+                });
+            });
+            gallery.setOnClickListener(v->{
+                update(true);
+                host.requestQuoteGallery(granted->{
+                    if(!visible())return;
+                    if(granted)write(true);
+                    else{update(false);toast(R.string.quote_gallery_denied);}
+                });
+            });
+            share.setOnClickListener(v->{update(true);write(false);});
+            dialog.show();
+            dialog.getWindow().setLayout(host.dp(Math.min(384,
+                host.getResources().getConfiguration().screenWidthDp-24)),-2);
+            dialog.getWindow().getDecorView().setClipToOutline(true);
+        }
+
+        private TextView action(LinearLayout row,int label,int icon){
+            TextView button=new Button(host,null,android.R.attr.borderlessButtonStyle);
+            button.setAllCaps(false);
+            button.setGravity(Gravity.CENTER);
+            button.setTextSize(13);
+            button.setText(label);
+            button.setMinHeight(host.dp(64));
+            button.setPadding(host.dp(2),host.dp(10),host.dp(2),host.dp(10));
+            button.setCompoundDrawablePadding(host.dp(4));
+            icon(button,icon);
+            row.addView(button,new LinearLayout.LayoutParams(0,-1,1));
+            return button;
+        }
+
+        private void icon(TextView button,int id){
+            Drawable drawable=host.getDrawable(id).mutate();
+            drawable.setTint(host.appearance.accent);
+            drawable.setBounds(0,0,host.dp(22),host.dp(22));
+            button.setCompoundDrawables(null,drawable,null,null);
+        }
+
+        private boolean visible(){return dialog.isShowing()&&!host.isFinishing()&&!host.isDestroyed();}
+        private void toast(int message){Toast.makeText(host,message,Toast.LENGTH_SHORT).show();}
+
+        private void update(boolean working){
+            busy=working;
+            dialog.setCancelable(!working);
+            boolean saved=exported.contains(card.designId());
+            card.setEnabled(!busy);
+            local.setEnabled(!busy&&!bookmarked);
+            gallery.setEnabled(!busy&&!saved);
+            share.setEnabled(!busy);
+            icon(local,bookmarked?R.drawable.library_checked:R.drawable.selection_bookmark);
+            icon(gallery,saved?R.drawable.library_checked:R.drawable.font_download);
+        }
+
+        private void write(boolean toGallery){
             new Thread(()->{
                 try{
-                    BookShare.Transfer image=BookShare.shareImage(host,card.image(),"pochitay-quote.png");
+                    if(toGallery){
+                        QuoteGallery.save(host.getApplicationContext(),card.image());
+                        host.runOnUiThread(()->{
+                            if(!visible())return;
+                            exported.add(card.designId());
+                            update(false);
+                            toast(R.string.quote_gallery_saved);
+                        });
+                        return;
+                    }
+                    BookShare.Transfer image=BookShare.shareImage(host,card.image(),"tapex-quote.png");
                     host.runOnUiThread(()->{
-                        if(!dialog.isShowing()||host.isFinishing()||host.isDestroyed()){
+                        if(!visible()){
                             image.discard(host);
                             return;
                         }
+                        shared=true;
                         dialog.dismiss();
                         image.choose(host,R.string.quote_card);
-                        done.run();
                     });
-                }catch(IOException|SecurityException failure){
+                }catch(IOException|RuntimeException failure){
                     host.runOnUiThread(()->{
-                        if(!dialog.isShowing()||host.isFinishing()||host.isDestroyed())return;
-                        button.setEnabled(true);
-                        card.setEnabled(true);
-                        Toast.makeText(host,R.string.prepare_share_failed,Toast.LENGTH_SHORT).show();
+                        if(!visible())return;
+                        update(false);
+                        toast(toGallery?R.string.quote_gallery_failed:R.string.prepare_share_failed);
                     });
                 }
-            },"share-quote").start();
-        });
+            },"export-quote").start();
+        }
     }
 }

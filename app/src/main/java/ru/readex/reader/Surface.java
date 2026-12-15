@@ -37,6 +37,26 @@ class Surface extends Activity {
         MUTED = Color.rgb(77,92,102), GREEN = Color.rgb(36,86,113);
     ReadingAppearance appearance;
     private static final int PICK_CARD_PHOTO=0x5ca1;
+    private static final int SAVE_QUOTE_IMAGE=0x5ca2;
+    private Consumer<Boolean> legacyGalleryRequest;
+
+    void requestQuoteGallery(Consumer<Boolean> result){
+        if(Build.VERSION.SDK_INT>=29||checkSelfPermission(android.Manifest.permission.WRITE_EXTERNAL_STORAGE)
+                ==android.content.pm.PackageManager.PERMISSION_GRANTED){
+            result.accept(true);
+            return;
+        }
+        legacyGalleryRequest=result;
+        requestPermissions(new String[]{android.Manifest.permission.WRITE_EXTERNAL_STORAGE},SAVE_QUOTE_IMAGE);
+    }
+
+    @Override public void onRequestPermissionsResult(int code,String[] permissions,int[] grants){
+        super.onRequestPermissionsResult(code,permissions,grants);
+        if(code!=SAVE_QUOTE_IMAGE||legacyGalleryRequest==null)return;
+        Consumer<Boolean> result=legacyGalleryRequest;
+        legacyGalleryRequest=null;
+        result.accept(grants.length>0&&grants[0]==android.content.pm.PackageManager.PERMISSION_GRANTED);
+    }
     private IllustratedCard photoTarget;
 
     void pickCardPhoto(IllustratedCard card){

@@ -2,7 +2,21 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import {paintQuoteHighlights,quoteAtPoint} from '../../app/src/main/assets/reader-highlights.js'
 import {tapPageDirection} from '../../app/src/main/assets/reader-navigation.js'
-import {openingTokens,tokenAt,toolbarY,selectionBand,selectionSpeed,wordBoundary,refineBoundary,signedQuote,quoteParts} from '../../app/src/main/assets/reader-selection.js'
+import {openingTokens,tokenAt,toolbarY,selectionBand,selectionSpeed,wordBoundary,refineBoundary,signedQuote,quoteParts,quoteDrafts} from '../../app/src/main/assets/reader-selection.js'
+
+test('a quote card saves the original location once after leaving for the photo picker',()=>{
+    const drafts=quoteDrafts(),saved=[]
+    const bookmark={quote:'Книга',position:{index:4,offset:.12},highlightCfi:'range'}
+    const id=drafts.capture('A',bookmark)
+    const write=item=>saved.push(item)
+    assert.equal(drafts.save(id,'B',write),false)
+    assert.equal(drafts.save(id,'A',write),true)
+    assert.equal(drafts.save(id,'A',write),true)
+    assert.deepEqual(saved,[bookmark])
+    const next=drafts.capture('A',null)
+    assert.equal(drafts.save(id,'A',write),false)
+    assert.equal(drafts.save(next,'A',write),false)
+})
 
 test('quote cards preserve dialogue breaks and omit missing attribution',()=>{
     const text='— Неужели?\n\n— Именно.'
@@ -79,14 +93,27 @@ test('initial sweep snaps the moving boundary outward without including adjacent
     assert.equal(wordBoundary(line,8,1),8)
 })
 
-test('reversing a word gesture switches to precise adjustment without lifting',()=>{
+test('fast reversal stays on words, deliberate correction selects characters in both directions',()=>{
     for(const side of [-1,1]){
-        assert.equal(refineBoundary(side,side),false)
-        assert.equal(refineBoundary(side,0),false)
-        const precise=refineBoundary(side,-side)
-        assert.equal(precise,true)
-        assert.equal(refineBoundary(side,side,precise),true)
+        const motion={x:0,y:0,time:0}
+        const move=(x,t,back=true)=>refineBoundary(motion,x*side,0,t,back)
+        assert.equal(move(48,55,false),false)
+        assert.equal(move(32,78),false)
+        assert.equal(move(31,83),false)
+        assert.equal(move(28,114),false)
+        assert.equal(move(21,167),true)
+        assert.equal(move(24,184,false),true)
+        assert.equal(move(57,213,false),false)
+        assert.equal(move(52,314),true)
+        assert.equal(refineBoundary(motion,52*side,0,320,false,true),false)
     }
+})
+
+test('precision ignores micro jitter and resets on a new line',()=>{
+    const m={x:24,y:12,time:0}
+    assert.equal(refineBoundary(m,25,12,240,true),false)
+    assert.equal(refineBoundary(m,32,12,335,false),true)
+    assert.equal(refineBoundary(m,33,40,535,false),false)
 })
 
 const targets=text=>openingTokens(text).map(([start,end])=>text.slice(start,end))

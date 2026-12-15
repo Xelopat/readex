@@ -12,8 +12,10 @@ final class YearCard extends IllustratedCard {
     private ValueAnimator motion;
     private float opened;
     private int year;
+    private String time,days;
+    private int books;
 
-    YearCard(Context context,boolean dark){super(context,dark);}
+    YearCard(Context context){super(context);}
 
     @Override boolean wrapped(){return opened<1;}
     void reveal(Runnable done){
@@ -34,10 +36,10 @@ final class YearCard extends IllustratedCard {
         super.onDetachedFromWindow();
     }
     @Override protected void onDraw(Canvas c){
-        c.save();
-        c.scale(getWidth()/(float)W,getHeight()/(float)H);
-        if(opened>0)c.drawBitmap(art,0,0,p);
+        if(opened>0)super.onDraw(c);
         if(opened<1){
+            c.save();
+            c.scale(getWidth()/(float)W,getHeight()/(float)H);
             float offset=opened*(H/2+40);
             for(int side:new int[]{-1,1}){
                 c.save();
@@ -46,8 +48,8 @@ final class YearCard extends IllustratedCard {
                 wrap(c);
                 c.restore();
             }
+            c.restore();
         }
-        c.restore();
     }
 
     private void text(Canvas c,String s,float x,float y,float size,float max,int color,Typeface font){
@@ -91,19 +93,24 @@ final class YearCard extends IllustratedCard {
     }
     void render(int year,String time,String days,int books,boolean wrapped){
         this.year=year;opened=wrapped?0:1;
-        Canvas c=begin();
+        this.time=time;
+        this.days=days;
+        this.books=books;
+        drawContent(begin());
+    }
+    @Override void drawContent(Canvas c){
         Context ctx=getContext();
-        text(c,ctx.getString(R.string.year_heading),540,123,58,810,ink,SERIF);
-        text(c,String.valueOf(year),540,322,222,850,ink,SERIF);
+        text(c,ctx.getString(R.string.year_heading),540,110,58,810,ink,SERIF);
+        text(c,String.valueOf(year),540,292,204,850,ink,SERIF);
         p.setColor((ink&0xffffff)|0x55000000);
-        c.drawRect(119,395,961,398,p);
-        text(c,time,540,512,106,860,accent,LABEL);
-        text(c,ctx.getString(R.string.year_time),540,591,39,900,ink,Typeface.DEFAULT);
-        text(c,days,313,708,84,350,ink,LABEL);
-        text(c,String.valueOf(books),767,708,84,350,ink,LABEL);
-        text(c,ctx.getString(R.string.year_days),313,774,38,406,ink,Typeface.DEFAULT);
-        text(c,ctx.getString(R.string.year_books),767,774,38,406,ink,Typeface.DEFAULT);
+        c.drawRect(119,350,961,353,p);
+        text(c,time,540,462,106,860,accent,LABEL);
+        text(c,ctx.getString(R.string.year_time),540,530,39,900,ink,Typeface.DEFAULT);
+        text(c,days,313,638,84,350,ink,LABEL);
+        text(c,String.valueOf(books),767,638,84,350,ink,LABEL);
+        text(c,ctx.getString(R.string.year_days),313,704,38,406,ink,Typeface.DEFAULT);
+        text(c,ctx.getString(R.string.year_books),767,704,38,406,ink,Typeface.DEFAULT);
         p.setColor((ink&0xffffff)|0x44000000);
-        c.drawRect(539,640,542,774,p);
+        c.drawRect(539,570,542,704,p);
     }
 }

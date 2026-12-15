@@ -99,7 +99,7 @@
     <string name="open_source_licenses">Licenses</string>
     <string name="font_licenses">Fonts</string>
     <string name="license_read_failed">Could not open the license text</string>
-    <string name="app_name">pochitay</string>
+    <string name="app_name">Tapex</string>
     <string name="ui_language_tag">en</string>
     <string name="from_file_manager">From file manager</string>
     <string name="storage_unavailable">Storage access is unavailable</string>
@@ -140,7 +140,7 @@
     <string name="app_version">Version %1$s</string>
     <string name="app_whats_new">What’s new in %1$s</string>
     <string name="check_for_app_updates">Check for updates</string>
-    <string name="checking_for_app_updates">Checking the pochitay website…</string>
+    <string name="checking_for_app_updates">Checking the Tapex website…</string>
     <string name="app_up_to_date">Version %1$s is up to date.</string>
     <string name="app_update_available">Installed version %1$s\nAvailable version %2$s</string>
     <string name="download_app_update">Download update</string>
@@ -162,7 +162,7 @@
     <string name="year_time">Reading time</string>
     <string name="year_days">Days reading</string>
     <string name="year_books">Books finished</string>
-    <string name="year_brand">pochitay</string>
+    <string name="year_brand">Tapex</string>
     <string name="year_hours">%1$d h %2$02d min</string>
     <string name="year_minutes">%1$d min</string>
     <string name="year_short">Under a minute</string>
@@ -180,20 +180,23 @@
     <string name="card_gallery">Card backgrounds</string>
     <string name="card_my_photo">My photo</string>
     <string name="card_add_photo">Add photo</string>
-    <string name="card_delete_photo">Remove this background from pochitay? The original will stay in your gallery.</string>
-    <string name="year_switch">Tap to change the illustration</string>
+    <string name="card_delete_photo">Remove this background from Tapex? The original will stay in your gallery.</string>
+    <string name="card_storage">Your photos use %1$s</string>
+    <string name="card_copy_size">Copy size — %1$s</string>
+    <string name="year_switch">Tap the left side for the previous background or the right side for the next</string>
     <string-array name="app_release_notes">
-        <item>Select a passage and choose More → Quote as image. Tap the card to switch backgrounds.</item>
-        <item>Try the lighthouse, the cat or your photos. Swipe either way. Quotes and year cards remember your last background.</item>
+        <item>Tapex keeps your library, bookmarks and settings when you update.</item>
+        <item>Year in Review now previews cards in full color. Four offline illustrations take up less space.</item>
+        <item>Scroll vertically without losing your selection.</item>
+        <item>Drag the selection toolbar and find Share text in More. Move handles past each other and slow down to select individual characters.</item>
+        <item>Bookmark a quote, save it to your gallery or share it. You can use your own photo as a background.</item>
         <item>See queue positions in the library and open your next queued book when you finish reading.</item>
         <item>Unwrap your year in books in Library settings. Snow and holiday lights can be turned off in Library layout.</item>
         <item>Tap time spent reading a book to see when you started and finished it, including rereads.</item>
-        <item>Set a daily reading goal across all books. Open the calendar from the icon next to Reading speed.</item>
-        <item>Open the reading calendar from reading speed to see time and speed by day, week or month.</item>
+        <item>Open the calendar and set a daily reading goal across all books from Reading speed.</item>
         <item>The reading menu shows the time left in the chapter and the book. Chapter gaps adapt to the slider width.</item>
         <item>Series and groups show aligned covers. Drag the page slider back and forth without losing your place.</item>
-        <item>Find your reading queue and preview random book covers. Choose Custom order in the sort menu to reorder a shelf. Less frequent book actions are under More.</item>
-        <item>Drag books to reorder a shelf. Move text selection actions between Toolbar, More and Hidden by dragging them.</item>
+        <item>Choose Custom order in the sort menu to drag books into place on your shelf.</item>
         <item>Open books from the home screen and add them to favorites.</item>
     </string-array>
     <string name="launcher_icon">App icon</string>
@@ -295,7 +298,7 @@
     <string name="exclusion_list">Exclusions</string>
     <string name="use_defaults">Defaults</string>
     <string name="scan_all_folders">Search all folders</string>
-    <string name="all_files_access_explanation">Allow access to all files in Android settings. pochitay uses this access to find books on your phone and SD card.</string>
+    <string name="all_files_access_explanation">Allow access to all files in Android settings. Tapex uses this access to find books on your phone and SD card.</string>
     <string name="open_android_settings">Open settings</string>
     <string name="scan_failed">Could not scan storage</string>
     <string name="next_volume_unavailable">The next volume is unavailable</string>
@@ -524,7 +527,13 @@
     <string name="text_selection_copy">Copy</string>
     <string name="text_selection_translate">Translate</string>
     <string name="text_selection_share">Share</string>
+    <string name="share_passage_text">Share text</string>
     <string name="quote_card">Quote as image</string>
+    <string name="quote_to_gallery">Save image</string>
+    <string name="quote_gallery_saved">Card saved to the Tapex album</string>
+    <string name="quote_gallery_failed">Could not save the card to your gallery</string>
+    <string name="quote_gallery_denied">Allow storage access to save the image to your gallery</string>
+    <string name="quote_bookmark_failed">Could not bookmark this quote. Select the passage again.</string>
     <string name="quote_card_long">This quote is too long for one image. Share it as text or go back and select a shorter passage.</string>
     <string name="quote_card_as_text">Share as text</string>
     <string name="text_selection_more">More</string>
@@ -545,7 +554,7 @@
     <string name="text_selection_remember">Remember my choice</string>
     <string name="text_selection_translator">Translator</string>
     <string name="text_selection_ask">Ask every time</string>
-    <string name="text_selection_help">Drag actions by the handle between Toolbar, More and Hidden. Swipe a long toolbar sideways.</string>
+    <string name="text_selection_help">Drag actions between sections. In a book, drag the dots to move the toolbar. Swipe sideways to see more buttons.</string>
     <string name="text_selection_empty">%1$s · Drop here</string>
     <string name="text_selection_swap">Swap positions</string>
 </resources>

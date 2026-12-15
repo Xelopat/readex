@@ -2,9 +2,9 @@ package ru.readex.reader;
 
 import android.app.AlertDialog;
 import android.graphics.*;
-import android.graphics.drawable.Drawable;
 import android.graphics.drawable.GradientDrawable;
 import android.net.Uri;
+import android.text.format.Formatter;
 import android.view.*;
 import android.widget.*;
 
@@ -57,11 +57,29 @@ final class CardGallery extends BaseAdapter {
                 }).show();
             return true;
         });
-        adapter.dialog=host.dialog().setTitle(R.string.card_gallery).setView(grid)
+        LinearLayout body=new LinearLayout(host);
+        body.setOrientation(LinearLayout.VERTICAL);
+        TextView usage=new TextView(host);
+        usage.setPadding(gap*3,gap, gap*3,0);
+        usage.setVisibility(View.GONE);
+        body.addView(usage,-1,-2);
+        body.addView(grid,new LinearLayout.LayoutParams(-1,-2,1));
+        adapter.dialog=host.dialog().setTitle(R.string.card_gallery).setView(body)
             .setPositiveButton(R.string.card_add_photo,(d,i)->host.pickCardPhoto(card))
             .setNegativeButton(R.string.close,null).create();
         adapter.dialog.setOnDismissListener(d->adapter.worker.shutdownNow());
         adapter.dialog.show();
+        adapter.worker.execute(()->{
+            long total=0;
+            for(CardDesign item:designs)if(item.photo!=null)total+=item.photo.length();
+            if(total==0)return;
+            String size=Formatter.formatShortFileSize(host,total);
+            host.runOnUiThread(()->{
+                if(!adapter.dialog.isShowing())return;
+                usage.setText(host.getString(R.string.card_storage,size));
+                usage.setVisibility(View.VISIBLE);
+            });
+        });
     }
 
     @Override public int getCount(){return designs.size();}
@@ -101,32 +119,26 @@ final class CardGallery extends BaseAdapter {
     }
 
     private Bitmap thumbnail(CardDesign design){
-        if(design.photo!=null){
-            BitmapFactory.Options opts=new BitmapFactory.Options();
-            opts.inSampleSize=4;
-            return BitmapFactory.decodeFile(design.photo.getPath(),opts);
-        }
-        Bitmap b=Bitmap.createBitmap(240,300,Bitmap.Config.ARGB_8888);
-        Canvas c=new Canvas(b);
-        Drawable backdrop=card.palette.getDrawable(design.drawable).mutate();
-        backdrop.setBounds(0,0,240,300);
-        backdrop.draw(c);
-        if(design==CardDesign.FOX){
-            c.scale(240f/IllustratedCard.W,300f/IllustratedCard.H);
-            IllustratedCard.drawFox(host,c,new Path(),new Paint(Paint.ANTI_ALIAS_FLAG|Paint.FILTER_BITMAP_FLAG));
-        }
-        return b;
+        BitmapFactory.Options opts=new BitmapFactory.Options();
+        opts.inSampleSize=design.photo==null?2:4;
+        return design.photo==null?BitmapFactory.decodeResource(host.getResources(),design.drawable,opts):
+            BitmapFactory.decodeFile(design.photo.getPath(),opts);
     }
 
     static void importPhoto(Surface host,IllustratedCard card,Uri uri){
+        if(card==null||!card.isAttachedToWindow())return;
         AlertDialog loading=host.dialog().setView(new ProgressBar(host)).setCancelable(false).show();
         new Thread(()->{
             try{
-                File photo=CardPhoto.save(host.getApplicationContext(),uri);
+                byte[] jpeg=CardPhoto.prepare(host.getApplicationContext(),uri);
+                BitmapFactory.Options opts=new BitmapFactory.Options();
+                opts.inMutable=true;
+                Bitmap photo=BitmapFactory.decodeByteArray(jpeg,0,jpeg.length,opts);
+                if(photo==null)throw new IOException("Cannot preview photo");
                 host.runOnUiThread(()->{
                     if(host.isDestroyed()||host.isFinishing())return;
                     loading.dismiss();
-                    if(card!=null&&card.isAttachedToWindow())card.refreshPhotos(photo.getName());
+                    if(card.isAttachedToWindow())preview(host,card,jpeg,photo);
                 });
             }catch(IOException|RuntimeException failure){
                 host.runOnUiThread(()->{
@@ -136,5 +148,50 @@ final class CardGallery extends BaseAdapter {
                 });
             }
         },"import-card-photo").start();
+    }
+
+    private static void preview(Surface host,IllustratedCard card,byte[] jpeg,Bitmap photo){
+        card.drawPhotoPreview(photo);
+        LinearLayout body=new LinearLayout(host);
+        body.setOrientation(LinearLayout.VERTICAL);
+        ImageView image=new ImageView(host);
+        image.setAdjustViewBounds(true);
+        image.setScaleType(ImageView.ScaleType.FIT_CENTER);
+        image.setImageBitmap(photo);
+        image.setContentDescription(host.getString(R.string.preview));
+        body.addView(image,new LinearLayout.LayoutParams(-1,-2,1));
+        TextView size=new TextView(host);
+        size.setText(host.getString(R.string.card_copy_size,Formatter.formatFileSize(host,jpeg.length)));
+        size.setPadding(host.dp(20),host.dp(12),host.dp(20),0);
+        body.addView(size,-1,-2);
+        AlertDialog dialog=host.dialog().setView(body)
+            .setNegativeButton(android.R.string.cancel,null)
+            .setPositiveButton(R.string.save,null).show();
+        int width=Math.min(384,host.getResources().getConfiguration().screenWidthDp-24);
+        dialog.getWindow().setLayout(host.dp(width),-2);
+        dialog.getWindow().getDecorView().setClipToOutline(true);
+        dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v->{
+            v.setEnabled(false);
+            dialog.setCancelable(false);
+            dialog.getButton(AlertDialog.BUTTON_NEGATIVE).setEnabled(false);
+            new Thread(()->{
+                try{
+                    File file=CardPhoto.save(host.getApplicationContext(),jpeg);
+                    host.runOnUiThread(()->{
+                        if(host.isDestroyed()||host.isFinishing())return;
+                        dialog.dismiss();
+                        if(card.isAttachedToWindow())card.refreshPhotos(file.getName());
+                    });
+                }catch(IOException|SecurityException failure){
+                    host.runOnUiThread(()->{
+                        if(host.isDestroyed()||host.isFinishing())return;
+                        dialog.setCancelable(true);
+                        v.setEnabled(true);
+                        dialog.getButton(AlertDialog.BUTTON_NEGATIVE).setEnabled(true);
+                        Toast.makeText(host,R.string.save_background_failed,Toast.LENGTH_SHORT).show();
+                    });
+                }
+            },"save-card-photo").start();
+        });
     }
 }

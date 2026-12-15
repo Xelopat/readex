@@ -32,8 +32,8 @@ if ($Website -and ($DebugKeystore -or !(Test-Path -LiteralPath $keystore -PathTy
 }
 $work = Join-Path $PSScriptRoot 'build/sdk-open-spen'
 $out = Join-Path $PSScriptRoot 'build/outputs'
-$apkName = 'pochitay.apk'
-if ($Website) { $apkName = 'pochitay-website.apk' }
+$apkName = 'tapex.apk'
+if ($Website) { $apkName = 'tapex-website.apk' }
 $gradle = Get-Content -LiteralPath (Join-Path $PSScriptRoot 'app/build.gradle') -Raw
 $codeMatch = [regex]::Match($gradle, '(?m)^\s*versionCode\s+(\d+)\s*$')
 $nameMatch = [regex]::Match($gradle, "(?m)^\s*versionName\s+'([0-9]+(?:\.[0-9]+)+)'\s*$")
@@ -107,6 +107,6 @@ foreach ($locale in @{ en = 'values'; ru = 'values-ru' }.GetEnumerator()) {
 }
 $releaseJson = @{ versionCode = $versionCode; versionName = $versionName; notes = $notes } | ConvertTo-Json -Depth 4
 if ([Text.Encoding]::UTF8.GetByteCount($releaseJson) -gt 4096) { throw 'Release metadata exceeds 4096 UTF-8 bytes.' }
-$metadata = if ($Website) { 'pochitay-release.json' } else { 'pochitay-test.json' }
+$metadata = if ($Website) { 'tapex-release.json' } else { 'tapex-test.json' }
 $releaseJson | Set-Content -Encoding utf8 -NoNewline -LiteralPath "$out/$metadata"
 Write-Output "$out/$apkName"

@@ -1,7 +1,6 @@
 package ru.readex.reader;
 
 import android.content.Context;
-import android.content.res.Configuration;
 import android.graphics.*;
 import android.graphics.drawable.Drawable;
 import android.view.MotionEvent;
@@ -14,15 +13,15 @@ import android.widget.Toast;
 import java.util.List;
 
 /** The preview and the shared PNG use the very same bitmap. */
-class IllustratedCard extends View {
+abstract class IllustratedCard extends View {
     static final int W=1080,H=1350;
     static final Typeface SERIF=Typeface.create("serif",Typeface.NORMAL);
     static final Typeface LABEL=Typeface.create("sans-serif-medium",Typeface.NORMAL);
     final Paint p=new Paint(Paint.ANTI_ALIAS_FLAG|Paint.FILTER_BITMAP_FLAG);
+    // Drawing the artwork can leave translucent ink or a shader on p.
+    private final Paint previewPaint=new Paint(Paint.FILTER_BITMAP_FLAG);
     final Path path=new Path();
     final Bitmap art=Bitmap.createBitmap(W,H,Bitmap.Config.ARGB_8888);
-    final Context palette;
-    private final boolean dark;
     private final int slop;
     private float downX,downY;
     private boolean swiping,canceled;
@@ -31,16 +30,11 @@ class IllustratedCard extends View {
     private ImageButton gallery;
     private Runnable redraw;
 
-    IllustratedCard(Context context,boolean dark){
+    IllustratedCard(Context context){
         super(context);
-        this.dark=dark;
         designs=CardDesign.available(context);
         design=CardDesign.load(context,designs);
         slop=ViewConfiguration.get(context).getScaledTouchSlop();
-        // The reader can override system night mode or follow a schedule.
-        Configuration config=new Configuration();
-        config.uiMode=dark?Configuration.UI_MODE_NIGHT_YES:Configuration.UI_MODE_NIGHT_NO;
-        palette=context.createConfigurationContext(config);
     }
 
     FrameLayout preview(Surface host){
@@ -71,13 +65,11 @@ class IllustratedCard extends View {
 
     void onChange(Runnable render){
         redraw=render;
-        setOnClickListener(v->{
-            if(designs.size()>6)showGallery();
-            else changeDesign(1);
-        });
+        setOnClickListener(v->changeDesign(1));
     }
 
     String designName(){return getContext().getString(design.label);}
+    String designId(){return design.id;}
 
     private void showGallery(){
         if(isEnabled()&&!wrapped()&&getContext() instanceof Surface)
@@ -118,7 +110,10 @@ class IllustratedCard extends View {
                 break;
             case MotionEvent.ACTION_UP:
                 if(canceled)break;
-                if(!swiping&&dx<slop&&dy<slop)performClick();
+                if(!swiping&&dx<slop&&dy<slop){
+                    if(downX<getWidth()/2f)changeDesign(-1);
+                    else performClick();
+                }
                 else if(dx>Math.max(slop*2,getWidth()/10)&&dx>dy*1.5f)
                     changeDesign(event.getX()<downX?1:-1);
                 break;
@@ -141,29 +136,49 @@ class IllustratedCard extends View {
     @Override protected void onDraw(Canvas c){
         c.save();
         c.scale(getWidth()/(float)W,getHeight()/(float)H);
-        c.drawBitmap(art,0,0,p);
+        c.drawBitmap(art,0,0,previewPaint);
         c.restore();
     }
 
     int ink,accent;
+    abstract void drawContent(Canvas canvas);
+
+    // Draw on the decoded JPEG, leaving the active card and its saved choice intact.
+    void drawPhotoPreview(Bitmap photo){
+        int oldInk=ink,oldAccent=accent;
+        try{
+            Canvas canvas=new Canvas(photo);
+            shadePhoto(canvas,photo);
+            drawContent(canvas);
+        }finally{
+            ink=oldInk;
+            accent=oldAccent;
+        }
+    }
+
+    private void shadePhoto(Canvas c,Bitmap photo){
+        boolean light=lightArea(photo,.05f,.58f);
+        boolean lightFooter=lightArea(photo,.91f,.99f);
+        int shade=light?0x85fff9ee:0x9e091220;
+        p.setAlpha(255);
+        p.setShader(new LinearGradient(0,0,0,H,new int[]{shade,shade,Color.TRANSPARENT,lightFooter?0xccfff9ee:0xc3091220},
+            new float[]{0,.58f,.81f,1},Shader.TileMode.CLAMP));
+        c.drawRect(0,0,W,H,p);
+        p.setShader(null);
+        ink=light?0xff152337:Color.WHITE;
+        accent=light?0xff692510:0xffffe0aa;
+        brand(c,lightFooter?0xff152337:Color.WHITE);
+    }
+
     Canvas begin(){
         Canvas c=new Canvas(art);
         if(design.photo!=null){
             Bitmap photo=BitmapFactory.decodeFile(design.photo.getPath());
             if(photo!=null){
-                boolean light=lightArea(photo,.05f,.58f);
-                boolean lightFooter=lightArea(photo,.91f,.99f);
                 p.setAlpha(255);
                 c.drawBitmap(photo,null,new Rect(0,0,W,H),p);
+                shadePhoto(c,photo);
                 photo.recycle();
-                int shade=light?0x85fff9ee:0x9e091220;
-                p.setShader(new LinearGradient(0,0,0,H,new int[]{shade,shade,Color.TRANSPARENT,lightFooter?0xccfff9ee:0xc3091220},
-                    new float[]{0,.58f,.81f,1},Shader.TileMode.CLAMP));
-                c.drawRect(0,0,W,H,p);
-                p.setShader(null);
-                ink=light?0xff152337:Color.WHITE;
-                accent=light?0xff692510:0xffffe0aa;
-                brand(c,lightFooter?0xff152337:Color.WHITE);
                 updateGallery();
                 invalidate();
                 return c;
@@ -171,13 +186,12 @@ class IllustratedCard extends View {
             Toast.makeText(getContext(),R.string.read_image_failed,Toast.LENGTH_SHORT).show();
             design=CardDesign.FOX;
         }
-        Drawable backdrop=palette.getDrawable(design.drawable);
+        Drawable backdrop=getContext().getDrawable(design.drawable);
         backdrop.setBounds(0,0,W,H);
         backdrop.draw(c);
-        if(design==CardDesign.FOX)drawFox(getContext(),c,path,p);
-        ink=dark?design.nightInk:design.dayInk;
-        accent=dark?0xffffc675:design.dayAccent;
-        brand(c,design==CardDesign.WINDOW||design==CardDesign.COAST?design.nightInk:ink);
+        ink=design.ink;
+        accent=design.accent;
+        brand(c,ink);
         updateGallery();
         invalidate();
         return c;
@@ -210,36 +224,5 @@ class IllustratedCard extends View {
         books.setBounds(center-54,1240,center+54,1348);
         books.draw(c);
         c.drawText(name,left+68,1294-(p.ascent()+p.descent())/2,p);
-    }
-
-    // The small WebP retains the original fur engraving. Its outline and the
-    // envelope of the source fragment use the same coordinates as year_fox.xml.
-    static void drawFox(Context context,Canvas c,Path path,Paint p){
-        Bitmap fur=BitmapFactory.decodeResource(context.getResources(),R.drawable.year_fox_fur);
-        BitmapShader shader=new BitmapShader(fur,Shader.TileMode.CLAMP,Shader.TileMode.CLAMP);
-        Matrix matrix=new Matrix();
-        matrix.setRectToRect(new RectF(0,0,fur.getWidth(),fur.getHeight()),
-            new RectF(318,944,788,1204),Matrix.ScaleToFit.FILL);
-        shader.setLocalMatrix(matrix);
-        c.save();
-        c.scale(W/1122f,H/1402f);
-        path.rewind();
-        path.moveTo(328,1139);
-        path.quadTo(338,1081,372,1058);
-        path.quadTo(342,987,402,1020);
-        path.quadTo(458,1001,496,979);
-        path.lineTo(535,957);
-        path.quadTo(543,956,542,981);
-        path.cubicTo(622,948,737,996,764,1086);
-        path.quadTo(805,1176,681,1175);
-        path.cubicTo(611,1170,545,1217,494,1156);
-        path.quadTo(459,1136,417,1143);
-        path.quadTo(356,1151,328,1139);
-        path.close();
-        p.setColor(Color.WHITE);
-        p.setShader(shader);
-        c.drawPath(path,p);
-        p.setShader(null);
-        c.restore();
     }
 }

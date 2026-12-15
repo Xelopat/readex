@@ -1422,7 +1422,7 @@ public final class ReadingSettingsActivity extends Surface {
                 if(!success&&picker==fontPicker&&picker.isShowing())
                     Toast.makeText(this,R.string.font_download_failed,Toast.LENGTH_SHORT).show();
             });
-        },"pochitay-font-download").start();
+        },"tapex-font-download").start();
     }
 
     private void pick(int request){
@@ -1437,7 +1437,7 @@ public final class ReadingSettingsActivity extends Surface {
         boolean export=request==EXPORT_PROFILE;
         Intent selector=new Intent(export?Intent.ACTION_CREATE_DOCUMENT:Intent.ACTION_OPEN_DOCUMENT)
             .addCategory(Intent.CATEGORY_OPENABLE).setType("application/zip");
-        if(export)selector.putExtra(Intent.EXTRA_TITLE,"pochitay-backup.zip");
+        if(export)selector.putExtra(Intent.EXTRA_TITLE,"tapex-backup.zip");
         try{startActivityForResult(selector,request);}
         catch(ActivityNotFoundException e){Toast.makeText(this,R.string.file_picker_unavailable,Toast.LENGTH_SHORT).show();}
     }

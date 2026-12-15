@@ -11,7 +11,7 @@ import {defaults,appearanceCatalog,normalizeOptions,layoutSettings,readerCss,bac
 import {searchBook} from './reader-search.js'
 import {tapPageDirection,visibleLineAnchor,fastScrollReturn,collectChapterTargets,addChapterStarts,chapterTimeline,chapterMarkRatios,chapterSegments} from './reader-navigation.js'
 import {bookmarkColor,bookmarkColors,defaultBookmarkColor,paintQuoteHighlights,quoteAtPoint} from './reader-highlights.js'
-import {createPassageSelection,watchSelection,signedQuote,quoteParts} from './reader-selection.js'
+import {createPassageSelection,watchSelection,signedQuote,quoteParts,quoteDrafts} from './reader-selection.js'
 import {connectImageViewer,prepareIllustrations,settleVisibleIllustrations} from './reader-images.js'
 import {prepareSpeech,visibleSpeechStart,speechParagraph,speechRange,speechSample,highlightSpeech,createSpeechScroll,createSpeechFollow} from './reader-speech.js'
 import {readPreparedBook,savePreparedBook} from './prepared-book.js'
@@ -580,6 +580,7 @@ function drawChapterTrack(){
 }
 function syncDialogState(){
     resetReadingInterval()
+    if(!passageSelection.isActive())controller?.releaseSelection?.()
     const dialog=document.querySelector('dialog[open]')
     const visible=!!dialog||passageSelection.isActive()
     if(visible===overlayOpen)return
@@ -1163,8 +1164,23 @@ globalThis.applyReadingOptions=values=>{
     }
 }
 let citationTitle=''
-globalThis.sharedPassage=(image=false)=>(image?quoteParts:signedQuote)(globalThis.selectedPassage?.()||controller?.selectedBookmark?.()?.quote,
-    citationTitle,$('author').textContent)
+const drafts=quoteDrafts()
+globalThis.sharedPassage=(image=false)=>{
+    const text=globalThis.selectedPassage?.()
+    const bookmark=image||!text?controller?.selectedBookmark?.():null
+    const parts=(image?quoteParts:signedQuote)(text||bookmark?.quote,citationTitle,$('author').textContent)
+    if(image&&parts)parts.draft=drafts.capture(bookmarkKey(),bookmark)
+    return parts
+}
+globalThis.saveQuoteCard=id=>{
+    if(hasRestoredReadingBackup())return false
+    return drafts.save(id,bookmarkKey(),bookmark=>{
+        if(bookmark.highlightCfi&&stored(bookmarkKey(),[]).some(item=>
+            item.highlightCfi===bookmark.highlightCfi&&item.quote===bookmark.quote))return
+        storeBookmark(bookmark)
+        controller?.refreshHighlights?.()
+    })
+}
 function heading(title,author,hasTitle=true){
     citationTitle=hasTitle?title:''
     $('title').textContent=title
@@ -1463,7 +1479,7 @@ async function continuous(at,opening,sectionHeights){
     const scrollLayout=paceLayout
     const nav=document.createElement('foliate-view');nav.book=book
     const chapters=[], active=new Map(), readingOrder=[]
-    let closed=false,anchoring=true,captureQueued=false,jumpId=0,jumpTarget
+    let closed=false,anchoring=true,captureQueued=false,jumpId=0,jumpTarget,retainedChapter
     const observer=new IntersectionObserver(events=>{
         if(closed||canvas.hasAttribute('data-replacing')||!foreground||document.hidden||!canvas.clientHeight)return
         for(const event of events){
@@ -1508,6 +1524,7 @@ async function continuous(at,opening,sectionHeights){
     const finalChapter=readingOrder.at(-1)
     if(sectionHeights[finalChapter])applyHeight(finalChapter,sectionHeights[finalChapter])
     function load(index){
+        if(index===retainedChapter)retainedChapter=undefined
         if(active.has(index))return active.get(index).promise
         const entry={};active.set(index,entry)
         entry.promise=(async()=>{
@@ -1567,6 +1584,11 @@ async function continuous(at,opening,sectionHeights){
     function unload(index){
         const entry=active.get(index)
         if(!entry)return
+        // Keep the Range alive while the selected chapter is outside the scroll buffer.
+        if(!closed&&entry.frame&&passageSelection.rangeFor(entry.frame.contentDocument)){
+            retainedChapter=index
+            return
+        }
         active.delete(index);entry.resize?.disconnect();entry.frame?.remove();entry.resolve?.()
         if(entry.frame)book.sections[index].unload?.()
     }
@@ -1708,6 +1730,12 @@ async function continuous(at,opening,sectionHeights){
     for(const host of chapters)observer.observe(host)
     return {
         overlapPosition,visibleWords,
+        releaseSelection:()=>{
+            if(retainedChapter===undefined)return
+            const index=retainedChapter
+            retainedChapter=undefined
+            if(index!==jumpTarget)unload(index)
+        },
         restoreSelection:marker=>{
             const doc=active.get(marker.index)?.frame?.contentDocument
             if(!doc)return

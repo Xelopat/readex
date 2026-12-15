@@ -10,6 +10,26 @@ export function signedQuote(text,title,author){
     return parts.source?parts.text+'\n\n— '+parts.source:parts.text
 }
 
+// The Android photo picker pauses the reader and clears its live selection.
+// Retain the original bookmark data without keeping a DOM range or a book frame alive.
+export function quoteDrafts(){
+    let serial=0,pending
+    return {
+        capture(key,bookmark){
+            pending={id:++serial,key,bookmark,saved:false}
+            return serial
+        },
+        save(id,key,write){
+            if(!pending?.bookmark||pending.id!==id||pending.key!==key)return false
+            if(!pending.saved){
+                write(pending.bookmark)
+                pending.saved=true
+            }
+            return true
+        }
+    }
+}
+
 // Some books put the initial in its own span. Keep DOM offsets (including soft
 // hyphens) so selecting the word works without touching the book or its CFIs.
 const word=/[\p{L}\p{N}][\p{L}\p{M}\p{N}]*(?:[’'\u00ad\u2010\u2011-][\p{L}\p{M}\p{N}]+)*/u
@@ -173,10 +193,26 @@ export function tokenAt(text,offset){
     }
 }
 
-// Both the long press and a new handle drag start in word mode. A retreat
-// towards the anchor is a correction, even before the finger is lifted.
-export function refineBoundary(side,direction,precise=false){
-    return precise||side*direction<0
+// CSS pixels per millisecond. Ignore jitter, require a sustained slow movement
+// and use a higher threshold to leave precision mode than to enter it.
+export function refineBoundary(motion,x,y,time,retreat,reset=false){
+    const distance=Math.hypot(x-motion.x,y-motion.y)
+    if(!reset&&distance<1.5)return !!motion.precise
+    const elapsed=Math.max(1,Math.min(160,time-motion.time))
+    const speed=distance/elapsed
+    const lineChange=Math.abs(y-motion.y)>14
+    Object.assign(motion,{x,y,time})
+    if(reset||lineChange||distance>22||speed>.32){
+        motion.slow=motion.travel=0
+        motion.precise=false
+    }else if(!motion.precise){
+        if(speed<=(retreat ? .18 : .12)){
+            motion.slow=(motion.slow||0)+elapsed
+            motion.travel=(motion.travel||0)+distance
+        }else motion.slow=motion.travel=0
+        motion.precise=motion.slow>=85&&motion.travel>=4
+    }
+    return motion.precise
 }
 
 export function wordBoundary(text,offset,order){
@@ -247,12 +283,13 @@ export function createPassageSelection(root,stage,saveBookmark,visibilityChanged
     const band=document.createElement('div')
     band.className='selection-band'
     root.prepend(band)
-    let active,drag
+    let active,drag,pan,suppressTap=false
     function dismiss(){
         if(!active)return false
         const {doc,events}=active
         stopTracking()
         active=null
+        finishPan()
         events.abort()
         root.hidden=true
         doc.getSelection()?.removeAllRanges()
@@ -260,7 +297,7 @@ export function createPassageSelection(root,stage,saveBookmark,visibilityChanged
         return true
     }
     function positionControls(){
-        if(!active)return
+        if(!active||active.mapping)return
         const {frame,range}=active
         if(!frame.isConnected||!range.startContainer.isConnected||range.collapsed){dismiss();return}
         const box=frame.getBoundingClientRect(), viewport=stage.getBoundingClientRect()
@@ -301,12 +338,12 @@ export function createPassageSelection(root,stage,saveBookmark,visibilityChanged
             band.style.top=viewport.top+'px'
             band.style.height=viewport.height+'px'
         }
-        if(!drag){
+        if(!drag&&!pan?.started){
             const min=viewport.top+3,max=viewport.bottom-3
             // When the anchor is off screen, leave the moving edge and the
             // text in the middle unobstructed.
             const y=handles[0].hidden?min:handles[1].hidden?max-48:toolbarY(top,bottom,min,max)
-            location.href='/reader-selection?width='+innerWidth+'&y='+Math.round(y)
+            location.href='/reader-selection?width='+innerWidth+'&y='+Math.round(y)+'&min='+Math.round(min)+'&max='+Math.round(max)
         }
     }
     function paint(range){
@@ -319,6 +356,7 @@ export function createPassageSelection(root,stage,saveBookmark,visibilityChanged
         dismiss()
         const events=new AbortController()
         active={doc,frame,events}
+        suppressTap=false
         root.hidden=false
         const tracked={capture:true,passive:true,signal:events.signal}
         doc.addEventListener('scroll',positionControls,tracked)
@@ -330,8 +368,6 @@ export function createPassageSelection(root,stage,saveBookmark,visibilityChanged
     function stopTracking(){
         if(!drag)return
         const current=drag
-        if(active&&current.anchor&&current.side)
-            active.adjusted=handles.find(handle=>handle.dataset.selectionEdge===(current.side<0?'start':'end'))
         drag=null
         current.ended=true
         cancelAnimationFrame(current.tick)
@@ -341,7 +377,7 @@ export function createPassageSelection(root,stage,saveBookmark,visibilityChanged
         stopTracking()
         positionControls()
     }
-    function moveEndpoint(){
+    function moveEndpoint(scrolling=false){
         if(!drag||!active||drag.switching)return
         const {doc,frame}=active,box=frame.getBoundingClientRect()
         const viewport=stage.getBoundingClientRect()
@@ -351,21 +387,24 @@ export function createPassageSelection(root,stage,saveBookmark,visibilityChanged
         if(caret?.startContainer.nodeType!==3)return
         const range=(drag.anchor??active.range).cloneRange()
         const node=caret.startContainer,offset=caret.startOffset
+        // A handle pivots around the opposite caret. A long press keeps its
+        // original word as an anchor. Neither depends on the last snapped word.
+        if(!drag.anchor)range.collapse(!drag.start)
         const order=range.comparePoint(node,offset)
-        // Expand by words even when the user lifts their finger after the
-        // long press. Shrinking or reversing the drag switches to exact carets.
         const direction=drag.previous?.comparePoint(node,offset)??0
-        if(drag.anchor&&!drag.side&&order)drag.side=order
-        const side=drag.anchor?drag.side:(drag.start?-1:1)
-        drag.precise=refineBoundary(side??0,direction,drag.precise)
+        const crossed=order&&drag.side&&order!==drag.side
+        if(order)drag.side=order
+        if(!drag.anchor)drag.start=drag.side<0
+        if(direction)drag.retreat=direction*drag.side<0
+        const precise=refineBoundary(drag.motion,x,y,performance.now(),drag.retreat,scrolling||crossed)
         drag.previous=caret.cloneRange()
-        if(!drag.precise){
-            if(!drag.anchor&&(drag.start?order>0:order<0))return
+        if(!order&&!drag.anchor)return
+        if(!precise){
             const token=openingTarget(doc,x-box.left,y-box.top)??wordAt(doc,x-box.left,y-box.top)
             if(token){
-                if((drag.anchor||drag.start)&&range.comparePoint(token.startContainer,token.startOffset)<0)
+                if(order<0&&range.comparePoint(token.startContainer,token.startOffset)<0)
                     range.setStart(token.startContainer,token.startOffset)
-                if((drag.anchor||!drag.start)&&range.comparePoint(token.endContainer,token.endOffset)>0)
+                if(order>0&&range.comparePoint(token.endContainer,token.endOffset)>0)
                     range.setEnd(token.endContainer,token.endOffset)
             }else{
                 const boundary=wordBoundary(node.data,offset,order)
@@ -373,12 +412,32 @@ export function createPassageSelection(root,stage,saveBookmark,visibilityChanged
                 if(order>0)range.setEnd(node,boundary)
             }
         }else{
-            const movingStart=drag.anchor?(order||side)<0:drag.start
-            if(movingStart?order>0:order<0)return
-            if(movingStart)range.setStart(node,offset)
+            if(drag.side<0)range.setStart(node,offset)
             else range.setEnd(node,offset)
         }
         if(!range.collapsed)paint(range)
+    }
+    // Both handle auto-scroll and a swipe over the selection shield can
+    // switch from a paginated iframe to the continuous layout.
+    async function mapToFlow(current,selection){
+        selection.mapping=true
+        try{
+            const mapped=await prepareFlow(current,selection.range,current.anchor)
+            if(selection!==active)return
+            if(!mapped){if(current.selection)dismiss();return}
+            current.previous=null
+            selection.doc=mapped.doc
+            selection.frame=mapped.doc.defaultView.frameElement
+            selection.range=mapped.range
+            current.anchor=mapped.anchor
+            return selection.frame.closest('.scroll')
+        }catch(error){
+            console.warn('Selection reflow failed',error)
+            if(current.selection&&selection===active)dismiss()
+        }finally{
+            selection.mapping=false
+            if(selection===active)positionControls()
+        }
     }
     async function scrollAtEdge(time){
         const current=drag,selection=active
@@ -392,19 +451,9 @@ export function createPassageSelection(root,stage,saveBookmark,visibilityChanged
             let canvas=selection.frame.closest('.scroll')
             if(!canvas){
                 current.switching=true
-                const mapped=await prepareFlow(current,selection.range,current.anchor)
+                canvas=await mapToFlow(current,selection)
                 current.switching=false
-                if(selection!==active)return
-                if(!mapped){if(current.selection)dismiss();return}
-                current.previous=null
-                selection.doc=mapped.doc
-                selection.frame=mapped.doc.defaultView.frameElement
-                selection.range=mapped.range
-                current.anchor=mapped.anchor
-                positionControls()
-                if(current!==drag)return
-                canvas=selection.frame.closest('.scroll')
-                if(!canvas)return
+                if(!canvas||current!==drag)return
             }
             const frame=selection.frame.getBoundingClientRect()
             const available=speed>0?frame.bottom-viewport.bottom:viewport.top-frame.top
@@ -416,7 +465,7 @@ export function createPassageSelection(root,stage,saveBookmark,visibilityChanged
             if(pixels>0){
                 canvas.scrollTop+=Math.sign(speed)*pixels
                 if(canvas.scrollTop===before)return
-                moveEndpoint()
+                moveEndpoint(true)
             }
         }
         current.lastTime=time
@@ -435,37 +484,89 @@ export function createPassageSelection(root,stage,saveBookmark,visibilityChanged
     function extend(anchor,x,y){
         if(!active)return
         if(!drag){
-            drag={anchor,x:0,y:0}
+            drag={anchor,x:0,y:0,motion:{x,y,time:performance.now()}}
             location.href='/reader-selection?drag=1&width='+innerWidth
         }
         track(x,y)
     }
     function startDrag(handle,event){
-        if(!active||!event.isPrimary)return
+        if(!active||active.mapping||pan||!event.isPrimary)return
         event.preventDefault()
         handle.setPointerCapture(event.pointerId)
         const point=handle.selectionPoint
         const start=handle.dataset.selectionEdge==='start'
         const previous=active.range.cloneRange()
         previous.collapse(start)
-        drag={id:event.pointerId,start,previous,precise:active.adjusted===handle,x:event.clientX-point.x,y:event.clientY-point.y}
+        drag={id:event.pointerId,start,previous,side:start?-1:1,motion:{...point,time:performance.now()},
+            x:event.clientX-point.x,y:event.clientY-point.y}
         location.href='/reader-selection?drag=1&width='+innerWidth+'&dx='+Math.round(drag.x)+'&dy='+Math.round(drag.y)
     }
     for(const handle of handles){
         handle.addEventListener('pointerdown',event=>startDrag(handle,event))
         handle.addEventListener('pointermove',event=>{
             if(!active||event.pointerId!==drag?.id)return
-            active.adjusted=handle
             track(event.clientX,event.clientY)
         })
         handle.addEventListener('lostpointercapture',finishDrag)
+    }
+    function finishPan(){
+        const current=pan
+        if(!current)return
+        pan=null
+        current.ended=true
+        current.release?.()
+        if(current.started&&active)positionControls()
+    }
+    function panText(current){
+        if(!current.canvas)return
+        // Keep fractional movement, but let chapters loading above us adjust scrollTop.
+        const target=current.canvas.scrollTop+current.y-current.lastY+(current.remainder||0)
+        current.canvas.scrollTop=target
+        const delta=target-current.canvas.scrollTop
+        current.remainder=Math.abs(delta)<1?delta:0
+        current.y=current.lastY
+    }
+    root.addEventListener('pointerdown',event=>{
+        if(event.target!==root||!event.isPrimary)return
+        suppressTap=false
+        if(!active||drag||active.mapping){suppressTap=true;return}
+        pan={id:event.pointerId,x:event.clientX,y:event.clientY,lastY:event.clientY}
+        root.setPointerCapture(event.pointerId)
+    })
+    root.addEventListener('pointermove',event=>{
+        const current=pan,selection=active
+        if(!selection||!current||event.pointerId!==current.id)return
+        current.lastY=event.clientY
+        if(!current.started){
+            const dy=Math.abs(current.lastY-current.y),dx=Math.abs(event.clientX-current.x)
+            if(Math.max(dx,dy)<8)return
+            suppressTap=true
+            if(dy<=dx)return
+            current.started=true
+            location.href='/reader-selection?pan=1'
+            current.canvas=selection.frame.closest('.scroll')
+            if(!current.canvas){
+                void mapToFlow(current,selection).then(canvas=>{
+                    if(!canvas||selection!==active)return
+                    current.canvas=canvas
+                    panText(current)
+                })
+                return
+            }
+        }
+        panText(current)
+    })
+    for(const type of ['pointerup','pointercancel','lostpointercapture']){
+        root.addEventListener(type,event=>{
+            if(pan&&event.pointerId===pan.id)finishPan()
+        })
     }
     // Keep the shield until the tap is complete. Removing it at pointerdown
     // lets WebView retarget its synthetic click to the page underneath.
     root.addEventListener('click',event=>{
         event.preventDefault()
         event.stopPropagation()
-        if(event.target===root)dismiss()
+        if(event.target===root&&!suppressTap)dismiss()
     })
     globalThis.selectedPassage=()=>active&&plainText(active.range)
     globalThis.dismissPassage=dismiss

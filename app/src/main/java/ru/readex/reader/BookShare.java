@@ -62,7 +62,7 @@ public final class BookShare extends ContentProvider {
         if(books.isEmpty())throw new FileNotFoundException();
         File packed=archive?pack(context,books):null;
         try{
-            List<Book> files=archive?Collections.singletonList(new Book("pochitay-books.zip",packed.getAbsolutePath())):books;
+            List<Book> files=archive?Collections.singletonList(new Book("tapex-books.zip",packed.getAbsolutePath())):books;
             return register(context,files,packed);
         }catch(IOException|RuntimeException failure){
             if(packed!=null)packed.delete();
@@ -71,7 +71,7 @@ public final class BookShare extends ContentProvider {
     }
 
     static Transfer shareCard(Context context,android.graphics.Bitmap card,int year) throws IOException {
-        return shareImage(context,card,"pochitay-"+year+".png");
+        return shareImage(context,card,"tapex-"+year+".png");
     }
 
     static Transfer shareImage(Context context,android.graphics.Bitmap card,String name) throws IOException {
@@ -92,10 +92,10 @@ public final class BookShare extends ContentProvider {
     static Transfer shareTransfer(Context context,File file) throws IOException {
         File directory=archiveDirectory(context);
         if(!directory.isDirectory()&&!directory.mkdirs())throw new IOException();
-        File shared=File.createTempFile("pochitay-transfer-",".zip",directory);
+        File shared=File.createTempFile("tapex-transfer-",".zip",directory);
         try{
             if(!file.renameTo(shared))throw new IOException();
-            return register(context,Collections.singletonList(new Book("pochitay-transfer.zip",shared.getAbsolutePath())),shared);
+            return register(context,Collections.singletonList(new Book("tapex-transfer.zip",shared.getAbsolutePath())),shared);
         }catch(IOException|RuntimeException failure){
             shared.delete();
             throw failure;

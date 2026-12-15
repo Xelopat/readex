@@ -1961,7 +1961,7 @@ public class LibraryActivity extends Surface {
                 pendingNotesFile=name;
                 Intent selector=new Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE)
                     .setType(markdown?"text/markdown":"text/plain")
-                    .putExtra(Intent.EXTRA_TITLE,markdown?"pochitay-notes.md":"pochitay-notes.txt");
+                    .putExtra(Intent.EXTRA_TITLE,markdown?"tapex-notes.md":"tapex-notes.txt");
                 try{startActivityForResult(selector,EXPORT_NOTES);}
                 catch(ActivityNotFoundException failure){
                     exportNotes(null);

@@ -1,6 +1,6 @@
 # Лицензия и исходники выпуска
 
-Код «Почитай» доступен по GPL версии 3 или более поздней. Полный текст находится в [LICENSE](../LICENSE). Сторонние компоненты сохраняют свои лицензии. В приложении их тексты доступны через «Настройки библиотеки» → «О приложении» → «Лицензии».
+Код «Tapex» доступен по GPL версии 3 или более поздней. Полный текст находится в [LICENSE](../LICENSE). Сторонние компоненты сохраняют свои лицензии. В приложении их тексты доступны через «Настройки библиотеки» → «О приложении» → «Лицензии».
 
 ## Что публиковать вместе с APK
 
@@ -20,5 +20,5 @@
 | bitjs | MIT. Код в `app/src/main/assets/vendor/bitjs`. |
 | SheetJS CFB | Apache-2.0. Код в `app/src/main/assets/vendor/cfb`, [пакет версии 1.2.2](https://www.npmjs.com/package/cfb/v/1.2.2). |
 | S Pen Remote Open SDK | Apache-2.0. Код в `third_party/spen-remote-open`. |
-| Kotlin standard library | Apache-2.0. [Исходники 2.3.10](https://github.com/JetBrains/kotlin/tree/v2.3.10/libraries/stdlib) для проверенной Windows-сборки из Android Studio. Версия определяется используемым компилятором. |
+| Kotlin standard library | Apache-2.0. [Исходники 2.1.10](https://github.com/JetBrains/kotlin/tree/v2.1.10/libraries/stdlib) для проверенной Windows-сборки из Android Studio. Версия определяется используемым компилятором. |
 | Шрифты каталога | SIL Open Font License. Ссылки на файлы и ревизии в `app/src/main/assets/font-catalog.json`, уведомления в `app/src/main/assets/font-licenses.txt`. |

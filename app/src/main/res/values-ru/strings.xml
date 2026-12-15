@@ -77,7 +77,7 @@
     <string name="transfer_failed">Перенос не завершён. Проверьте доступ к файлам, свободное место и целостность ZIP.</string>
     <string name="library_notes">Заметки и цитаты</string>
     <string name="choose_book_folder">Выбрать папку</string>
-    <string name="refresh_needs_folder">Поиск по всему устройству выключен. Выбери папку с книгами, и при обновлении Почитай будет искать новые книги в ней.</string>
+    <string name="refresh_needs_folder">Поиск по всему устройству выключен. Выбери папку с книгами, и при обновлении Tapex будет искать новые книги в ней.</string>
     <string name="connect_book_folder">Подключить папку с книгами</string>
     <string name="connected_book_folders">Подключённые папки</string>
     <string name="disconnect_book_folder">Отключить папку</string>
@@ -99,7 +99,7 @@
     <string name="open_source_licenses">Лицензии</string>
     <string name="font_licenses">Шрифты</string>
     <string name="license_read_failed">Не удалось открыть текст лицензии</string>
-    <string name="app_name">Почитай</string>
+    <string name="app_name">Tapex</string>
     <string name="ui_language_tag">ru</string>
     <string name="from_file_manager">Из файлового менеджера</string>
     <string name="storage_unavailable">Нет доступа к памяти</string>
@@ -140,7 +140,7 @@
     <string name="app_version">Версия %1$s</string>
     <string name="app_whats_new">Что нового в %1$s</string>
     <string name="check_for_app_updates">Проверить обновления</string>
-    <string name="checking_for_app_updates">Проверяем сайт «Почитай»…</string>
+    <string name="checking_for_app_updates">Проверяем сайт «Tapex»…</string>
     <string name="app_up_to_date">У вас актуальная версия %1$s.</string>
     <string name="app_update_available">Установлена версия %1$s\nДоступна версия %2$s</string>
     <string name="download_app_update">Скачать обновление</string>
@@ -162,7 +162,7 @@
     <string name="year_time">Время чтения</string>
     <string name="year_days">Дней с книгой</string>
     <string name="year_books">Книг прочитано</string>
-    <string name="year_brand">Почитай</string>
+    <string name="year_brand">Tapex</string>
     <string name="year_hours">%1$d ч %2$02d мин</string>
     <string name="year_minutes">%1$d мин</string>
     <string name="year_short">Меньше минуты</string>
@@ -180,20 +180,23 @@
     <string name="card_gallery">Фоны открытки</string>
     <string name="card_my_photo">Моё фото</string>
     <string name="card_add_photo">Добавить фото</string>
-    <string name="card_delete_photo">Удалить фон из «Почитай»? Оригинал останется в галерее.</string>
-    <string name="year_switch">Нажмите, чтобы сменить рисунок</string>
+    <string name="card_delete_photo">Удалить фон из «Tapex»? Оригинал останется в галерее.</string>
+    <string name="card_storage">Свои фото занимают %1$s</string>
+    <string name="card_copy_size">Размер копии — %1$s</string>
+    <string name="year_switch">Нажмите слева для предыдущего фона, справа для следующего</string>
     <string-array name="app_release_notes">
-        <item>Выделите фразу и выберите «Ещё» → «Цитата картинкой». Коснитесь открытки для смены фона.</item>
-        <item>Для цитат и итогов года доступны маяк, кот у окна и свои фото. Листайте в обе стороны. Последний фон запоминается.</item>
+        <item>После обновления Tapex сохранит ваши книги, закладки и настройки.</item>
+        <item>Исправлена яркость предпросмотра итогов года. Четыре встроенных фона занимают меньше места.</item>
+        <item>Можно прокручивать книгу по вертикали, сохраняя выделение.</item>
+        <item>Панель выделения можно перетаскивать. «Поделиться текстом» теперь в «Ещё». Маркеры можно менять местами, а при медленном движении уточнять границы по буквам.</item>
+        <item>Цитату можно добавить в закладки, сохранить в галерею или отправить. Для фона подойдёт и своё фото.</item>
         <item>Номер в очереди виден рядом с книгой. В конце чтения можно открыть следующую книгу из очереди.</item>
         <item>Итоги года — в настройках библиотеки. В «Виде библиотеки» можно отключить снег и гирлянду.</item>
         <item>Время чтения книги открывает даты начала и завершения. Каждое перечитывание сохраняется отдельно.</item>
-        <item>Задайте цель в минутах по всем книгам. Календарь теперь открывается значком рядом с заголовком «Скорость чтения».</item>
-        <item>В окне скорости появился календарь чтения. Смотрите время и темп за день, неделю и месяц.</item>
+        <item>В «Скорости чтения» можно открыть календарь и задать дневную цель по всем книгам.</item>
         <item>В меню чтения видно, сколько осталось до конца главы и книги. Разделители глав подстраиваются под ширину шкалы.</item>
         <item>В сериях и группах обложки стоят ровно. На ползунке можно менять направление перемотки, сохраняя выбранную страницу.</item>
-        <item>В меню книги стало меньше команд. Загляните в очередь чтения или выберите «Свой порядок» в сортировке. Случайную книгу теперь можно узнать по обложке.</item>
-        <item>Перетаскивайте книги за ручку на полке, а действия выделения текста — между разделами «На панели», «Ещё» и «Скрыто».</item>
+        <item>Выберите «Свой порядок» в сортировке, чтобы перетаскивать книги на полке.</item>
         <item>Открывайте книги с главного экрана и добавляйте их в избранное.</item>
     </string-array>
     <string name="launcher_icon">Значок приложения</string>
@@ -295,7 +298,7 @@
     <string name="exclusion_list">Чёрный список</string>
     <string name="use_defaults">По умолчанию</string>
     <string name="scan_all_folders">Искать на всём устройстве</string>
-    <string name="all_files_access_explanation">Разрешите доступ ко всем файлам в настройках Android. «Почитай» прочитает названия книг во внутренней памяти и на SD-карте.</string>
+    <string name="all_files_access_explanation">Разрешите доступ ко всем файлам в настройках Android. «Tapex» прочитает названия книг во внутренней памяти и на SD-карте.</string>
     <string name="open_android_settings">Открыть настройки</string>
     <string name="scan_failed">Не удалось просканировать память</string>
     <string name="next_volume_unavailable">Следующий том недоступен</string>
@@ -524,7 +527,13 @@
     <string name="text_selection_copy">Копировать</string>
     <string name="text_selection_translate">Перевести</string>
     <string name="text_selection_share">Поделиться</string>
+    <string name="share_passage_text">Поделиться текстом</string>
     <string name="quote_card">Цитата картинкой</string>
+    <string name="quote_to_gallery">В галерею</string>
+    <string name="quote_gallery_saved">Открытка сохранена в альбом Tapex</string>
+    <string name="quote_gallery_failed">Не удалось сохранить открытку в галерею</string>
+    <string name="quote_gallery_denied">Для сохранения в галерею разрешите запись на устройство</string>
+    <string name="quote_bookmark_failed">Не удалось добавить цитату. Выделите текст ещё раз.</string>
     <string name="quote_card_long">Цитата не помещается на открытке. Можно отправить её текстом или вернуться и выделить фрагмент покороче.</string>
     <string name="quote_card_as_text">Отправить текстом</string>
     <string name="text_selection_more">Ещё</string>
@@ -545,7 +554,7 @@
     <string name="text_selection_remember">Запомнить выбор</string>
     <string name="text_selection_translator">Переводчик</string>
     <string name="text_selection_ask">Спрашивать каждый раз</string>
-    <string name="text_selection_help">Перетаскивай действия за ручку между разделами «На панели», «Ещё» и «Скрыто». Длинную панель можно листать вбок.</string>
+    <string name="text_selection_help">Перетаскивай действия между разделами. В книге панель можно сдвинуть за точки слева. Если кнопки не помещаются, листай их вбок.</string>
     <string name="text_selection_empty">%1$s · Перетащите сюда</string>
     <string name="text_selection_swap">Поменять местами</string>
 </resources>

@@ -10,24 +10,23 @@ import java.util.List;
 
 /** One preferred illustration for both share sheets, independent of the current palette. */
 final class CardDesign {
-    static final CardDesign FOX=new CardDesign("fox",R.drawable.year_fox,R.string.year_fox,0xff362115,0xffffedcd,0xffa54422);
-    static final CardDesign HILLS=new CardDesign("hills",R.drawable.year_hills,R.string.year_hills,0xff163455,0xffeff3f6,0xff225878);
-    static final CardDesign COAST=new CardDesign("coast",R.drawable.year_coast,R.string.year_coast,0xff103d48,0xfff8edd5,0xff9f3c27);
-    static final CardDesign WINDOW=new CardDesign("window",R.drawable.year_window,R.string.year_window,0xff432537,0xffffedd6,0xff903729);
+    static final CardDesign FOX=new CardDesign("fox",R.drawable.year_fox,R.string.year_fox,0xff362115,0xffa54422);
+    static final CardDesign HILLS=new CardDesign("hills",R.drawable.year_hills,R.string.year_hills,0xff163455,0xff225878);
+    static final CardDesign COAST=new CardDesign("coast",R.drawable.year_coast,R.string.year_coast,0xff103d48,0xff9f3c27);
+    static final CardDesign WINDOW=new CardDesign("window",R.drawable.year_window,R.string.year_window,0xff432537,0xff903729);
 
     private static final String STORE="illustrated-cards",KEY="design";
     final File photo;
     final String id;
-    final int drawable,label,dayInk,nightInk,dayAccent;
+    final int drawable,label,ink,accent;
 
-    CardDesign(String id,int drawable,int label,int dayInk,int nightInk,int dayAccent){
+    CardDesign(String id,int drawable,int label,int ink,int accent){
         this.photo=null;
         this.id=id;
         this.drawable=drawable;
         this.label=label;
-        this.dayInk=dayInk;
-        this.nightInk=nightInk;
-        this.dayAccent=dayAccent;
+        this.ink=ink;
+        this.accent=accent;
     }
 
     private CardDesign(File photo){
@@ -35,8 +34,8 @@ final class CardDesign {
         id=photo.getName();
         drawable=0;
         label=R.string.card_my_photo;
-        dayInk=nightInk=0xffffffff;
-        dayAccent=0xffffda97;
+        ink=0xffffffff;
+        accent=0xffffda97;
     }
 
     static List<CardDesign> available(Context context){

@@ -24,7 +24,7 @@ import java.util.concurrent.ThreadLocalRandom;
 import java.util.concurrent.TimeUnit;
 
 final class AppUpdates {
-    private static final String SITE = "https://pochitay.xelopat.ru/";
+    private static final String SITE = "https://tapex.xelopat.ru/";
     private static final int MAX_RELEASE_BYTES = 4096;
     private static final int TIMEOUT_MS = 6000;
     private static final long DAY = TimeUnit.DAYS.toMillis(1);
@@ -157,7 +157,7 @@ final class AppUpdates {
         }
 
         Uri downloadUri() {
-            return Uri.parse(SITE + "pochitay-" + version + ".apk");
+            return Uri.parse(SITE + "tapex-" + version + ".apk");
         }
     }
 }

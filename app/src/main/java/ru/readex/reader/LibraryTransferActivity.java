@@ -264,7 +264,7 @@ public final class LibraryTransferActivity extends Surface {
         boolean save=request==PICK_EXPORT;
         Intent intent=new Intent(save?Intent.ACTION_CREATE_DOCUMENT:Intent.ACTION_OPEN_DOCUMENT)
             .addCategory(Intent.CATEGORY_OPENABLE).setType(request==PICK_MATCH?"*/*":"application/zip");
-        if(save) intent.putExtra(Intent.EXTRA_TITLE,"pochitay-transfer.zip");
+        if(save) intent.putExtra(Intent.EXTRA_TITLE,"tapex-transfer.zip");
         try {startActivityForResult(intent,request);}
         catch(android.content.ActivityNotFoundException failure){fail();}
     }

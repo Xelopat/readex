@@ -75,7 +75,7 @@ final class TextActions {
             if(a.packageName.equals("com.samsung.android.app.interpreter")||a.packageName.contains("translat")||
                 label.toLowerCase(Locale.ROOT).matches(".*(перевести|перевод|translate).*"))translators.add(item);
         }
-        for(String id:prefs.getString(SLOTS,"bookmark|copy|translate|share").split("\\|")){
+        for(String id:prefs.getString(SLOTS,"bookmark|copy|translate|web|quote-card").split("\\|")){
             Item item=items.get(id);
             if(item!=null&&!hidden.contains(id)&&!pinned.contains(item))pinned.add(item);
         }
@@ -104,10 +104,6 @@ final class TextActions {
         ArrayList<Item> result=new ArrayList<>();
         for(Item item:order)if(hidden.contains(item.id))result.add(item);
         return result;
-    }
-    void overflow(Consumer<Item> run){
-        List<Item> other=overflowItems();
-        if(!other.isEmpty())choose(R.string.text_selection_actions,other,null,run);
     }
     boolean hasOverflow(){return !overflowItems().isEmpty();}
 

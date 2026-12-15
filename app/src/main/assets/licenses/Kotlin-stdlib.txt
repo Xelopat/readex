@@ -1,4 +1,4 @@
-Kotlin v2.3.10 · COPYRIGHT.txt
+Kotlin v2.1.10 — COPYRIGHT.txt
 /*
  * Copyright 2010-2024 JetBrains s.r.o. and Kotlin Programming Language contributors.
  *
@@ -15,8 +15,9 @@ Kotlin v2.3.10 · COPYRIGHT.txt
  * limitations under the License.
  */
 
-Kotlin v2.3.10 · LICENSE.txt
-Apache License
+Kotlin v2.1.10 — LICENSE.txt
+
+                                 Apache License
                            Version 2.0, January 2004
                         http://www.apache.org/licenses/
 
@@ -218,8 +219,19 @@ Apache License
    See the License for the specific language governing permissions and
    limitations under the License.
 
-Kotlin v2.3.10 · third_party/gwt_license.txt
-Apache License
+Kotlin v2.1.10 — NOTICE.txt
+   =========================================================================
+   ==  NOTICE file corresponding to the section 4 d of                    ==
+   ==  the Apache License, Version 2.0,                                   ==
+   ==  in this case for the Kotlin Compiler distribution.                 ==
+   =========================================================================
+
+   Kotlin Compiler
+   Copyright 2010-2024 JetBrains s.r.o and respective authors and developers
+
+Kotlin v2.1.10 — third_party/gwt_license.txt
+
+                                 Apache License
                            Version 2.0, January 2004
                         http://www.apache.org/licenses/
 
@@ -421,8 +433,9 @@ Apache License
    See the License for the specific language governing permissions and
    limitations under the License.
 
-Kotlin v2.3.10 · third_party/guava_license.txt
-Apache License
+Kotlin v2.1.10 — third_party/guava_license.txt
+
+                                 Apache License
                            Version 2.0, January 2004
                         http://www.apache.org/licenses/
 
@@ -624,7 +637,7 @@ Apache License
    See the License for the specific language governing permissions and
    limitations under the License.
 
-Kotlin v2.3.10 · third_party/threetenbp_license.txt
+third_party/threetenbp_license.txt
 Copyright (c) 2007-present, Stephen Colebourne & Michael Nascimento Santos.
 
 All rights reserved.

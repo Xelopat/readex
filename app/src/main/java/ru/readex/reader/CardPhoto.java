@@ -13,7 +13,7 @@ import java.util.UUID;
 final class CardPhoto {
     static File directory(Context context){return new File(context.getFilesDir(),"card-photos");}
 
-    static File save(Context context,Uri uri) throws IOException {
+    static byte[] prepare(Context context,Uri uri) throws IOException {
         if(!"content".equals(uri.getScheme()))throw new IOException("Invalid image URI");
         Bitmap source=decode(context,uri);
         Bitmap crop=Bitmap.createBitmap(IllustratedCard.W,IllustratedCard.H,Bitmap.Config.ARGB_8888);
@@ -23,18 +23,22 @@ final class CardPhoto {
             float scale=Math.max(c.getWidth()/(float)source.getWidth(),crop.getHeight()/(float)source.getHeight());
             float x=(crop.getWidth()-source.getWidth()*scale)/2,y=(crop.getHeight()-source.getHeight()*scale)/2;
             c.drawBitmap(source,null,new RectF(x,y,crop.getWidth()-x,crop.getHeight()-y),new Paint(Paint.FILTER_BITMAP_FLAG));
-            File dir=directory(context);
-            if(!dir.isDirectory()&&!dir.mkdirs()&&!dir.isDirectory())throw new IOException("No photo directory");
-            File tmp=File.createTempFile("photo-",".tmp",dir);
-            try{
-                try(FileOutputStream out=new FileOutputStream(tmp)){
-                    if(!crop.compress(Bitmap.CompressFormat.JPEG,91,out))throw new IOException("Could not encode photo");
-                }
-                File dest=new File(dir,UUID.randomUUID()+".jpg");
-                if(!tmp.renameTo(dest))throw new IOException("Could not save photo");
-                return dest;
-            }finally{tmp.delete();}
+            ByteArrayOutputStream out=new ByteArrayOutputStream();
+            if(!crop.compress(Bitmap.CompressFormat.JPEG,91,out))throw new IOException("Could not encode photo");
+            return out.toByteArray();
         }finally{source.recycle();crop.recycle();}
+    }
+
+    static File save(Context context,byte[] jpeg) throws IOException {
+        File dir=directory(context);
+        if(!dir.isDirectory()&&!dir.mkdirs()&&!dir.isDirectory())throw new IOException("No photo directory");
+        File tmp=File.createTempFile("photo-",".tmp",dir);
+        try{
+            try(FileOutputStream out=new FileOutputStream(tmp)){out.write(jpeg);}
+            File dest=new File(dir,UUID.randomUUID()+".jpg");
+            if(!tmp.renameTo(dest))throw new IOException("Could not save photo");
+            return dest;
+        }finally{tmp.delete();}
     }
 
     private static Bitmap decode(Context context,Uri uri) throws IOException {

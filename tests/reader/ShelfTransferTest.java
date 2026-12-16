@@ -373,18 +373,24 @@ public final class ShelfTransferTest extends Instrumentation {
                 int[] yearBand=new int[band.length];
                 photo.getPixels(yearBand,0,w,0,h-110,w,110);
                 check(Arrays.equals(band,yearBand),"identical quote and year signatures");
-                int readable=0,left=w,right=0;
+                int readable=0,left=w,right=0,peakDelta=0;
+                boolean darkPhoto=background==0xff1a273d;
+                float minimumContrast=background==0xff808080?3.5f:4.5f;
                 for(int i=0;i<band.length;i++){
                     int x=i%w;
                     if(Math.abs(x-w/2)>200)check(band[i]==background,"no footer at either edge");
                     if(band[i]==background)continue;
+                    peakDelta=Math.max(peakDelta,Math.abs(Color.red(band[i])-Color.red(background)));
                     float ratio=(Color.luminance(band[i])+.05f)/(Color.luminance(background)+.05f);
-                    if(background==0xff1a273d?ratio>=4.5f:ratio<=1/4.5f){
+                    if(darkPhoto?ratio>=minimumContrast:ratio<=1/minimumContrast){
                         readable++;left=Math.min(left,x);right=Math.max(right,x);
                     }
                 }
                 check(readable>900&&Math.abs(left+right-w)<=10,"contrasting wordmark at bottom center");
                 if(background!=0xff808080){
+                    // On these flat backgrounds the backing matches the photo exactly.
+                    int fullDelta=darkPhoto?255-Color.red(background):Color.red(background);
+                    check(Math.abs(peakDelta-fullDelta*.75f)<=2,"signature at 75 percent opacity");
                     int tint=photo.getPixel(right+8,h-57);
                     check(Math.abs(Color.red(tint)-Color.red(background))<=2&&
                         Math.abs(Color.green(tint)-Color.green(background))<=2&&

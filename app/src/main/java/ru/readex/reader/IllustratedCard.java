@@ -339,6 +339,7 @@ abstract class IllustratedCard extends View {
         canvas.drawRoundRect(x-14,y-2,x+w+14,y+h+2,20,20,stamp);
         stamp.setMaskFilter(null);
         stamp.setColor(dark?color:paper);
+        stamp.setAlpha(191); // 75% opacity for the icon and text only.
         canvas.drawBitmap(signature,x,y,stamp);
     }
 }

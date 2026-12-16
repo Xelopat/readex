@@ -233,8 +233,8 @@ abstract class IllustratedCard extends View {
         design.drawIllustration(c,backdrop.getBitmap());
         ink=design.ink;
         accent=design.accent;
-        // The middle of each built-in illustration is clear paper until the quote is drawn.
-        brand(c,art,ink,0xfffff7e9,quoteSignature()?art.getPixel(W/2,H/2):0);
+        // Sample the paper before the quote or year statistics are drawn.
+        brand(c,art,ink,0xfffff7e9,art.getPixel(W/2,H/2));
         updateGallery();
         invalidate();
         return c;
@@ -256,18 +256,17 @@ abstract class IllustratedCard extends View {
     private Bitmap signature;
     private java.nio.ByteBuffer signatureAlpha;
 
-    boolean quoteSignature(){return false;}
-
     private Bitmap signatureMask(){
         Paint label=new Paint(Paint.ANTI_ALIAS_FLAG);
-        boolean quote=quoteSignature();
-        label.setTypeface(quote?LABEL:Typeface.create("sans-serif",Typeface.BOLD));
-        label.setTextSize(quote?34:37);
+        label.setTextSize(34);
         String name=getContext().getString(R.string.year_brand);
-        int start=quote?54:49;
-        int split=quote?name.indexOf(' '):-1;
+        int start=54;
+        int split=name.indexOf(' ');
+        label.setTypeface(LABEL);
         float first=split>0?label.measureText(name,0,split)+10:0;
-        int width=start+(quote?4:3)+(int)Math.ceil(first+label.measureText(name,split+1,name.length()));
+        Typeface regular=Typeface.create("sans-serif",Typeface.NORMAL);
+        label.setTypeface(regular);
+        int width=start+4+(int)Math.ceil(first+label.measureText(name,split+1,name.length()));
         Bitmap mask=Bitmap.createBitmap(width,54,Bitmap.Config.ALPHA_8);
         Canvas canvas=new Canvas(mask);
         Drawable books=getContext().getDrawable(R.drawable.pochitay_bookshelf_foreground).mutate();
@@ -275,8 +274,9 @@ abstract class IllustratedCard extends View {
         books.draw(canvas);
         float baseline=27-(label.ascent()+label.descent())/2;
         if(split>0){
+            label.setTypeface(LABEL);
             canvas.drawText(name,0,split,start,baseline,label);
-            label.setTypeface(Typeface.create("sans-serif",Typeface.NORMAL));
+            label.setTypeface(regular);
         }
         canvas.drawText(name,split+1,name.length(),start+first,baseline,label);
         signatureAlpha=java.nio.ByteBuffer.allocate(mask.getByteCount());
@@ -326,30 +326,18 @@ abstract class IllustratedCard extends View {
 
     private void brand(Canvas canvas,Bitmap background,int color,int paper,int paperTint){
         if(signature==null)signature=signatureMask();
-        int x=W-38-signature.getWidth(),y=H-30-signature.getHeight();
         int w=signature.getWidth(),h=signature.getHeight();
+        int x=(W-w)/2,y=H-30-h;
         int[] pixels=new int[w*h];
         background.getPixels(pixels,0,w,x,y,w,h);
         boolean dark=preferDarkInk(pixels,color,paper);
         Paint stamp=new Paint(Paint.ANTI_ALIAS_FLAG|Paint.FILTER_BITMAP_FLAG);
-        if(quoteSignature()){
-            // Feather just the area under the lettering on the artwork.
-            stamp.setColor(dark&&paperTint!=0?paperTint:signatureTint(pixels,dark?color:paper,dark?paper:color));
-            stamp.setAlpha(200);
-            stamp.setMaskFilter(new BlurMaskFilter(18,BlurMaskFilter.Blur.NORMAL));
-            canvas.drawRoundRect(x-14,y-2,x+signature.getWidth()+14,y+signature.getHeight()+2,20,20,stamp);
-            stamp.setMaskFilter(null);
-            stamp.setColor(dark?color:paper);
-            canvas.drawBitmap(signature,x,y,stamp);
-            return;
-        }
-        // Trace a narrow contrasting edge so the mark survives busy artwork.
-        stamp.setColor(dark?paper:color);
-        stamp.setAlpha(145);
-        for(int i=0;i<8;i++){
-            double angle=i*Math.PI/4;
-            canvas.drawBitmap(signature,x+2.25f*(float)Math.cos(angle),y+2.25f*(float)Math.sin(angle),stamp);
-        }
+        // Feather the backing only. Keep the bookshelf and both words sharp.
+        stamp.setColor(dark&&paperTint!=0?paperTint:signatureTint(pixels,dark?color:paper,dark?paper:color));
+        stamp.setAlpha(200);
+        stamp.setMaskFilter(new BlurMaskFilter(18,BlurMaskFilter.Blur.NORMAL));
+        canvas.drawRoundRect(x-14,y-2,x+w+14,y+h+2,20,20,stamp);
+        stamp.setMaskFilter(null);
         stamp.setColor(dark?color:paper);
         canvas.drawBitmap(signature,x,y,stamp);
     }

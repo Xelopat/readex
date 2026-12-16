@@ -357,31 +357,48 @@ public final class ShelfTransferTest extends Instrumentation {
     }
 
     private static void cardSignature(Context context){
-        QuoteCard card=new QuoteCard(context,"A test quote","Source");
+        QuoteCard quote=new QuoteCard(context,"A test quote","Source");
+        YearCard year=new YearCard(context);
+        year.render(2026,"42 h","77",12,false);
         int w=IllustratedCard.W,h=IllustratedCard.H;
         Bitmap photo=Bitmap.createBitmap(w,h,Bitmap.Config.ARGB_8888);
         try{
             for(int background:new int[]{0xff1a273d,0xffeee6da,0xff808080}){
                 photo.eraseColor(background);
-                card.drawPhotoPreview(photo);
+                quote.drawPhotoPreview(photo);
                 int[] band=new int[w*110];
                 photo.getPixels(band,0,w,0,h-110,w,110);
-                int readable=0;
+                photo.eraseColor(background);
+                year.drawPhotoPreview(photo);
+                int[] yearBand=new int[band.length];
+                photo.getPixels(yearBand,0,w,0,h-110,w,110);
+                check(Arrays.equals(band,yearBand),"identical quote and year signatures");
+                int readable=0,left=w,right=0;
                 for(int i=0;i<band.length;i++){
-                    if(i%w<w-380)check(band[i]==background,"no footer underneath the signature");
+                    int x=i%w;
+                    if(Math.abs(x-w/2)>200)check(band[i]==background,"no footer at either edge");
                     if(band[i]==background)continue;
                     float ratio=(Color.luminance(band[i])+.05f)/(Color.luminance(background)+.05f);
-                    if(background==0xff1a273d?ratio>=4.5f:ratio<=1/4.5f)readable++;
+                    if(background==0xff1a273d?ratio>=4.5f:ratio<=1/4.5f){
+                        readable++;left=Math.min(left,x);right=Math.max(right,x);
+                    }
                 }
-                check(readable>900,"contrasting wordmark in the bottom right");
+                check(readable>900&&Math.abs(left+right-w)<=10,"contrasting wordmark at bottom center");
                 if(background!=0xff808080){
-                    // Inside the feathered area, just past the last letter.
-                    int tint=photo.getPixel(w-35,h-57);
+                    int tint=photo.getPixel(right+8,h-57);
                     check(Math.abs(Color.red(tint)-Color.red(background))<=2&&
                         Math.abs(Color.green(tint)-Color.green(background))<=2&&
                         Math.abs(Color.blue(tint)-Color.blue(background))<=2,"signature follows the photo colour");
                 }
             }
+            // A patterned photo makes the soft transition visible outside the glyphs.
+            int[] stripes=new int[w*110];
+            for(int i=0;i<stripes.length;i++)stripes[i]=(i%w/4)%2==0?Color.WHITE:Color.BLACK;
+            photo.setPixels(stripes,0,w,0,h-110,w,110);
+            year.drawPhotoPreview(photo);
+            int x=w/2;
+            int outer=Color.red(photo.getPixel(x,h-102)),inner=Color.red(photo.getPixel(x,h-85));
+            check(outer>0&&outer<inner&&inner<255,"year signature has feathered backing");
         }finally{photo.recycle();}
     }
 

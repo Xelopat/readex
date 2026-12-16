@@ -272,6 +272,7 @@
     <string name="auto_backup_disable">Turn off automatic backups</string>
     <string name="auto_backup_unavailable">Could not change automatic backup settings. Please try again.</string>
     <string-array name="app_release_notes">
+        <item>Quote and Year in Review cards now share a centered Tapex Reader signature with a soft backdrop that matches the artwork.</item>
         <item>Search Lib.ru, Project Gutenberg, OPDS and Calibre together from the folder icon. Tap the gear beside the search field to choose libraries.</item>
         <item>Updated word list and quote cards. Wiktionary searches only when you tap the button.</item>
         <item>Turning a page after scrolling no longer repeats the last full line. A short swipe or pulling back cancels the turn.</item>

@@ -41,7 +41,7 @@ final class WinterDecor extends FrameLayout {
     private final FrameLayout snow;
     private AnimatorSet snowfall=new AnimatorSet();
     private final int headerSpace;
-    private boolean active,visible;
+    private boolean active,visible,catalog;
 
     WinterDecor(Surface host,View content){
         super(host);
@@ -102,8 +102,12 @@ final class WinterDecor extends FrameLayout {
         snowfall.cancel();
         super.onDetachedFromWindow();
     }
+    void catalog(boolean open){
+        catalog=open;
+        updateMotion();
+    }
     private void updateMotion(){
-        boolean run=visible&&active&&ValueAnimator.areAnimatorsEnabled()&&!power.isPowerSaveMode();
+        boolean run=visible&&active&&!catalog&&ValueAnimator.areAnimatorsEnabled()&&!power.isPowerSaveMode();
         if(animating!=run){
             animating=run;
             interaction();

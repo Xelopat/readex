@@ -54,11 +54,13 @@ class Book {
         int suffix=name.toLowerCase(Locale.ROOT).endsWith(".fb2.zip")?8:ext.length()+1;
         return !ext.isEmpty() && name.length()>suffix?name.substring(0,name.length()-suffix):name;
     }
+    private String searchIndex;
     String searchText(Context context) {
+        if(searchIndex!=null)return searchIndex;
         // Ignore provider authorities, app storage hashes and Android's /storage/emulated prefix.
         String root=Environment.getExternalStorageDirectory().getAbsolutePath()+"/";
         String path=identity.startsWith(root)?identity.substring(root.length()):name;
-        return CatalogRules.normalize(displayTitle()+" "+author+" "+series+" "+path);
+        return searchIndex=CatalogRules.normalize(displayTitle()+" "+author+" "+series+" "+path);
     }
     String seriesKey() {
         return seriesKeyOverride.isEmpty()?seriesKey(series,author):seriesKeyOverride;
@@ -97,7 +99,7 @@ class Book {
         }
         return new Book(name,uri.toString());
     }
-    private static String extensionForMime(String mime){
+    static String extensionForMime(String mime){
         if(mime==null)return null;
         switch(mime){
             case "application/epub":case "application/epub+zip":return "epub";
@@ -162,6 +164,7 @@ class Book {
         catch(java.nio.file.InvalidPathException e){return location;}
     }
     String subtitle(Context context) {
+        if(BookImport.isCatalogCopy(context,this))return context.getString(R.string.net_source);
         return isDocument()||location.startsWith(context.getFilesDir().getAbsolutePath()+"/")?context.getString(R.string.from_file_manager):new File(location).getParent();
     }
     JSONArray json() { return new JSONArray().put(name).put(location).put(title).put(author).put(modified).put(size).put(fingerprint).put(series).put((Object)volume).put(addedAt).put(openedAt); }

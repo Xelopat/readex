@@ -7,6 +7,9 @@ import android.graphics.Color;
 import android.net.Uri;
 import android.os.Bundle;
 import java.io.File;
+import java.io.ByteArrayInputStream;
+import java.net.URL;
+import static java.nio.charset.StandardCharsets.UTF_8;
 import java.nio.file.Files;
 import java.util.*;
 import org.json.JSONObject;
@@ -36,15 +39,114 @@ public final class ShelfTransferTest extends Instrumentation {
             runOnMainSync(selection);
             selection.get();
             sampleNotices();
+            networkCatalogs(getTargetContext());
+            combinedSearch();
             catalogHashes(getTargetContext());
             test(getTargetContext());
-            result.putString("stream","PASS shelf order, copy counts, ZIP, renamed files, shortcut resolution, reading styles, reading filters, widget privacy, speech pauses, voice filtering, vocabulary, selection defaults, card signature and catalog digests");
+            result.putString("stream","PASS shelf order, copy counts, ZIP, renamed files, shortcut resolution, reading styles, reading filters, widget privacy, speech pauses, voice filtering, vocabulary, selection defaults, card signature, OPDS, Calibre and catalog digests");
             finish(-1,result);
         }catch(Throwable failure){
             result.putString("stream",android.util.Log.getStackTraceString(failure));
             finish(0,result);
         }
     }
+    private void combinedSearch() throws Exception {
+        // Two independent feeds on loopback. A disabled feed must not receive the query.
+        try(java.net.ServerSocket local=new java.net.ServerSocket(0,8,java.net.InetAddress.getByName("127.0.0.1"))){
+            List<String> paths=Collections.synchronizedList(new ArrayList<>());
+            Thread server=new Thread(()->{
+                while(!local.isClosed()){
+                    try(java.net.Socket socket=local.accept()){
+                        socket.setSoTimeout(2000);
+                        java.io.BufferedReader request=new java.io.BufferedReader(new java.io.InputStreamReader(socket.getInputStream(),UTF_8));
+                        String first=request.readLine();
+                        if(first==null)continue;
+                        String path=first.split(" ")[1];
+                        paths.add(path);
+                        while(true){String line=request.readLine();if(line==null||line.isEmpty())break;}
+                        String feed=path.equals("/browse")?"<feed/>":path.startsWith("/query")?
+                                "<feed><entry><title>River</title><link type='application/epub+zip' href='/file.epub' rel='http://opds-spec.org/acquisition'/></entry></feed>":
+                                "<feed><link rel='search' href='/query?q={searchTerms}' type='application/atom+xml'/></feed>";
+                        socket.getOutputStream().write(("HTTP/1.0 200 OK\r\nContent-Type: application/atom+xml\r\nContent-Length: "+
+                                feed.getBytes(UTF_8).length+"\r\n\r\n"+feed).getBytes(UTF_8));
+                    }catch(java.io.IOException closed){if(local.isClosed())return;}
+                }
+            });
+            server.start();
+            String base="http://127.0.0.1:"+local.getLocalPort();
+            CatalogSearch.Source first=new CatalogSearch.Source("A",base+"/opds",true);
+            CatalogSearch.Source second=new CatalogSearch.Source("B",base+"/catalog",false);
+            CatalogSearch.Source disabled=new CatalogSearch.Source("C",base+"/disabled",false);
+            CatalogSearch.Source browse=new CatalogSearch.Source("D",base+"/browse",false);
+            disabled.enabled=false;
+            CatalogSearch search=new CatalogSearch();
+            java.util.concurrent.CountDownLatch ready=new java.util.concurrent.CountDownLatch(3);
+            List<String> found=new ArrayList<>();
+            try{
+                runOnMainSync(()->{
+                    search.start(Arrays.asList(first,second),"old",result->found.add("stale"));
+                    search.start(Arrays.asList(first,second,disabled,browse),"River & Sea",result->{
+                        if(result.error==R.string.net_browse_only)found.add("browse");
+                        if(result.page!=null&&result.page.rows.size()==1)found.add(result.source.name);
+                        ready.countDown();
+                    });
+                });
+                check(ready.await(8,java.util.concurrent.TimeUnit.SECONDS),"combined search timeout");
+            }finally{runOnMainSync(search::close);}
+            Collections.sort(found);
+            check(found.equals(Arrays.asList("A","B","browse")),"latest results and independent feeds");
+            check(!paths.contains("/disabled")&&Collections.frequency(paths,"/query?q=River%20%26%20Sea")==2,"only enabled feeds");
+        }
+    }
+
+    private static void networkCatalogs(Context context) throws Exception {
+        URL root=Opds.url("192.168.1.25",true);
+        check(root.toString().equals("http://192.168.1.25:8080/opds"),"Calibre defaults");
+        check(Opds.url("https://my.example/books/opds/?library_id=Mine",true).toString()
+                .equals("https://my.example/books/opds?library_id=Mine"),"Calibre prefix and library");
+        check(Opds.resolve(root,"file:///data/books")==null&&Opds.resolve(root,"https://a:b@host/books")==null,"reject unsafe links");
+        String feed="<feed xmlns='http://www.w3.org/2005/Atom'><title>Books</title>"+
+            "<link rel='search' href='/opds/search/{searchTerms}?library_id=Books' type='application/atom+xml'/>"+
+            "<link rel='next' href='?offset=20'/><entry><title>All</title><link type='application/atom+xml;type=feed' href='/opds/nav'/></entry>"+
+            "<entry><title>River</title><author><name>Author</name></author>"+
+            "<link type='application/epub+zip' href='/get/epub/1' rel='http://opds-spec.org/acquisition'/>"+
+            "<link type='application/pdf' href='/pay' rel='http://opds-spec.org/acquisition/buy'/>"+
+            "<link type='image/jpeg' href='/get/thumb/1' rel='http://opds-spec.org/thumbnail'/></entry></feed>";
+        Opds.Page page=Opds.parse(root,feed.getBytes(UTF_8));
+        check(page.rows.size()==2&&page.rows.get(0).section.toString().equals("http://192.168.1.25:8080/opds/nav"),"Calibre links");
+        check(page.next.getFile().equals("/opds?offset=20"),"relative pagination");
+        check(Opds.query(page.search,"A & Б").getFile().equals("/opds/search/A%20%26%20%D0%91?library_id=Books"),"search escaping");
+        Opds.Entry entry=page.rows.get(1);
+        check(entry.author.equals("Author")&&entry.books.size()==1&&entry.books.get(0).format.equals("epub"),"only supported acquisition links");
+        String lib="<feed><entry><title>Книга (24k)</title><content type='text'>( &nbsp;6 )</content>"+
+                "<link rel='http://opds-spec.org/acquisition/open-access' href='a.fb2.zip' type='application/fb2+zip'/></entry>";
+        entry=Opds.parse(new URL(Opds.MOSHKOV),lib.getBytes(UTF_8)).rows.get(0);
+        check(entry.title.equals("Книга")&&entry.books.get(0).format.equals("fbz"),"Lib.ru markup");
+        String author="<feed><entry><title>1. ЧАРЛЬЗ ДИККЕНС</title><link type='application/atom+xml' href='a/'/></entry></feed>";
+        check(Opds.parse(new URL(Opds.MOSHKOV),author.getBytes(UTF_8)).rows.get(0).title.equals("Чарльз Диккенс"),"combined author title");
+        String json="{\"metadata\":{\"title\":\"List\"},\"links\":[{\"rel\":\"search\",\"href\":\"/find{?query}\"}],"+
+            "\"publications\":[{\"metadata\":{\"title\":\"Text\",\"author\":{\"name\":\"Jane\"}},\"links\":[{\"href\":\"book.txt\",\"type\":\"text/plain\","+
+            "\"rel\":[\"http://opds-spec.org/acquisition/open-access\"]}]}]}";
+        page=Opds.parse(root,json.getBytes(UTF_8));
+        check(Opds.query(page.search,"A").getFile().equals("/find?query=A")&&page.rows.get(0).author.equals("Jane"),"OPDS 2");
+        String os="<OpenSearchDescription><Url type='application/atom+xml' template='https://example.org/books?q={searchTerms}'/></OpenSearchDescription>";
+        check(Opds.query(Opds.openSearch(root,os.getBytes(UTF_8)),"tea").getQuery().equals("q=tea"),"OpenSearch");
+        byte[] book=("QA text "+UUID.randomUUID()).getBytes(UTF_8);
+        Book copy=BookImport.receive(context,new ByteArrayInputStream(book),book.length,entry,"txt",Collections.emptyList());
+        try{
+            Book again=BookImport.receive(context,new ByteArrayInputStream(book),-1,entry,"txt",Collections.singletonList(copy));
+            check(again==copy&&BookImport.isCatalogCopy(context,copy),"reuse catalog download");
+            try{
+                BookImport.receive(context,new ByteArrayInputStream(book),book.length+1,entry,"txt",Collections.emptyList());
+                throw new AssertionError("truncated download");
+            }catch(CatalogClient.Problem expected){}
+            try{
+                BookImport.receive(context,new ByteArrayInputStream(book),-1,entry,"epub",Collections.emptyList());
+                throw new AssertionError("bad EPUB");
+            }catch(CatalogClient.Problem expected){}
+        }finally{new File(copy.location).delete();}
+    }
+
     private static void check(boolean ok,String message){
         if(!ok)throw new AssertionError(message);
     }

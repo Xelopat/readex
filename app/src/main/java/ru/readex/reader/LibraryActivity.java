@@ -61,6 +61,14 @@ public class LibraryActivity extends Surface {
     private final ExecutorService sampleWorker=Executors.newSingleThreadExecutor();
     private final Handler main=new Handler(Looper.getMainLooper());
     private final Runnable passiveScan=this::runPassiveScan;
+    private boolean typing,scrollingBooks;
+    private final Runnable applySearch=()->{
+        if(typing&&!scrollingBooks)filterFromInput();
+    };
+    private void filterFromInput(){
+        filter();
+        list.setSelection(0);
+    }
     private long transferRevision;
     private List<Book> catalog=new ArrayList<>(), shown=new ArrayList<>();
     private final List<LibraryRow> topLevelRows=new ArrayList<>();
@@ -288,6 +296,7 @@ public class LibraryActivity extends Surface {
         query.setImeOptions(android.view.inputmethod.EditorInfo.IME_ACTION_SEARCH);
         query.setOnEditorActionListener((view,action,event)->{
             if(action!=android.view.inputmethod.EditorInfo.IME_ACTION_SEARCH)return false;
+            if(typing)filterFromInput();
             hideKeyboard();query.clearFocus();return true;
         });
         LinearLayout searchBox=new LinearLayout(this);searchBox.setGravity(Gravity.CENTER_VERTICAL);
@@ -343,7 +352,9 @@ public class LibraryActivity extends Surface {
         list=new ListView(this);
         list.setOnScrollListener(new AbsListView.OnScrollListener(){
             @Override public void onScrollStateChanged(AbsListView view,int state){
-                winter.scrolling(state!=SCROLL_STATE_IDLE);
+                scrollingBooks=state!=SCROLL_STATE_IDLE;
+                winter.scrolling(scrollingBooks);
+                if(!scrollingBooks&&typing)main.post(applySearch);
             }
             @Override public void onScroll(AbsListView view,int first,int count,int total){
                 if(adapter!=null)adapter.prefetch(first,count);
@@ -394,7 +405,10 @@ public class LibraryActivity extends Surface {
             public void afterTextChanged(Editable e){}
             public void onTextChanged(CharSequence s,int a,int before,int count){
                 clearSearch.setVisibility(s.length()>0?View.VISIBLE:View.GONE);
-                filter();list.setSelection(0);
+                if(!query.hasFocus()||s.length()==0){filterFromInput();return;}
+                typing=true;
+                main.removeCallbacks(applySearch);
+                main.postDelayed(applySearch,160);
             }
         });
         page.setFocusableInTouchMode(true); page.requestFocus(); filter();
@@ -517,8 +531,8 @@ public class LibraryActivity extends Surface {
         params.setMarginStart(dp(16));params.setMarginEnd(dp(16));
         return params;
     }
-    private GradientDrawable shape(int color,int radius){GradientDrawable d=new GradientDrawable();d.setColor(color);d.setCornerRadius(dp(radius));return d;}
-    private StateListDrawable buttonBackground(int normal,int pressed,int radius){
+    GradientDrawable shape(int color,int radius){GradientDrawable d=new GradientDrawable();d.setColor(color);d.setCornerRadius(dp(radius));return d;}
+    StateListDrawable buttonBackground(int normal,int pressed,int radius){
         StateListDrawable background=new StateListDrawable();
         background.addState(new int[]{android.R.attr.state_pressed},shape(pressed,radius));
         background.addState(new int[]{android.R.attr.state_focused},shape(pressed,radius));
@@ -545,7 +559,7 @@ public class LibraryActivity extends Surface {
         bindAppearance(control,a->{control.setBackground(buttonBackground(a.control,a.pressed,12));control.setPadding(0,0,0,0);});
         return control;
     }
-    private ImageButton iconButton(int icon,String description,Runnable action){
+    ImageButton iconButton(int icon,String description,Runnable action){
         ImageButton control=new ImageButton(this);
         control.setImageResource(icon);control.setScaleType(ImageView.ScaleType.CENTER);
         control.setPadding(0,0,0,0);control.setBackgroundTintList(null);control.setStateListAnimator(null);
@@ -646,7 +660,14 @@ public class LibraryActivity extends Surface {
         });
     }
 
+    private boolean visibleSource(Book book){
+        // Scan exclusions must not hide an explicit catalog download, e.g. a Calibre PDF.
+        return rules.allows(book)||BookImport.isCatalogCopy(this,book);
+    }
+
     private void filter() {
+        main.removeCallbacks(applySearch);
+        typing=false;
         // Keep the visible order during the transition, even if an index scan finishes.
         if(openedOrderChanged)return;
         main.removeCallbacks(refreshStatus);
@@ -668,7 +689,7 @@ public class LibraryActivity extends Surface {
         Map<String,List<Book>> rows=new LinkedHashMap<>();
         for(Book source:all.values()) {
             Book b=bookEdits.apply(source);
-            if(!rules.allows(b)||archiveScope!=shelves.archive.contains(b.identity))continue;
+            if(!visibleSource(b)||archiveScope!=shelves.archive.contains(b.identity))continue;
             if(shelfKey!=null&&!progressShelf()){
                 if(LibraryShelves.special(shelfKey)){
                     if(!shelves.order(shelfKey).containsKey(b.identity))continue;
@@ -709,12 +730,17 @@ public class LibraryActivity extends Surface {
             sortShelf(shelfKey,shown);
             sortButton.setContentDescription(getString(R.string.arrange_shelf));
         }
-        if(!q.isEmpty()&&(shelfKey==null||shelves.order(shelfKey).isEmpty()))shown.sort(Comparator.comparing(book->!hasExactTitle(book,q)));
+        if(!q.isEmpty()&&(shelfKey==null||shelves.order(shelfKey).isEmpty())){
+            // Stable partition without normalizing both titles on every comparison.
+            List<Book> exact=new ArrayList<>(),other=new ArrayList<>(shown.size());
+            for(Book book:shown)(hasExactTitle(book,q)?exact:other).add(book);
+            if(!exact.isEmpty()){exact.addAll(other);shown=exact;}
+        }
         buildLibraryRows(memberships,q);
         // Changing a query or opening a shelf should not discard earlier choices.
         if(catalogReady)selection.removeIf(id->{
             Book source=all.get(id);
-            return source==null||archiveScope!=shelves.archive.contains(id)||!rules.allows(source);
+            return source==null||archiveScope!=shelves.archive.contains(id)||!visibleSource(source);
         });
         updateSelectionBar();
         refreshLayout.setRefreshing(scanProgress);
@@ -1005,7 +1031,7 @@ public class LibraryActivity extends Surface {
             Book source=sourceBooks.get(id);
             if(source==null||shelves.archive.contains(id))continue;
             Book book=bookEdits.apply(source);
-            if(rules.allows(book))books.add(book);
+            if(visibleSource(book))books.add(book);
         }
         books.sort(Comparator.comparingInt((Book b)->order.get(b.identity)).thenComparing(b->b.identity));
         return books;
@@ -1708,6 +1734,7 @@ public class LibraryActivity extends Surface {
         private final TextView sheetTitle;
         private final ImageButton up;
         private final boolean sources;
+        private NetworkLibrary network;
         private int page;
         private boolean checking,notesOpen,iconsOpen;
         private int updateStatus;
@@ -1774,6 +1801,13 @@ public class LibraryActivity extends Surface {
         }
 
         private void goBack(){
+            if(network!=null){
+                if(network.back())return;
+                network.close();network=null;
+                up.setContentDescription(getString(R.string.back_to_library_settings));
+                showSourcesHome();
+                return;
+            }
             if(page==R.string.library_settings||page==R.string.book_sources)panel.dismiss();
             else if(page==R.string.open_source_licenses)showApp();
             else if(sources)showSourcesHome();
@@ -1848,6 +1882,7 @@ public class LibraryActivity extends Surface {
             if(bookFolders.folders().isEmpty())
                 link(R.string.connect_book_folder,R.drawable.library_open_file,()->{panel.dismiss();pickBookFolder();});
             else link(R.string.connected_book_folders,R.drawable.library_open_file,this::showBookFolders);
+            link(R.string.net_find,R.drawable.library_network,this::openNetwork);
             settingsDivider(form);
             libraryToggle(form,getString(R.string.scan_all_folders),scanDevice(),enabled->{
                 panel.dismiss();
@@ -1865,6 +1900,18 @@ public class LibraryActivity extends Surface {
             }
             link(R.string.refresh_library,R.drawable.library_refresh,()->{panel.dismiss();requestScan();});
             if(!scanReport.lines.isEmpty())link(R.string.scan_report,R.drawable.library_report,LibraryActivity.this::showScanReport);
+        }
+
+        private void openNetwork(){
+            openPage(R.string.net_find);
+            up.setContentDescription(getString(R.string.net_back));
+            winter.catalog(true);
+            network=new NetworkLibrary(LibraryActivity.this,form,scroll,sheetTitle,
+                    ()->new ArrayList<>(sourceBooks.values()),book->{
+                        panel.dismiss();
+                        accept(book,true,null);
+                    },()->winter.catalog(false));
+            network.home();
         }
 
         private void showBookFolders(){
@@ -2467,7 +2514,7 @@ public class LibraryActivity extends Surface {
         Map<String,SeriesSuggestion> distinct=new LinkedHashMap<>();
         for(Book source:sourceBooks.values()){
             Book book=bookEdits.apply(source);
-            if(book.series.isEmpty()||!rules.allows(book))continue;
+            if(book.series.isEmpty()||!visibleSource(book))continue;
             SeriesSuggestion series=distinct.computeIfAbsent(book.seriesKey(),id->new SeriesSuggestion(book.series,id,book.author));
             series.members.add(book.fingerprint.isEmpty()?"file:"+book.identity:"hash:"+book.fingerprint);
         }
@@ -2994,7 +3041,10 @@ public class LibraryActivity extends Surface {
             try {getContentResolver().takePersistableUriPermission(uri,permissions);persisted=true;}
             catch(SecurityException ignored){persisted=canReadDocument(book);}
         }
-        boolean canReopen=persisted;
+        accept(book,persisted,previous);
+    }
+
+    private void accept(Book book,boolean canReopen,Book previous){
         openingBook.setVisibility(View.VISIBLE);
         Book existing=sourceBooks.get(book.identity);
         long added=existing==null?System.currentTimeMillis():existing.recentDate();
@@ -3009,7 +3059,9 @@ public class LibraryActivity extends Surface {
             }
             boolean remember=canReopen||!source.isDocument();
             BookDiscovery discovery=new BookDiscovery(this);
-            Book enriched=discovery.record(BookMetadata.read(this,source,activeRules),added);
+            Book metadata=BookMetadata.read(this,source,activeRules);
+            if(BookImport.isCatalogCopy(this,source))metadata=source.withIndexMetadata(metadata);
+            Book enriched=discovery.record(metadata,added);
             discovery.save();
             runOnUiThread(()->{
                 if(isDestroyed()||isFinishing()||request!=openRequest)return;
@@ -3296,7 +3348,7 @@ public class LibraryActivity extends Surface {
             String key=volumeKey(candidate);
             if(currentKey.equals(key)||!series.equals(candidate.seriesKey()))continue;
             if(readingStatus.isRead(candidate.identity))read.add(key);
-            if(!rules.allows(candidate)||shelves.archive.contains(candidate.identity)
+            if(!visibleSource(candidate)||shelves.archive.contains(candidate.identity)
                     ||(!candidate.isDocument()&&!new File(candidate.location).isFile()))continue;
             if(current.volume>0&&candidate.volume>0){
                 if(candidate.volume>current.volume&&(numberedNext==null||candidate.volume<numberedNext.volume))
@@ -3345,7 +3397,7 @@ public class LibraryActivity extends Surface {
         openingBook.setVisibility(View.GONE);
     }
     @Override public void onBackPressed(){leaveLibrary();}
-    @Override protected void onDestroy(){sampleWorker.shutdownNow();shareWorker.shutdownNow();worker.shutdownNow();covers.close();super.onDestroy();}
+    @Override protected void onDestroy(){main.removeCallbacks(applySearch);sampleWorker.shutdownNow();shareWorker.shutdownNow();worker.shutdownNow();covers.close();super.onDestroy();}
     private static class LibraryRow{
         final Book book;
         final String title,group,series,parentKey;
@@ -3552,7 +3604,8 @@ public class LibraryActivity extends Surface {
             byline.setGravity(Gravity.CENTER_VERTICAL);
             badges=new BookBadges(LibraryActivity.this,false);
             byline.addView(badges);
-            subtitle=label("",13,MUTED);subtitle.setSingleLine();subtitle.setEllipsize(android.text.TextUtils.TruncateAt.END);
+            subtitle=label("",13,MUTED);subtitle.setEllipsize(android.text.TextUtils.TruncateAt.END);
+            subtitle.setMaxLines(getResources().getConfiguration().fontScale>1.2f?2:1);
             byline.addView(subtitle,new LayoutParams(0,-2,1));
             info.addView(byline,new LayoutParams(-1,-2));
             details=label("",11,MUTED);details.setPadding(0,dp(2),0,0);info.addView(details);
@@ -3640,8 +3693,6 @@ public class LibraryActivity extends Surface {
             boolean paths=showCopies&&!collection;
             details.setVisibility(!compact||paths?View.VISIBLE:View.GONE);
             details.setEllipsize(paths?TextUtils.TruncateAt.MIDDLE:TextUtils.TruncateAt.END);
-            subtitle.setSingleLine(false);
-            subtitle.setMaxLines(getResources().getConfiguration().fontScale>1.2f?2:1);
             if(row.isCollection()){
                 badges.reset();
                 progressRow.setVisibility(View.GONE);

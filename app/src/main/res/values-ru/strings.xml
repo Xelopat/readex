@@ -31,7 +31,64 @@
     <string name="select_all">Выбрать всё</string>
     <string name="unselect_all">Снять всё</string>
     <string name="transfer_book_list">Книги в ZIP</string>
-    <string name="book_sources">Файлы и папки</string>
+    <string name="book_sources">Источники книг</string>
+    <string name="net_library">Сетевые библиотеки</string>
+    <string name="net_find">Поиск в сети</string>
+    <string name="net_manage">Настроить сетевые библиотеки</string>
+    <string name="net_include">Искать в %1$s</string>
+    <string name="net_settings_hint">Включите каталоги для общего поиска. Нажмите на название, чтобы открыть библиотеку отдельно.</string>
+    <string name="net_hint">Название или автор</string>
+    <string name="net_source_count">Библиотек для поиска — %1$d</string>
+    <string name="net_wait">Ответили библиотеки · %1$d из %2$d</string>
+    <string name="net_matches">Найдено · %1$d</string>
+    <string name="net_none">Ничего не найдено. Попробуйте другое название или имя автора.</string>
+    <string name="net_check_sources">Пока ничего не найдено. Проверьте библиотеки ниже.</string>
+    <string name="net_no_sources">Включите библиотеки для поиска в настройках справа.</string>
+    <string name="net_browse_only">Поиск недоступен · Открыть каталог</string>
+    <string name="net_retry_source">Нет ответа · Повторить поиск</string>
+    <string name="net_source">Из сетевой библиотеки</string>
+    <string name="net_newest">Недавно добавленные</string>
+    <string name="net_back">Назад</string>
+    <string name="net_moshkov">Библиотека Мошкова</string>
+    <string name="net_moshkov_hint">Книги на русском · Lib.ru</string>
+    <string name="net_gutenberg_hint">Мировая классика на разных языках</string>
+    <string name="net_calibre">Подключить Calibre</string>
+    <string name="net_calibre_hint">Ваша библиотека на компьютере</string>
+    <string name="net_add">Добавить OPDS</string>
+    <string name="net_add_hint">По ссылке на каталог</string>
+    <string name="net_calibre_help">В Calibre на компьютере запустите сервер содержимого. Подключитесь к той же сети Wi-Fi и введите адрес компьютера. Порт по умолчанию — 8080.</string>
+    <string name="net_opds_help">Вставьте ссылку на каталог OPDS. Для сайтов в интернете нужен HTTPS.</string>
+    <string name="net_name">Название (необязательно)</string>
+    <string name="net_address">Адрес каталога</string>
+    <string name="net_connect">Сохранить и открыть</string>
+    <string name="net_remove">Убрать из списка</string>
+    <string name="net_remove_confirm">Убрать подключение? Скачанные книги останутся на устройстве.</string>
+    <string name="net_loading">Открываем каталог…</string>
+    <string name="net_downloading">Скачиваем и проверяем книгу…</string>
+    <string name="net_download">Скачать и открыть</string>
+    <string name="net_download_hint">Выберите формат. Книга останется в Tapex для чтения без интернета.</string>
+    <string name="net_search">Поиск по каталогу</string>
+    <string name="net_next">Следующая страница</string>
+    <string name="net_previous">Предыдущая страница</string>
+    <string name="net_empty">Здесь нет разделов или книг в доступных форматах.</string>
+    <string name="net_existing">Этот каталог уже добавлен.</string>
+    <string name="net_address_error">Проверьте адрес. Логин и пароль вводятся отдельно.</string>
+    <string name="net_local_only">Для HTTP нужен адрес вашего сервера в локальной сети. В интернете используйте HTTPS.</string>
+    <string name="net_https_auth">Для входа по Basic нужен HTTPS. Для домашнего сервера Calibre можно выбрать Digest.</string>
+    <string name="net_auth_unsupported">Этот способ входа не поддерживается. Используйте Digest или Basic через HTTPS.</string>
+    <string name="net_auth">Для доступа нужен вход. Пароль хранится только до закрытия каталога.</string>
+    <string name="net_wrong_password">Проверьте имя пользователя и пароль.</string>
+    <string name="net_login">Войти</string>
+    <string name="net_username">Имя пользователя</string>
+    <string name="net_password">Пароль</string>
+    <string name="net_limit">Размер книги превышает 512 МБ.</string>
+    <string name="net_bad_book">Загрузка не завершена или формат книги не совпадает. Попробуйте другой файл.</string>
+    <string name="net_bad_feed">По этому адресу нет каталога OPDS. Проверьте ссылку.</string>
+    <string name="net_html">Сервер открыл веб-страницу. Проверьте ссылку на OPDS или выберите другой формат.</string>
+    <string name="net_status">Сервер вернул ошибку %1$d. Проверьте ссылку и права доступа.</string>
+    <string name="net_offline">Не удалось подключиться. Проверьте сеть и доступность сервера.</string>
+    <string name="net_tls">Не удалось проверить защищённое соединение с сервером.</string>
+    <string name="net_retry">Повторить</string>
     <string name="layout_list">Список</string>
     <string name="layout_compact">Компактно</string>
     <string name="scan_disabled">Поиск на устройстве выключен</string>
@@ -215,6 +272,7 @@
     <string name="auto_backup_disable">Отключить автокопии</string>
     <string name="auto_backup_unavailable">Не удалось изменить настройки автокопий. Попробуй ещё раз.</string>
     <string-array name="app_release_notes">
+        <item>Под значком папки появился общий поиск по Lib.ru, Project Gutenberg, OPDS и Calibre. Чтобы выбрать библиотеки, нажмите шестерёнку рядом с поиском.</item>
         <item>Новый вид словаря и открыток с цитатами. Поиск в Викисловаре только по кнопке.</item>
         <item>При перелистывании после прокрутки последняя полная строка больше не повторяется. Короткий свайп и движение обратно отменяют переход.</item>
         <item>12 новых фонов для цитат и итогов года. Скачай «Книжный уют» в галерее открыток.</item>
@@ -227,9 +285,6 @@
         <item>Полка подстраивается под размер шрифта. У книг без обложки появились название и автор.</item>
         <item>Перед отправкой и переносом видно, сколько книг и файлов выбрано.</item>
         <item>При восстановлении из ZIP одна цитата в двух копиях книги больше не дублируется.</item>
-        <item>В EPUB размеченная сноска открывается отдельно от текста главы.</item>
-        <item>Исправлена яркость предпросмотра итогов года. Четыре встроенных фона занимают меньше места.</item>
-        <item>Можно прокручивать книгу по вертикали, сохраняя выделение.</item>
     </string-array>
     <string name="launcher_icon">Значок приложения</string>
     <string name="launcher_icon_bookshelf">Корешки</string>

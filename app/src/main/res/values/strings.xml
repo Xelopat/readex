@@ -31,7 +31,64 @@
     <string name="select_all">Select all</string>
     <string name="unselect_all">Deselect all</string>
     <string name="transfer_book_list">Books in ZIP</string>
-    <string name="book_sources">Files and folders</string>
+    <string name="book_sources">Book sources</string>
+    <string name="net_library">Online libraries</string>
+    <string name="net_find">Online search</string>
+    <string name="net_manage">Manage online libraries</string>
+    <string name="net_include">Search %1$s</string>
+    <string name="net_settings_hint">Choose which catalogs to search together. Tap a name to browse it separately.</string>
+    <string name="net_hint">Title or author</string>
+    <string name="net_source_count">Libraries to search · %1$d</string>
+    <string name="net_wait">Libraries checked · %1$d of %2$d</string>
+    <string name="net_matches">Results · %1$d</string>
+    <string name="net_none">No results. Try a different title or author.</string>
+    <string name="net_check_sources">No results yet. Check the libraries below.</string>
+    <string name="net_no_sources">Choose libraries using the settings button on the right.</string>
+    <string name="net_browse_only">Search unavailable · Browse catalog</string>
+    <string name="net_retry_source">Unavailable · Try again</string>
+    <string name="net_source">From an online library</string>
+    <string name="net_newest">Recently added</string>
+    <string name="net_back">Back</string>
+    <string name="net_moshkov">Moshkov Library</string>
+    <string name="net_moshkov_hint">Books in Russian · Lib.ru</string>
+    <string name="net_gutenberg_hint">Classics in many languages</string>
+    <string name="net_calibre">Connect Calibre</string>
+    <string name="net_calibre_hint">Your library on your computer</string>
+    <string name="net_add">Add OPDS</string>
+    <string name="net_add_hint">Use a catalog link</string>
+    <string name="net_calibre_help">Start the content server in Calibre on your computer. Join the same Wi-Fi and enter the computer address. The default port is 8080.</string>
+    <string name="net_opds_help">Paste an OPDS feed link. Internet catalogs require HTTPS.</string>
+    <string name="net_name">Name (optional)</string>
+    <string name="net_address">Catalog address</string>
+    <string name="net_connect">Save and open</string>
+    <string name="net_remove">Remove from list</string>
+    <string name="net_remove_confirm">Remove this connection? Downloaded books will stay on this device.</string>
+    <string name="net_loading">Opening catalog…</string>
+    <string name="net_downloading">Downloading and checking the book…</string>
+    <string name="net_download">Download and open</string>
+    <string name="net_download_hint">Choose a format. Tapex will keep the book for offline reading.</string>
+    <string name="net_search">Search catalog</string>
+    <string name="net_next">Next page</string>
+    <string name="net_previous">Previous page</string>
+    <string name="net_empty">No sections or books in supported formats here.</string>
+    <string name="net_existing">This catalog is already in the list.</string>
+    <string name="net_address_error">Check the address. Enter credentials separately.</string>
+    <string name="net_local_only">HTTP is only available for your own server on the local network. Use HTTPS on the internet.</string>
+    <string name="net_https_auth">Basic login requires HTTPS. You can use Digest on a local Calibre server.</string>
+    <string name="net_auth_unsupported">Unsupported sign-in method. Use Digest or Basic over HTTPS.</string>
+    <string name="net_auth">Sign in to access the catalog. The password is kept only until you close it.</string>
+    <string name="net_wrong_password">Check your username and password.</string>
+    <string name="net_login">Sign in</string>
+    <string name="net_username">Username</string>
+    <string name="net_password">Password</string>
+    <string name="net_limit">Book exceeds 512 MB.</string>
+    <string name="net_bad_book">Incomplete download or unexpected book format. Try another file.</string>
+    <string name="net_bad_feed">No OPDS catalog at this address. Check the link.</string>
+    <string name="net_html">The server returned a web page. Check the OPDS link or choose a different format.</string>
+    <string name="net_status">Server error %1$d. Check the link and access permissions.</string>
+    <string name="net_offline">Cannot connect. Check the network and server.</string>
+    <string name="net_tls">Cannot verify the secure connection to the server.</string>
+    <string name="net_retry">Try again</string>
     <string name="layout_list">List</string>
     <string name="layout_compact">Compact</string>
     <string name="scan_disabled">Device scan is off</string>
@@ -215,6 +272,7 @@
     <string name="auto_backup_disable">Turn off automatic backups</string>
     <string name="auto_backup_unavailable">Could not change automatic backup settings. Please try again.</string>
     <string-array name="app_release_notes">
+        <item>Search Lib.ru, Project Gutenberg, OPDS and Calibre together from the folder icon. Tap the gear beside the search field to choose libraries.</item>
         <item>Updated word list and quote cards. Wiktionary searches only when you tap the button.</item>
         <item>Turning a page after scrolling no longer repeats the last full line. A short swipe or pulling back cancels the turn.</item>
         <item>Download 12 new backgrounds for quotes and year reviews from the card gallery.</item>
@@ -227,9 +285,6 @@
         <item>Shelves adapt to your font size. Missing covers show the title and author.</item>
         <item>Review book and file counts before sharing or backing up.</item>
         <item>Restoring two copies of a book from ZIP no longer duplicates the same quote.</item>
-        <item>Marked EPUB footnotes open separately from the chapter text.</item>
-        <item>Year in Review now previews cards in full color. Four offline illustrations take up less space.</item>
-        <item>Scroll vertically without losing your selection.</item>
     </string-array>
     <string name="launcher_icon">App icon</string>
     <string name="launcher_icon_bookshelf">Spines</string>

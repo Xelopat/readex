@@ -17,7 +17,7 @@ import java.util.HashSet;
 import java.util.function.Consumer;
 
 final class QuoteCard extends IllustratedCard {
-    private static final int WIDTH=844;
+    private static final int WIDTH=844,BRAND_SPACE=68;
     private final String text,source;
     private final Block standard;
     private final java.util.Map<CardCatalog.Entry,Block> layouts=new java.util.HashMap<>();
@@ -43,7 +43,7 @@ final class QuoteCard extends IllustratedCard {
             width=compact?item.width:WIDTH;
             left=compact?item.left:(W-WIDTH)/2;
             gap=compact?38:62;
-            int y=compact?item.top+68:102;
+            int y=compact?item.top+BRAND_SPACE:102;
             int height=compact?item.bottom-y:614;
             credit=source.isEmpty()?null:layout(source,LABEL,compact?48:36,width,compact);
             int extra=credit==null?0:credit.getHeight()+gap;
@@ -91,16 +91,13 @@ final class QuoteCard extends IllustratedCard {
 
     @Override void drawContent(Canvas c){
         Block b=block(layoutEntry());
-        p.setColor(accent);
-        p.setTextAlign(Paint.Align.CENTER);
-        p.setTypeface(SERIF);
-        p.setTextSize(layoutEntry()==null?164:118);
-        c.drawText("“",b.left+b.width/2f,b.top+23,p);
+        drawBrand(c,b.left+b.width/2f,b.top-BRAND_SPACE);
         c.translate(b.left,b.top);
         b.quote.getPaint().setColor(ink);
         b.quote.draw(c);
         if(b.credit!=null){
             c.translate(0,b.quote.getHeight());
+            p.setColor(accent);
             c.drawRect(b.width/2f-45,b.gap/2f-4,b.width/2f+45,b.gap/2f-1,p);
             c.translate(0,b.gap);
             b.credit.getPaint().setColor(accent);

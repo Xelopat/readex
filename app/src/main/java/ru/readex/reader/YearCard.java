@@ -103,9 +103,10 @@ final class YearCard extends IllustratedCard {
         if(entry!=null){
             c.translate(entry.left+entry.width/2f-W/2f,entry.top+(entry.bottom-entry.top-740)/2f);
         }
+        drawBrand(c,W/2f,8);
         Context ctx=getContext();
-        text(c,ctx.getString(R.string.year_heading),540,110,58,810,ink,SERIF);
-        text(c,String.valueOf(year),540,292,204,850,ink,SERIF);
+        text(c,ctx.getString(R.string.year_heading),540,136,58,810,ink,SERIF);
+        text(c,String.valueOf(year),540,307,204,850,ink,SERIF);
         p.setColor((ink&0xffffff)|0x55000000);
         c.drawRect(119,350,961,353,p);
         text(c,time,540,462,106,860,accent,LABEL);

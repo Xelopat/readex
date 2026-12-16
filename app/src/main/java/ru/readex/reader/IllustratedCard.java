@@ -195,7 +195,6 @@ abstract class IllustratedCard extends View {
         p.setShader(null);
         ink=light?0xff152337:Color.WHITE;
         accent=light?0xff692510:0xffffe0aa;
-        brand(c,photo,Color.BLACK,Color.WHITE);
     }
 
     Canvas begin(){
@@ -221,7 +220,6 @@ abstract class IllustratedCard extends View {
                 image.recycle();
                 ink=design.ink;
                 accent=design.accent;
-                brand(c,art,0xff152337,0xfffff7e9);
                 updateGallery();
                 invalidate();
                 return c;
@@ -233,8 +231,6 @@ abstract class IllustratedCard extends View {
         design.drawIllustration(c,backdrop.getBitmap());
         ink=design.ink;
         accent=design.accent;
-        // Sample the paper before the quote or year statistics are drawn.
-        brand(c,art,ink,0xfffff7e9,art.getPixel(W/2,H/2));
         updateGallery();
         invalidate();
         return c;
@@ -252,9 +248,8 @@ abstract class IllustratedCard extends View {
         return light>=60;
     }
 
-    // The alpha mask is shared by contrast sampling and the final drawing.
+    // Reuse the same mask across backgrounds, tinted with the current text colour.
     private Bitmap signature;
-    private java.nio.ByteBuffer signatureAlpha;
 
     private Bitmap signatureMask(){
         Paint label=new Paint(Paint.ANTI_ALIAS_FLAG);
@@ -279,67 +274,14 @@ abstract class IllustratedCard extends View {
             label.setTypeface(regular);
         }
         canvas.drawText(name,split+1,name.length(),start+first,baseline,label);
-        signatureAlpha=java.nio.ByteBuffer.allocate(mask.getByteCount());
-        mask.copyPixelsToBuffer(signatureAlpha);
         return mask;
     }
 
-    // Compare both inks only where the logo or letters will be painted.
-    // Use one colour for the entire wordmark, even on a split background.
-    private boolean preferDarkInk(int[] pixels,int dark,int light){
-        int w=signature.getWidth(),h=signature.getHeight();
-        int stride=signature.getRowBytes();
-        double crossover=Math.sqrt((Color.luminance(dark)+.05)*(Color.luminance(light)+.05))-.05;
-        int balance=0;
-        for(int row=0;row<h;row+=2){
-            for(int col=0;col<w;col+=2){
-                int coverage=signatureAlpha.get(row*stride+col)&0xff;
-                if(coverage==0)continue;
-                balance+=Color.luminance(pixels[row*w+col])>=crossover?coverage:-coverage;
-            }
-        }
-        return balance>=0;
-    }
-
-    // Keep the hue of the artwork under the wordmark. Only shift the tone
-    // towards the contrasting ink if the local average is too close to the text.
-    private static int signatureTint(int[] pixels,int text,int contrast){
-        int r=0,g=0,b=0;
-        for(int pixel:pixels){
-            r+=Color.red(pixel);
-            g+=Color.green(pixel);
-            b+=Color.blue(pixel);
-        }
-        int local=Color.rgb(r/pixels.length,g/pixels.length,b/pixels.length);
-        double ink=Color.luminance(text)+.05;
-        for(int i=0;i<10;i++){
-            int tint=ReadingAppearance.mix(local,contrast,i*.1f);
-            double paper=Color.luminance(tint)+.05;
-            if(Math.max(ink,paper)>=5.5*Math.min(ink,paper))return tint;
-        }
-        return contrast;
-    }
-
-    private void brand(Canvas canvas,Bitmap background,int color,int paper){
-        brand(canvas,background,color,paper,0);
-    }
-
-    private void brand(Canvas canvas,Bitmap background,int color,int paper,int paperTint){
+    final void drawBrand(Canvas canvas,float centerX,int top){
         if(signature==null)signature=signatureMask();
-        int w=signature.getWidth(),h=signature.getHeight();
-        int x=(W-w)/2,y=H-30-h;
-        int[] pixels=new int[w*h];
-        background.getPixels(pixels,0,w,x,y,w,h);
-        boolean dark=preferDarkInk(pixels,color,paper);
-        Paint stamp=new Paint(Paint.ANTI_ALIAS_FLAG|Paint.FILTER_BITMAP_FLAG);
-        // Feather the backing only. Keep the bookshelf and both words sharp.
-        stamp.setColor(dark&&paperTint!=0?paperTint:signatureTint(pixels,dark?color:paper,dark?paper:color));
-        stamp.setAlpha(200);
-        stamp.setMaskFilter(new BlurMaskFilter(18,BlurMaskFilter.Blur.NORMAL));
-        canvas.drawRoundRect(x-14,y-2,x+w+14,y+h+2,20,20,stamp);
-        stamp.setMaskFilter(null);
-        stamp.setColor(dark?color:paper);
-        stamp.setAlpha(191); // 75% opacity for the icon and text only.
-        canvas.drawBitmap(signature,x,y,stamp);
+        p.setColor(ink);
+        p.setAlpha(191);
+        canvas.drawBitmap(signature,Math.round(centerX-signature.getWidth()/2f),top,p);
+        p.setAlpha(255);
     }
 }

@@ -364,48 +364,48 @@ public final class ShelfTransferTest extends Instrumentation {
         Bitmap photo=Bitmap.createBitmap(w,h,Bitmap.Config.ARGB_8888);
         try{
             for(int background:new int[]{0xff1a273d,0xffeee6da,0xff808080}){
-                photo.eraseColor(background);
-                quote.drawPhotoPreview(photo);
-                int[] band=new int[w*110];
-                photo.getPixels(band,0,w,0,h-110,w,110);
-                photo.eraseColor(background);
-                year.drawPhotoPreview(photo);
-                int[] yearBand=new int[band.length];
-                photo.getPixels(yearBand,0,w,0,h-110,w,110);
-                check(Arrays.equals(band,yearBand),"identical quote and year signatures");
-                int readable=0,left=w,right=0,peakDelta=0;
-                boolean darkPhoto=background==0xff1a273d;
-                float minimumContrast=background==0xff808080?3.5f:4.5f;
-                for(int i=0;i<band.length;i++){
-                    int x=i%w;
-                    if(Math.abs(x-w/2)>200)check(band[i]==background,"no footer at either edge");
-                    if(band[i]==background)continue;
-                    peakDelta=Math.max(peakDelta,Math.abs(Color.red(band[i])-Color.red(background)));
-                    float ratio=(Color.luminance(band[i])+.05f)/(Color.luminance(background)+.05f);
-                    if(darkPhoto?ratio>=minimumContrast:ratio<=1/minimumContrast){
-                        readable++;left=Math.min(left,x);right=Math.max(right,x);
-                    }
-                }
-                check(readable>900&&Math.abs(left+right-w)<=10,"contrasting wordmark at bottom center");
-                if(background!=0xff808080){
-                    // On these flat backgrounds the backing matches the photo exactly.
-                    int fullDelta=darkPhoto?255-Color.red(background):Color.red(background);
-                    check(Math.abs(peakDelta-fullDelta*.75f)<=2,"signature at 75 percent opacity");
-                    int tint=photo.getPixel(right+8,h-57);
-                    check(Math.abs(Color.red(tint)-Color.red(background))<=2&&
-                        Math.abs(Color.green(tint)-Color.green(background))<=2&&
-                        Math.abs(Color.blue(tint)-Color.blue(background))<=2,"signature follows the photo colour");
-                }
+                int[] band=signatureBand(quote,photo,background);
+                check(Arrays.equals(band,signatureBand(year,photo,background)),"identical quote and year signatures");
             }
-            // A patterned photo makes the soft transition visible outside the glyphs.
-            int[] stripes=new int[w*110];
-            for(int i=0;i<stripes.length;i++)stripes[i]=(i%w/4)%2==0?Color.WHITE:Color.BLACK;
-            photo.setPixels(stripes,0,w,0,h-110,w,110);
-            year.drawPhotoPreview(photo);
-            int x=w/2;
-            int outer=Color.red(photo.getPixel(x,h-102)),inner=Color.red(photo.getPixel(x,h-85));
-            check(outer>0&&outer<inner&&inner<255,"year signature has feathered backing");
         }finally{photo.recycle();}
+    }
+
+    private static int[] signatureBand(IllustratedCard card,Bitmap photo,int background){
+        int w=photo.getWidth(),h=photo.getHeight();
+        photo.eraseColor(background);
+        card.drawPhotoPreview(photo);
+        int[] footer=new int[w*110];
+        photo.getPixels(footer,0,w,0,h-110,w,110);
+        for(int pixel:footer)check(pixel==background,"no footer over the artwork");
+
+        // On a flat photo the first non-uniform row starts the wordmark.
+        // Its position follows the quote length or the year heading.
+        int paper=photo.getPixel(0,0);
+        int[] row=new int[w];
+        int top=0;
+        outer: for(;top<h/2;top++){
+            photo.getPixels(row,0,w,0,top,w,1);
+            for(int pixel:row)if(pixel!=paper)break outer;
+        }
+        check(top<h/2,"signature above the text");
+        int[] band=new int[w*44];
+        photo.getPixels(band,0,w,0,top,w,44);
+        int readable=0,left=w,right=0,peakDelta=0;
+        boolean lightInk=Color.luminance(paper)<.4f;
+        for(int i=0;i<band.length;i++){
+            int pixel=band[i],x=i%w;
+            if(pixel==paper)continue;
+            check(Math.abs(x-w/2)<150,"no backing beyond the wordmark");
+            peakDelta=Math.max(peakDelta,Math.abs(Color.red(pixel)-Color.red(paper)));
+            float ratio=(Color.luminance(pixel)+.05f)/(Color.luminance(paper)+.05f);
+            if(lightInk?ratio>=4.5f:ratio<=1/4.5f){
+                readable++;left=Math.min(left,x);right=Math.max(right,x);
+            }
+        }
+        check(readable>900&&Math.abs(left+right-w)<=10,"contrasting wordmark at top center");
+        int fullDelta=Math.abs(Color.red(lightInk?Color.WHITE:0xff152337)-Color.red(paper));
+        check(Math.abs(peakDelta-fullDelta*.75f)<=2,"signature at 75 percent opacity");
+        return band;
     }
 
     private static void textActions(Context context) throws Exception{

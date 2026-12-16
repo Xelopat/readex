@@ -14,10 +14,10 @@ import java.util.List;
 
 /** One preferred illustration for both share sheets, independent of the current palette. */
 final class CardDesign {
-    static final CardDesign FOX=new CardDesign("fox",R.drawable.year_fox,R.string.year_fox,0xff362115,0xffa54422);
-    static final CardDesign HILLS=new CardDesign("hills",R.drawable.year_hills,R.string.year_hills,0xff163455,0xff225878);
-    static final CardDesign COAST=new CardDesign("coast",R.drawable.year_coast,R.string.year_coast,0xff103d48,0xff9f3c27);
-    static final CardDesign WINDOW=new CardDesign("window",R.drawable.year_window,R.string.year_window,0xff432537,0xff903729);
+    static final CardDesign FOX=new CardDesign("fox",R.drawable.year_fox,R.string.year_fox,0xff3c291d,0xff884425);
+    static final CardDesign HILLS=new CardDesign("hills",R.drawable.year_hills,R.string.year_hills,0xff303b40,0xff805030);
+    static final CardDesign COAST=new CardDesign("coast",R.drawable.year_coast,R.string.year_coast,0xff243e40,0xff8b422d);
+    static final CardDesign WINDOW=new CardDesign("window",R.drawable.year_window,R.string.year_window,0xff453027,0xff69522e);
 
     private static final String STORE="illustrated-cards",KEY="design";
     final File photo;

@@ -20,9 +20,6 @@
     globalThis.validateReadingBackup=validateReadingBackup
     globalThis.readBinding=id=>readBinding(localStorage,id)
     globalThis.relinkReading=(...args)=>{relinkReading(localStorage,...args);return true}
-    globalThis.importReadingBackup=(records,revision,preferLocal)=>{
-        importReadingBackup(localStorage,records,revision,preferLocal)
-        return true
-    }
+    globalThis.importReadingBackup=(...args)=>importReadingBackup(localStorage,...args)
     globalThis.readingBackupReady=true
 </script>

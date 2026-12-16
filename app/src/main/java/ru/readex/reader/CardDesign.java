@@ -1,6 +1,10 @@
 package ru.readex.reader;
 
 import android.content.Context;
+import android.graphics.Bitmap;
+import android.graphics.Canvas;
+import android.graphics.Paint;
+import android.graphics.Rect;
 import android.content.SharedPreferences;
 import java.io.File;
 import java.util.ArrayList;
@@ -17,10 +21,12 @@ final class CardDesign {
 
     private static final String STORE="illustrated-cards",KEY="design";
     final File photo;
+    final CardCatalog.Entry download;
     final String id;
     final int drawable,label,ink,accent;
 
     CardDesign(String id,int drawable,int label,int ink,int accent){
+        download=null;
         this.photo=null;
         this.id=id;
         this.drawable=drawable;
@@ -30,12 +36,28 @@ final class CardDesign {
     }
 
     private CardDesign(File photo){
+        download=null;
         this.photo=photo;
         id=photo.getName();
         drawable=0;
         label=R.string.card_my_photo;
         ink=0xffffffff;
         accent=0xffffda97;
+    }
+
+    CardDesign(CardCatalog.Entry item){
+        download=item;
+        photo=null;
+        id=item.id;
+        drawable=label=0;
+        ink=item.ink;
+        accent=item.accent;
+    }
+
+    String name(Context context){
+        if(download==null)return context.getString(label);
+        return "ru".equals(context.getResources().getConfiguration().getLocales().get(0).getLanguage())?
+            download.title:download.titleEn;
     }
 
     static List<CardDesign> available(Context context){
@@ -45,6 +67,8 @@ final class CardDesign {
             Arrays.sort(photos,Comparator.comparingLong(File::lastModified).thenComparing(File::getName));
             for(File file:photos)designs.add(new CardDesign(file));
         }
+        for(CardCatalog.Entry item:CardCatalog.entries(context))
+            if(item.installed())designs.add(new CardDesign(item));
         return designs;
     }
 
@@ -58,6 +82,19 @@ final class CardDesign {
             context.getSharedPreferences("LibraryHomeActivity",0).getBoolean("year-card-hills",
                 context.getSharedPreferences("LibraryActivity",0).getBoolean("year-card-hills",false));
         return hills?HILLS:FOX;
+    }
+
+    // Only extend the paper above the scene. The artwork below retains its
+    // proportions and reaches the edge instead of ending in a blank strip.
+    void drawIllustration(Canvas canvas,Bitmap source){
+        int w=canvas.getWidth(),h=canvas.getHeight();
+        int sw=source.getWidth(),sh=source.getHeight();
+        int split=sh/2;
+        int bottom=Math.round(sh*(this==FOX?.925f:.912f));
+        int seam=h-Math.round((bottom-split)*h/(float)sh);
+        Paint filter=new Paint(Paint.FILTER_BITMAP_FLAG);
+        canvas.drawBitmap(source,new Rect(0,0,sw,split),new Rect(0,0,w,seam),filter);
+        canvas.drawBitmap(source,new Rect(0,split,sw,bottom),new Rect(0,seam,w,h),filter);
     }
 
     void remember(Context context){

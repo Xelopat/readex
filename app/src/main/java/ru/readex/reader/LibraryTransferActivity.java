@@ -44,7 +44,7 @@ import java.util.function.Consumer;
 public final class LibraryTransferActivity extends Surface {
     static final String BOOK = "transfer-book", ENTRY = "transfer-entry", BOOKS = "transfer-selection";
     static final int RESULT_TRANSFER=61;
-    private static final int PICK_IMPORT=1, PICK_EXPORT=2, PICK_MATCH=3;
+    private static final int PICK_IMPORT=1, PICK_EXPORT=2, PICK_MATCH=3, PICK_BACKUP_FOLDER=4;
     private static final int[] SECTIONS={LibraryTransfer.FILES,LibraryTransfer.METADATA,LibraryTransfer.READING,LibraryTransfer.SETTINGS};
     private static final int[] LABELS={R.string.transfer_files,R.string.transfer_metadata,R.string.transfer_reading,R.string.transfer_settings};
     private final ExecutorService worker=Executors.newSingleThreadExecutor();
@@ -55,6 +55,7 @@ public final class LibraryTransferActivity extends Surface {
     private String entry;
     private boolean rarContainer;
     private ArrayList<String> selection,initialSelection;
+    private List<Book> exportScope;
     private LibraryTransfer.Preview preview;
     private LibraryTransfer.Item manual;
     private File exported;
@@ -93,13 +94,71 @@ public final class LibraryTransferActivity extends Surface {
         text(getString(R.string.transfer_intro));
         button(R.string.transfer_create,this::chooseExport);
         button(R.string.transfer_restore,()->pick(PICK_IMPORT));
+        if(current==null)button(R.string.auto_backup,this::automatic);
+    }
+
+    private final android.content.SharedPreferences.OnSharedPreferenceChangeListener backupChange=(prefs,key)->{
+        if(page==R.string.auto_backup&&"state".equals(key))automatic();
+    };
+
+    @Override protected void onResume(){
+        super.onResume();
+        AutoBackupJob.prefs(this).registerOnSharedPreferenceChangeListener(backupChange);
+        if(page==R.string.auto_backup)automatic();
+    }
+
+    @Override protected void onPause(){
+        AutoBackupJob.prefs(this).unregisterOnSharedPreferenceChangeListener(backupChange);
+        super.onPause();
+    }
+
+    private void automatic(){
+        heading(R.string.auto_backup);
+        text(getString(R.string.auto_backup_scope));
+        text(getString(R.string.auto_backup_privacy));
+        Uri folder=AutoBackupJob.tree(this);
+        if(folder==null){
+            button(R.string.auto_backup_enable,this::chooseBackupFolder);
+            return;
+        }
+        android.content.SharedPreferences prefs=AutoBackupJob.prefs(this);
+        String path=android.provider.DocumentsContract.getTreeDocumentId(folder);
+        String label=prefs.getString("label",path.substring(Math.max(path.lastIndexOf('/'),path.lastIndexOf(':'))+1));
+        long last=new AutoBackupStore(this,folder).last();
+        text(getString(R.string.auto_backup_folder,label));
+        if(last>0)text(getString(R.string.auto_backup_last,java.text.DateFormat.getDateTimeInstance(
+            java.text.DateFormat.SHORT,java.text.DateFormat.SHORT).format(new java.util.Date(last))));
+        if(AutoBackupJob.running()){
+            text(getString(R.string.auto_backup_checking));
+            return;
+        }
+        String state=prefs.getString("state","");
+        if("unchanged".equals(state))text(getString(R.string.auto_backup_unchanged));
+        if("failed".equals(state)||"checking".equals(state))text(getString(R.string.auto_backup_failed));
+        button(R.string.auto_backup_check,()->AutoBackupJob.check(this));
+        button(R.string.auto_backup_change,this::chooseBackupFolder);
+        button(R.string.auto_backup_disable,()->configureBackup(null));
+    }
+
+    private void chooseBackupFolder(){
+        startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE)
+            .putExtra(Intent.EXTRA_LOCAL_ONLY,true)
+            .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION|Intent.FLAG_GRANT_WRITE_URI_PERMISSION|
+                Intent.FLAG_GRANT_PREFIX_URI_PERMISSION|Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION),PICK_BACKUP_FOLDER);
+    }
+
+    private void configureBackup(Uri folder){
+        boolean success=AutoBackupJob.configure(this,folder);
+        automatic();
+        if(!success)alert(R.string.auto_backup_unavailable);
     }
 
     private void chooseExport() {
         heading(R.string.transfer_create);
-        if(current!=null) text(entry.isEmpty()?current.displayTitle():entry);
+        exportScope=null;
+        Button selected=current==null?button(R.string.transfer_whole_library,null):null;
+        if(selected==null)text(entry.isEmpty()?current.displayTitle():entry);
         else {
-            Button selected=button(R.string.transfer_whole_library,null);
             selected.setText(exportLabel());
             selected.setGravity(Gravity.START|Gravity.CENTER_VERTICAL);
             selected.setCompoundDrawablePadding(dp(10));
@@ -107,6 +166,7 @@ public final class LibraryTransferActivity extends Surface {
             arrow.setTint(appearance.accent);
             selected.setCompoundDrawablesRelativeWithIntrinsicBounds(null,null,arrow,null);
             selected.setOnClickListener(v->chooseBooks(selected));
+            selected.setEnabled(false);
         }
         if(rarContainer)text(getString(R.string.transfer_rar_archive));
         CheckBox[] sections=sectionChoices(LibraryTransfer.ALL,current!=null?7:LibraryTransfer.ALL);
@@ -115,90 +175,104 @@ public final class LibraryTransferActivity extends Surface {
         Runnable update=()->{
             int mask=chosen(sections);
             privacy.setVisibility(LibraryTransfer.has(mask,LibraryTransfer.READING)?View.VISIBLE:View.GONE);
-            prepare.setEnabled(mask!=0);
-            prepare.setAlpha(mask==0?.45f:1f);
+            boolean ready=mask!=0&&(current!=null||mask==LibraryTransfer.SETTINGS||exportScope!=null);
+            prepare.setEnabled(ready);
+            prepare.setAlpha(ready?1f:.45f);
+            if(selected!=null)selected.setVisibility(mask==LibraryTransfer.SETTINGS?View.GONE:View.VISIBLE);
         };
         for(CheckBox check:sections)if(check!=null)check.setOnCheckedChangeListener((v,value)->update.run());
         update.run();
+        if(selected!=null){
+            work(()->{
+                Map<String,Book> library=LibraryTransfer.library(this);
+                List<Book> books=new ArrayList<>();
+                for(String id:initialSelection==null?library.keySet():initialSelection){
+                    Book book=library.get(id);
+                    if(book!=null)books.add(book);
+                }
+                return books;
+            },books->{
+                if(page!=R.string.transfer_create||!selected.isAttachedToWindow())return;
+                exportScope=books;
+                selected.setText(exportLabel());
+                selected.setEnabled(true);
+                update.run();
+            });
+        }
         if(initialSelection==null)button(R.string.transfer_settings_only,()->beginExport(LibraryTransfer.SETTINGS));
     }
 
     private String exportLabel(){
-        return selection==null?getString(R.string.transfer_whole_library):
+        if(exportScope==null)return selection==null?getString(R.string.transfer_whole_library):
             getString(R.string.files_selected_count,selection.size());
+        Set<String> ids=selection==null?null:new LinkedHashSet<>(selection);
+        List<Book> files=new ArrayList<>();
+        for(Book book:exportScope)if(ids==null||ids.contains(book.identity))files.add(book);
+        String counts=getString(R.string.book_file_counts,LibraryActivity.distinctBooks(files),files.size());
+        return selection==null?getString(R.string.transfer_whole_library)+"\n"+counts:counts;
     }
 
     private void chooseBooks(Button button){
-        button.setEnabled(false);
         // Keep the original scope. Unchecking a file here must not change the library selection.
-        work(()->{
-            Map<String,Book> library=LibraryTransfer.library(this);
-            BookEdits edits=new BookEdits(this);
-            List<Book> books=new ArrayList<>();
-            for(String id:initialSelection==null?library.keySet():initialSelection){
-                Book book=library.get(id);
-                if(book!=null)books.add(edits.apply(book));
+        List<Book> books=new ArrayList<>();
+        BookEdits edits=new BookEdits(this);
+        for(Book file:exportScope)books.add(edits.apply(file));
+        if(books.isEmpty()){alert(R.string.no_books_found);return;}
+        Set<String> selected=selection==null?null:new LinkedHashSet<>(selection);
+        boolean[] checked=new boolean[books.size()];
+        CharSequence[] labels=new CharSequence[books.size()];
+        Map<String,Integer> titles=new HashMap<>();
+        for(Book book:books)titles.merge(book.displayTitle(),1,Integer::sum);
+        for(int i=0;i<books.size();i++){
+            Book book=books.get(i);
+            checked[i]=selected==null||selected.contains(book.identity);
+            String title=book.displayTitle();
+            String detail=book.author;
+            if(titles.get(title)>1){
+                String root=android.os.Environment.getExternalStorageDirectory().getAbsolutePath()+"/";
+                detail=book.identity.startsWith(root)?book.identity.substring(root.length()):book.name;
             }
-            return books;
-        },books->{
-            button.setEnabled(true);
-            if(page!=R.string.transfer_create||!button.isAttachedToWindow())return;
-            if(books.isEmpty()){alert(R.string.no_books_found);return;}
-            Set<String> selected=selection==null?null:new LinkedHashSet<>(selection);
-            boolean[] checked=new boolean[books.size()];
-            CharSequence[] labels=new CharSequence[books.size()];
-            Map<String,Integer> titles=new HashMap<>();
-            for(Book book:books)titles.merge(book.displayTitle(),1,Integer::sum);
-            for(int i=0;i<books.size();i++){
-                Book book=books.get(i);
-                checked[i]=selected==null||selected.contains(book.identity);
-                String title=book.displayTitle();
-                String detail=book.author;
-                if(titles.get(title)>1){
-                    String root=android.os.Environment.getExternalStorageDirectory().getAbsolutePath()+"/";
-                    detail=book.identity.startsWith(root)?book.identity.substring(root.length()):book.name;
-                }
-                SpannableString line=new SpannableString(detail.isEmpty()?title:title+"\n"+detail);
-                if(line.length()>title.length()){
-                    int start=title.length()+1;
-                    line.setSpan(new RelativeSizeSpan(.84f),start,line.length(),Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
-                    line.setSpan(new ForegroundColorSpan(appearance.muted),start,line.length(),Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
-                }
-                labels[i]=line;
+            SpannableString line=new SpannableString(detail.isEmpty()?title:title+"\n"+detail);
+            if(line.length()>title.length()){
+                int start=title.length()+1;
+                line.setSpan(new RelativeSizeSpan(.84f),start,line.length(),Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+                line.setSpan(new ForegroundColorSpan(appearance.muted),start,line.length(),Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
             }
-            AlertDialog picker=dialog().setTitle(R.string.transfer_book_list)
-                .setMultiChoiceItems(labels,checked,null)
-                .setNeutralButton(R.string.select_all,null)
-                .setNegativeButton(R.string.cancel,null)
-                .setPositiveButton(R.string.apply,(d,w)->{
-                    ArrayList<String> ids=new ArrayList<>();
-                    for(int i=0;i<checked.length;i++)if(checked[i])ids.add(books.get(i).identity);
-                    selection=ids;
-                    button.setText(exportLabel());
-                }).show();
-            Button all=picker.getButton(AlertDialog.BUTTON_NEUTRAL);
-            Runnable refresh=()->{
-                int count=0;
-                for(boolean value:checked)if(value)count++;
-                picker.setTitle(getString(R.string.files_selected_count,count));
-                picker.getButton(AlertDialog.BUTTON_POSITIVE).setEnabled(count>0);
-                all.setText(count==checked.length?R.string.unselect_all:R.string.select_all);
-            };
-            picker.getListView().setOnItemClickListener((parent,view,index,id)->{
-                checked[index]=picker.getListView().isItemChecked(index);
-                refresh.run();
-            });
-            all.setOnClickListener(v->{
-                boolean add=false;
-                for(boolean value:checked)if(!value){add=true;break;}
-                for(int i=0;i<checked.length;i++){
-                    checked[i]=add;
-                    picker.getListView().setItemChecked(i,add);
-                }
-                refresh.run();
-            });
+            labels[i]=line;
+        }
+        AlertDialog picker=dialog().setTitle(R.string.transfer_book_list)
+            .setMultiChoiceItems(labels,checked,null)
+            .setNeutralButton(R.string.select_all,null)
+            .setNegativeButton(R.string.cancel,null)
+            .setPositiveButton(R.string.apply,(d,w)->{
+                ArrayList<String> ids=new ArrayList<>();
+                for(int i=0;i<checked.length;i++)if(checked[i])ids.add(books.get(i).identity);
+                selection=ids;
+                button.setText(exportLabel());
+            }).show();
+        Button all=picker.getButton(AlertDialog.BUTTON_NEUTRAL);
+        Runnable refresh=()->{
+            List<Book> picked=new ArrayList<>();
+            for(int i=0;i<checked.length;i++)if(checked[i])picked.add(books.get(i));
+            int count=picked.size();
+            picker.setTitle(getString(R.string.book_file_counts,LibraryActivity.distinctBooks(picked),count));
+            picker.getButton(AlertDialog.BUTTON_POSITIVE).setEnabled(count>0);
+            all.setText(count==checked.length?R.string.unselect_all:R.string.select_all);
+        };
+        picker.getListView().setOnItemClickListener((parent,view,index,id)->{
+            checked[index]=picker.getListView().isItemChecked(index);
             refresh.run();
         });
+        all.setOnClickListener(v->{
+            boolean add=false;
+            for(boolean value:checked)if(!value){add=true;break;}
+            for(int i=0;i<checked.length;i++){
+                checked[i]=add;
+                picker.getListView().setItemChecked(i,add);
+            }
+            refresh.run();
+        });
+        refresh.run();
     }
 
     private void beginExport(int sections) {
@@ -209,9 +283,8 @@ public final class LibraryTransferActivity extends Surface {
             List<Book> books=new ArrayList<>();
             if(current!=null) books.add(current);
             else {
-                Map<String,Book> library=LibraryTransfer.library(this);
-                if(selection==null)books.addAll(library.values());
-                else for(String id:selection)if(library.containsKey(id))books.add(library.get(id));
+                Set<String> ids=selection==null?null:new LinkedHashSet<>(selection);
+                for(Book file:exportScope)if(ids==null||ids.contains(file.identity))books.add(file);
             }
             return books;
         },books->work(()->LibraryTransfer.unavailable(this,books,entry),missing->{
@@ -273,6 +346,7 @@ public final class LibraryTransferActivity extends Surface {
         super.onActivityResult(request,result,data);
         if(result!=RESULT_OK || data==null || data.getData()==null)return;
         Uri uri=data.getData();
+        if(request==PICK_BACKUP_FOLDER)configureBackup(uri);
         if(request==PICK_IMPORT) readImport(uri);
         if(request==PICK_MATCH && preview!=null && manual!=null) matchFile(uri);
         if(request==PICK_EXPORT && exported!=null) {
@@ -421,9 +495,10 @@ public final class LibraryTransferActivity extends Surface {
                 finishImport(backup,sections,preferLocal,profile);
                 return;
             }
-            ReadingBackup.importState(getApplicationContext(),records,preferLocal,result->{
+            ReadingBackup.importState(getApplicationContext(),records,backup.verified,preferLocal,count->{
                 if(!live(request))return;
-                if(!"true".equals(result)){fail();return;}
+                if(count==null){fail();return;}
+                backup.notes=count;
                 finishImport(backup,sections,preferLocal,profile);
             });
         });
@@ -531,7 +606,7 @@ public final class LibraryTransferActivity extends Surface {
         button.setTextSize(16);
         button.setBackgroundTintList(null);
         button.setStateListAnimator(null);
-        boolean primary=label==R.string.transfer_prepare||label==R.string.transfer_save||
+        boolean primary=label==R.string.auto_backup_enable||label==R.string.transfer_prepare||label==R.string.transfer_save||
             label==R.string.transfer_apply||label==R.string.transfer_create||label==R.string.done;
         bindAppearance(button,a->{
             GradientDrawable shape=new GradientDrawable();
@@ -603,7 +678,7 @@ public final class LibraryTransferActivity extends Surface {
     @Override public void onBackPressed() {
         if(applying)return;
         if(initialSelection!=null&&page==R.string.transfer_create)finish();
-        else if(page==R.string.transfer_create||page==R.string.transfer_restore||page==R.string.transfer_ready)home();
+        else if(page==R.string.auto_backup||page==R.string.transfer_create||page==R.string.transfer_restore||page==R.string.transfer_ready)home();
         else super.onBackPressed();
     }
 

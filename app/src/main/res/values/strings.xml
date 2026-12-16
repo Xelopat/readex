@@ -162,7 +162,7 @@
     <string name="year_time">Reading time</string>
     <string name="year_days">Days reading</string>
     <string name="year_books">Books finished</string>
-    <string name="year_brand">Tapex</string>
+    <string name="year_brand">Tapex Reader</string>
     <string name="year_hours">%1$d h %2$02d min</string>
     <string name="year_minutes">%1$d min</string>
     <string name="year_short">Under a minute</string>
@@ -177,6 +177,14 @@
     <string name="year_hills">Paper hills</string>
     <string name="year_coast">Lighthouse by the sea</string>
     <string name="year_window">Cat at the window</string>
+    <string name="card_cozy">Cozy reading</string>
+    <string name="card_pack_get">Download (%1$d) — %2$s</string>
+    <string name="card_photos">My photos</string>
+    <string name="card_pack_loading">Downloading %1$d of %2$d</string>
+    <string name="card_pack_failed">Couldn’t download %1$d backgrounds. Tap the collection to retry.</string>
+    <string name="card_delete_download">Remove this background? You can download it again.</string>
+    <string name="card_too_long">This quote is too long for this background. Try another one.</string>
+    <string name="card_invalid">Background check failed. Download the collection again.</string>
     <string name="card_gallery">Card backgrounds</string>
     <string name="card_my_photo">My photo</string>
     <string name="card_add_photo">Add photo</string>
@@ -184,20 +192,44 @@
     <string name="card_storage">Your photos use %1$s</string>
     <string name="card_copy_size">Copy size — %1$s</string>
     <string name="year_switch">Tap the left side for the previous background or the right side for the next</string>
+    <string name="filter_all">All books</string>
+    <string name="filter_new">Not started</string>
+    <string name="filter_finished">Finished</string>
+    <string name="filter_status">Reading status</string>
+    <string name="filter_summary">%1$s — %2$d</string>
+    <string name="widget_continue">Continue reading</string>
+    <string name="widget_description">Your last book and reading progress. You can hide the title.</string>
+    <string name="widget_hide">Hide book title</string>
+    <string name="widget_show">Show book title</string>
+    <string name="auto_backup">Automatic backups</string>
+    <string name="auto_backup_scope">Save reading progress, notes, shelves and general reading settings. After the first backup, we check for changes about once a day.</string>
+    <string name="auto_backup_privacy">The folder keeps the three latest backups. ZIP files include your notes without password protection. Back up book files manually.</string>
+    <string name="auto_backup_enable">Choose folder and enable</string>
+    <string name="auto_backup_folder">Folder — %1$s</string>
+    <string name="auto_backup_last">Last backup — %1$s</string>
+    <string name="auto_backup_checking">Checking data and backup…</string>
+    <string name="auto_backup_unchanged">No changes</string>
+    <string name="auto_backup_failed">Backup failed. Check folder and book access and available storage.</string>
+    <string name="auto_backup_check">Check now</string>
+    <string name="auto_backup_change">Change folder</string>
+    <string name="auto_backup_disable">Turn off automatic backups</string>
+    <string name="auto_backup_unavailable">Could not change automatic backup settings. Please try again.</string>
     <string-array name="app_release_notes">
-        <item>Tapex keeps your library, bookmarks and settings when you update.</item>
+        <item>Download 12 new backgrounds for quotes and year reviews from the card gallery.</item>
+        <item>Wiktionary definitions and personal notes in your word list.</item>
+        <item>Voice selection and pauses when reading aloud.</item>
+        <item>Back up reading progress, notes, shelves and settings automatically to a folder of your choice.</item>
+        <item>Tap the book count to filter by reading status. Jump between bookmarks in reading order and add the Continue reading widget to your home screen.</item>
+        <item>Save reading styles and customize the text and background for individual books.</item>
+        <item>The contents highlight the current chapter. Choosing a chapter hides the menu.</item>
+        <item>Shelves adapt to your font size. Missing covers show the title and author.</item>
+        <item>Review book and file counts before sharing or backing up.</item>
+        <item>Restoring two copies of a book from ZIP no longer duplicates the same quote.</item>
+        <item>Marked EPUB footnotes open separately from the chapter text.</item>
         <item>Year in Review now previews cards in full color. Four offline illustrations take up less space.</item>
         <item>Scroll vertically without losing your selection.</item>
         <item>Drag the selection toolbar and find Share text in More. Move handles past each other and slow down to select individual characters.</item>
         <item>Bookmark a quote, save it to your gallery or share it. You can use your own photo as a background.</item>
-        <item>See queue positions in the library and open your next queued book when you finish reading.</item>
-        <item>Unwrap your year in books in Library settings. Snow and holiday lights can be turned off in Library layout.</item>
-        <item>Tap time spent reading a book to see when you started and finished it, including rereads.</item>
-        <item>Open the calendar and set a daily reading goal across all books from Reading speed.</item>
-        <item>The reading menu shows the time left in the chapter and the book. Chapter gaps adapt to the slider width.</item>
-        <item>Series and groups show aligned covers. Drag the page slider back and forth without losing your place.</item>
-        <item>Choose Custom order in the sort menu to drag books into place on your shelf.</item>
-        <item>Open books from the home screen and add them to favorites.</item>
     </string-array>
     <string name="launcher_icon">App icon</string>
     <string name="launcher_icon_bookshelf">Spines</string>
@@ -229,6 +261,8 @@
     <string name="share_separate_files">Separate files</string>
     <string name="share_as_zip">One ZIP archive</string>
     <string name="preparing_share_archive">Preparing ZIP…</string>
+    <string name="book_file_counts">Books: %1$d, files: %2$d</string>
+    <string name="scan_skips_formats">Auto-scan skips %1$s. You can change this in Exclusions.</string>
     <string name="files_count">Files: %1$d</string>
     <string name="books_count">Books: %1$d</string>
     <string name="matches_count">Matches: %1$d</string>
@@ -340,9 +374,43 @@
     <string name="speech_settings">Read aloud settings</string>
     <string name="speech_rate">Speech rate</string>
     <string name="speech_pitch">Voice pitch</string>
-    <string name="speech_defaults">Use system defaults</string>
+    <string name="speech_defaults">System speed and pitch</string>
     <string name="speech_system">Android voice and speech engine</string>
-    <string name="speech_help">Rate and pitch changes take effect at the next phrase. Stop and restart reading aloud after changing the system voice.</string>
+    <string name="speech_voice">Voice — %1$s</string>
+    <string name="speech_listen">Listen</string>
+    <string name="speech_preview_short_stop">Stop</string>
+    <string name="speech_auto">System default</string>
+    <string name="speech_engine">Speech engine</string>
+    <string name="speech_loading">Finding voices…</string>
+    <string name="speech_variant">Voice %1$d</string>
+    <string name="speech_missing">No local voices installed for %1$s. Download a voice in Android speech settings or try another engine.</string>
+    <string name="speech_breaks">Pause between paragraphs and chapters</string>
+    <string name="speech_help">Compare voices on a passage from the book. Changes take effect from the next phrase.</string>
+    <string name="reader_collection">Notes and vocabulary</string>
+    <string name="definition_auto">Automatic definitions</string>
+    <string name="definition_explain">Look up Russian words as you save them? Wiktionary receives only the word and its possible forms. Notes and book excerpts stay on your device.</string>
+    <string name="definition_on">Enable automatic lookup</string>
+    <string name="definition_off">Turn off</string>
+    <string name="definition_find">Look up in Wiktionary</string>
+    <string name="definition_more">More meanings</string>
+    <string name="definition_source">Wiktionary, abridged</string>
+    <string name="definition_guess">Possible match — %1$s</string>
+    <string name="definition_adjust">Correct the base form</string>
+    <string name="definition_russian">Lookup works for single Russian words</string>
+    <string name="definition_offline">Wiktionary is unavailable. Try again later.</string>
+    <string name="definition_missing">Check the spelling or enter the base form</string>
+    <string name="definition_retry">Look up</string>
+    <string name="definition_loading">Looking up in Wiktionary…</string>
+    <string name="dictionary">My words</string>
+    <string name="dictionary_add">Save word</string>
+    <string name="dictionary_saved">Saved to your word list in Notes and quotes</string>
+    <string name="dictionary_exists">This example is already saved</string>
+    <string name="dictionary_example">New example saved</string>
+    <string name="dictionary_search">Search my words</string>
+    <string name="dictionary_meaning">My note</string>
+    <string name="dictionary_empty">Select a word in a book and tap More → Save word.</string>
+    <string name="dictionary_none">No matching words</string>
+    <string name="dictionary_short">Select a word or short phrase</string>
     <string name="sleep_remaining">About %1$d min left</string>
     <string name="sleep_chapter">End of chapter</string>
     <string name="sleep_start">Start</string>
@@ -382,6 +450,20 @@
     <string name="save_background_failed">Could not save the background</string>
     <string name="pen_unavailable">Could not connect to S Pen. Check the pen connection and Air Actions.</string>
     <string name="back_to_book">Back to book</string>
+    <string name="style_profiles">Reading styles</string>
+    <string name="style_local_label">Reading styles. Customized for this book</string>
+    <string name="style_this_book">Only for this book</string>
+    <string name="style_shared_hint">Font, spacing and backgrounds apply to all books without individual settings.</string>
+    <string name="style_local_hint">Only differences from the shared style are saved for this book. Controls and day or night mode stay shared.</string>
+    <string name="style_restore">Use the shared style?</string>
+    <string name="style_restore_detail">This removes the custom settings for this book. Saved styles are kept.</string>
+    <string name="style_save">Save current style</string>
+    <string name="style_name">Style name</string>
+    <string name="style_exists">This name is already in use</string>
+    <string name="style_actions">Actions for %1$s</string>
+    <string name="style_replace">Replace with current style</string>
+    <string name="style_confirm_replace">Replace “%1$s”?</string>
+    <string name="style_confirm_delete">Delete “%1$s”?</string>
     <string name="reading_settings">Reading settings</string>
     <string name="background">Background</string>
     <string name="night_mode">Dark mode</string>
@@ -522,6 +604,7 @@
     <string name="off">Off</string>
     <string name="short_seconds">%1$d s</string>
     <string name="short_minutes">%1$d min</string>
+    <string name="selection_settings">Customize toolbar</string>
     <string name="text_selection_title">Text selection</string>
     <string name="text_selection_system">Use Android text selection</string>
     <string name="text_selection_copy">Copy</string>

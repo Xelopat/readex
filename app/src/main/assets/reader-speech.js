@@ -206,6 +206,8 @@ function* paragraphs(doc,anchor,before=false){
 }
 
 function* utterances(text,segmenter){
+    // Ignore scene dividers, not the punctuation in dialogue, formulae or numbered headings.
+    if(/^[\s*⁂∗✧✦★☆❦❧•·…._~—–―=─━-]+$/u.test(text))return
     const sentences=segmenter?segmenter.segment(text):[{segment:text,index:0}]
     for(const {segment,index} of sentences){
         let sentence=segment.trimStart(),offset=index+segment.length-sentence.length,continuation=false
@@ -264,7 +266,7 @@ function speechSection(doc,range,setLanguage){
 
 function* anchoredParts(paragraph,segmenter,doc,base){
     const range=doc.createRange()
-    let spanIndex=0
+    let spanIndex=0,first=true
     for(const {text,offset,continuation} of utterances(paragraph.text,segmenter)){
         const {spans}=paragraph
         while(spanIndex+1<spans.length&&spans[spanIndex+1].offset<=offset)spanIndex++
@@ -275,7 +277,8 @@ function* anchoredParts(paragraph,segmenter,doc,base){
             range.collapse(true)
             cfi=CFI.joinIndir(base,CFI.fromRange(range))
         }catch{}
-        yield {text,cfi,continuation}
+        yield {text,cfi,continuation,paragraphStart:first}
+        first=false
     }
 }
 

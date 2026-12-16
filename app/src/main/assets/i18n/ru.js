@@ -1,4 +1,6 @@
 export default {
+    "bookmark_prev": "Предыдущая закладка",
+    "bookmark_next": "Следующая закладка",
     "bookmark_fragment_unlocated": "Фрагмент пока не найден",
     "book_text": "Текст книги",
     "opening_book": "Открываем книгу…",

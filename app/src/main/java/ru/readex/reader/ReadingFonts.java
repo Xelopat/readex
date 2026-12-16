@@ -5,6 +5,7 @@ import android.content.Context;
 import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.FileOutputStream;
+import java.io.FileInputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.net.URL;
@@ -43,14 +44,35 @@ final class ReadingFonts {
         throw new IOException("Unknown catalog font");
     }
 
+    // Keep the verified descriptor open so replacing the file cannot switch
+    // the bytes between the digest check and WebView or Typeface loading.
+    static FileInputStream open(Context context,String id) throws IOException {
+        return open(context,id,ReadingMedia.file(context,ReadingMedia.FONT,id));
+    }
+
+    private static FileInputStream open(Context context,String id,File file) throws IOException {
+        JSONObject font=entry(context,id);
+        FileInputStream stream=new FileInputStream(file);
+        try{
+            if(stream.getChannel().size()!=font.optLong("bytes")||
+                !font.optString("sha256").equals(ReadingMedia.sha256(stream)))
+                throw new IOException("Catalog font does not match");
+            stream.getChannel().position(0);
+            return stream;
+        }catch(IOException|RuntimeException failure){
+            stream.close();
+            throw failure;
+        }
+    }
+
     static boolean installed(Context context,String id){
-        return ReadingMedia.file(context,ReadingMedia.FONT,id).isFile();
+        if(!ReadingMedia.file(context,ReadingMedia.FONT,id).isFile())return false;
+        try(FileInputStream verified=open(context,id)){return true;}
+        catch(IOException invalid){return false;}
     }
 
     static void validate(Context context,String id,File file) throws IOException {
-        JSONObject font=entry(context,id);
-        if(file.length()!=font.optLong("bytes")||!font.optString("sha256").equals(ReadingMedia.sha256(file)))
-            throw new IOException("Catalog font does not match");
+        try(FileInputStream verified=open(context,id,file)){/* verified on open */}
     }
 
     static void download(Context context,String id) throws IOException {
@@ -78,7 +100,7 @@ final class ReadingFonts {
             validate(context,id,temporary);
             ReadingMedia.validateFont(context,temporary);
             File target=ReadingMedia.file(context,ReadingMedia.FONT,id);
-            if(!temporary.renameTo(target)&&!target.isFile())throw new IOException("Cannot save font");
+            if(!temporary.renameTo(target)&&!installed(context,id))throw new IOException("Cannot save font");
         }finally{
             if(temporary!=null)temporary.delete();
             connection.disconnect();

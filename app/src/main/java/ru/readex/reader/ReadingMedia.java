@@ -77,7 +77,9 @@ final class ReadingMedia {
         try{
             if(path.startsWith(PREFIX+"font-")){
                 String id=path.substring((PREFIX+"font-").length());
-                if(id.matches("custom-[a-f0-9]{32}")||ReadingFonts.isCatalogId(id))
+                if(ReadingFonts.isCatalogId(id))
+                    return new WebResourceResponse("font/ttf",null,ReadingFonts.open(context,id));
+                if(id.matches("custom-[a-f0-9]{32}"))
                     return new WebResourceResponse("font/ttf",null,new FileInputStream(file(context,FONT,id)));
             }
             if(path.matches(PREFIX+"background-custom-(?:dark-)?[a-f0-9]{32}"))
@@ -136,18 +138,15 @@ final class ReadingMedia {
     }
 
     static String sha256(File file) throws IOException {
+        try(InputStream input=new FileInputStream(file)){return sha256(input);}
+    }
+
+    static String sha256(InputStream input) throws IOException {
         try{
             MessageDigest digest=MessageDigest.getInstance("SHA-256");
-            try(InputStream input=new FileInputStream(file)){
-                byte[] buffer=new byte[32*1024];
-                for(int count;(count=input.read(buffer))!=-1;)digest.update(buffer,0,count);
-            }
-            StringBuilder hex=new StringBuilder(64);
-            for(byte value:digest.digest()){
-                hex.append(Character.forDigit((value&0xff)>>>4,16));
-                hex.append(Character.forDigit(value&0x0f,16));
-            }
-            return hex.toString();
+            byte[] buffer=new byte[32*1024];
+            for(int count;(count=input.read(buffer))!=-1;)digest.update(buffer,0,count);
+            return BookContent.hex(digest.digest());
         }catch(NoSuchAlgorithmException impossible){throw new AssertionError(impossible);}
     }
 

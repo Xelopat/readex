@@ -98,10 +98,23 @@ public final class ReadAloudService extends Service {
     private SpeechTiming synthesizingTiming,readyTiming,playingTiming;
     private boolean canPrevious,canNext;
 
+    private long completedAt;
+    private final Runnable afterBreak=this::advance;
+    private int engineGeneration;
+    private String engineName;
+    private boolean naturalBreaks;
+
+    // Count preparation time towards the gap. A late clip must start immediately.
+    static long remainingBreak(boolean chapter,boolean paragraph,long elapsed){
+        return Math.max(0,(chapter?620:paragraph?180:0)-elapsed);
+    }
+
     private static final class Speech {
         final String text, language, entry, cfi;
         final int index, chapter;
-        Speech(String text,String language,String entry,int index,int chapter,String cfi){
+        final boolean paragraphStart;
+        Speech(String text,String language,String entry,int index,int chapter,String cfi,boolean paragraphStart){
+            this.paragraphStart=paragraphStart;
             this.chapter=chapter;
             this.text=text;this.language=language;this.entry=entry;this.index=index;this.cfi=cfi;
         }
@@ -135,8 +148,17 @@ public final class ReadAloudService extends Service {
         IntentFilter filter=new IntentFilter(AudioManager.ACTION_AUDIO_BECOMING_NOISY);
         if(Build.VERSION.SDK_INT>=33)registerReceiver(headphones,filter,Context.RECEIVER_NOT_EXPORTED);
         else registerReceiver(headphones,filter);
+        loadEngine();
+    }
+
+    private void loadEngine(){
+        int token=++engineGeneration;
+        if(speech!=null)speech.shutdown();
+        initialized=initFailed=false;
+        language=null;
+        engineName=SpeechSettings.engine(this);
         speech=new TextToSpeech(this,status->main.post(()->{
-            if(speech==null)return;
+            if(speech==null||token!=engineGeneration)return;
             initialized=status==TextToSpeech.SUCCESS;
             initFailed=!initialized;
             if(initialized){
@@ -145,7 +167,7 @@ public final class ReadAloudService extends Service {
                 speech.setOnUtteranceProgressListener(progress);
             }
             advance();
-        }));
+        }),engineName.isEmpty()?null:engineName);
     }
 
     @Override public int onStartCommand(Intent intent,int flags,int startId){
@@ -153,6 +175,8 @@ public final class ReadAloudService extends Service {
         if(START.equals(action)){
             saveSpokenPosition();
             clearAudio();
+            naturalBreaks=SpeechSettings.breaks(this);
+            if(!SpeechSettings.engine(this).equals(engineName))loadEngine();
             if(initialized)SpeechSettings.apply(this,speech);
             queue.clear();
             inputEnded=inputFailed=false;
@@ -203,9 +227,10 @@ public final class ReadAloudService extends Service {
                 ArrayList<String> parts=intent.getStringArrayListExtra("parts");
                 ArrayList<String> anchors=intent.getStringArrayListExtra("anchors");
                 int continuations=intent.getIntExtra("continuations",0);
+                int paragraphs=intent.getIntExtra("paragraphs",0);
                 boolean history=intent.getBooleanExtra("history",false);
                 if(!inputEnded&&parts!=null&&anchors!=null&&parts.size()==anchors.size()&&entry!=null&&index>=0){
-                    for(int i=0;i<parts.size();i++)queue.append(new Speech(parts.get(i),locale,entry,index,chapter,anchors.get(i)),
+                    for(int i=0;i<parts.size();i++)queue.append(new Speech(parts.get(i),locale,entry,index,chapter,anchors.get(i),(paragraphs&(1<<i))!=0),
                         (continuations&(1<<i))!=0,history);
                     if(!history&&lastSpoken==null&&!queue.isEmpty()&&(!playing||focusInterrupted)){
                         lastSpoken=queue.select(queue.nextIndex());
@@ -272,6 +297,13 @@ public final class ReadAloudService extends Service {
         }
         if(prepared&&!playerStarted){
             if(reachesChapterEnd(playingSpeech)){stopReading();return;}
+            main.removeCallbacks(afterBreak);
+            if(naturalBreaks&&completedAt>0&&lastSpoken!=null){
+                long gap=remainingBreak(lastSpoken.chapter!=playingSpeech.chapter,playingSpeech.paragraphStart,
+                    SystemClock.elapsedRealtime()-completedAt);
+                if(gap>0){main.postDelayed(afterBreak,gap);return;}
+            }
+            completedAt=0;
             if(!focused){
                 focused=audio.requestAudioFocus(focus)==AudioManager.AUDIOFOCUS_REQUEST_GRANTED;
                 if(!focused){pause();return;}
@@ -320,6 +352,7 @@ public final class ReadAloudService extends Service {
         clip.setOnCompletionListener(completed->{
             if(completed!=player)return;
             rememberMarker();
+            completedAt=SystemClock.elapsedRealtime();
             closePlayer();
             advance();
         });
@@ -338,12 +371,12 @@ public final class ReadAloudService extends Service {
     }
 
     private void synthesize(Speech next){
-        if(next.language!=null&&!next.language.isEmpty()&&!next.language.equals(language)){
-            if(!SpeechSettings.selectLanguage(speech,next.language)){fail(getString(R.string.book_voice_unavailable));return;}
-            language=next.language;
-        }else if((next.language==null||next.language.isEmpty())&&language!=null){
-            SpeechSettings.selectLanguage(speech,"");
-            language=null;
+        String tag=next.language==null?"":next.language;
+        if(!tag.equals(language)){
+            if(!SpeechSettings.selectLanguage(speech,tag,SpeechSettings.voice(this))){
+                fail(getString(R.string.book_voice_unavailable));return;
+            }
+            language=tag;
         }
         try{synthesizing=File.createTempFile("read-aloud-",".wav",getCacheDir());}
         catch(IOException e){fail(getString(R.string.prepare_speech_audio_failed));return;}
@@ -430,6 +463,7 @@ public final class ReadAloudService extends Service {
     }
 
     private void pausePlayer(){
+        main.removeCallbacks(afterBreak);
         rememberMarker();
         if(playerStarted){ player.pause();playerStarted=false; }
         main.removeCallbacks(inputTimeout);
@@ -451,6 +485,8 @@ public final class ReadAloudService extends Service {
     }
 
     private void clearClips(){
+        main.removeCallbacks(afterBreak);
+        completedAt=0;
         main.removeCallbacks(inputTimeout);
         cancelPreparation();
         closePlayer();
@@ -463,12 +499,15 @@ public final class ReadAloudService extends Service {
     }
 
     private void refreshSpeechSettings(){
-        if(!initialized||session==null)return;
+        if(session==null)return;
+        naturalBreaks=SpeechSettings.breaks(this);
+        language=null;
         if(readySpeech!=null||synthesizingSpeech!=null){
             queue.retry(readySpeech!=null?readyIndex:synthesizingIndex);
             cancelPreparation();
         }
-        SpeechSettings.apply(this,speech);
+        if(!SpeechSettings.engine(this).equals(engineName)||initFailed)loadEngine();
+        else if(initialized)SpeechSettings.apply(this,speech);
         advance();
     }
 

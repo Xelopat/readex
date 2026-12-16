@@ -263,6 +263,33 @@ export function toolbarY(top,bottom,min,max){
     return Math.max(min,Math.min(max-height,(top+bottom-height)/2))
 }
 
+export function vocabularyExample(before,word,after){
+    const tidy=s=>s.replace(/\s+/gu,' ')
+    const left=tidy(before).split(/[.!?…][»”"')]*\s+/u).at(-1)
+    const right=tidy(after).split(/(?<=[.!?…])\s+/u,1)[0]
+    const prefix=Array.from(left),suffix=Array.from(right)
+    const start=prefix.length>120?'…'+prefix.slice(-120).join('').replace(/^\S+\s/,''):left
+    const end=suffix.length>150?suffix.slice(0,150).join('').replace(/\s\S*$/,'')+'…':right
+    return tidy(start+word+end).trim()
+}
+
+function vocabularyPassage({doc,range}){
+    const text=plainText(range).trim()
+    const block=range.startContainer.parentElement?.closest('p,li,blockquote,pre,td,h1,h2,h3,h4,h5,h6')
+    let example=''
+    if(block?.contains(range.endContainer)&&text.length<=100){
+        const part=range.cloneRange()
+        part.selectNodeContents(block)
+        part.setEnd(range.startContainer,range.startOffset)
+        const before=part.toString()
+        part.selectNodeContents(block)
+        part.setStart(range.endContainer,range.endOffset)
+        example=vocabularyExample(before,text,part.toString())
+    }
+    return {text,example,book:document.getElementById('title')?.textContent?.trim().slice(0,240)||'',
+        language:doc.documentElement.lang||doc.documentElement.getAttribute('xml:lang')||''}
+}
+
 function plainText(range){
     if(range.startContainer===range.endContainer)return range.toString()
     const fragment=range.cloneContents()
@@ -569,6 +596,7 @@ export function createPassageSelection(root,stage,saveBookmark,visibilityChanged
         if(event.target===root&&!suppressTap)dismiss()
     })
     globalThis.selectedPassage=()=>active&&plainText(active.range)
+    globalThis.dictionaryPassage=()=>active&&vocabularyPassage(active)
     globalThis.dismissPassage=dismiss
     globalThis.saveSelectedPassage=()=>!!active&&saveBookmark()&&dismiss()
     return {show,dismiss,extend,finishDrag,isActive:()=>!!active,enabled,rangeFor:doc=>active&&active.doc===doc?active.range:null}

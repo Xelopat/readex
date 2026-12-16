@@ -2,7 +2,14 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import {paintQuoteHighlights,quoteAtPoint} from '../../app/src/main/assets/reader-highlights.js'
 import {tapPageDirection} from '../../app/src/main/assets/reader-navigation.js'
-import {openingTokens,tokenAt,toolbarY,selectionBand,selectionSpeed,wordBoundary,refineBoundary,signedQuote,quoteParts,quoteDrafts} from '../../app/src/main/assets/reader-selection.js'
+import {vocabularyExample,openingTokens,tokenAt,toolbarY,selectionBand,selectionSpeed,wordBoundary,refineBoundary,signedQuote,quoteParts,quoteDrafts} from '../../app/src/main/assets/reader-selection.js'
+
+test('vocabulary keeps the selected sentence, including words split by inline markup',()=>{
+    assert.equal(vocabularyExample('Он встал. Где мой ','ключ',' от двери? Я опаздываю.'),'Где мой ключ от двери?')
+    assert.equal(vocabularyExample('Лесной\n','ключ',' бил из-под земли.'),'Лесной ключ бил из-под земли.')
+    const example=vocabularyExample('текст '.repeat(100),'ключ',' текст'.repeat(100))
+    assert.ok(example.length<280&&example.startsWith('…')&&example.endsWith('…')&&example.includes('ключ'))
+})
 
 test('a quote card saves the original location once after leaving for the photo picker',()=>{
     const drafts=quoteDrafts(),saved=[]

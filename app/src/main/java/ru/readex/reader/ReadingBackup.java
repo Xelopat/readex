@@ -68,15 +68,19 @@ final class ReadingBackup extends WebViewClient {
     }
 
     static void importState(Context context,JSONObject records,ValueCallback<String> complete){
-        importState(context,records,false,complete);
+        importState(context,records,new JSONObject(),false,count->complete.onReceiveValue(count==null?"false":"true"));
     }
 
-    static void importState(Context context,JSONObject records,boolean preferLocal,ValueCallback<String> complete){
+    static void importState(Context context,JSONObject records,JSONObject verified,boolean preferLocal,ValueCallback<Integer> complete){
         String revision=UUID.randomUUID().toString();
         new ReadingBackup(context,"globalThis.importReadingBackup("+parse(records)+","+
-            JSONObject.quote(revision)+","+preferLocal+")",result->{
-                if("true".equals(result))lastRestore=revision;
-                complete.onReceiveValue(result);
+            JSONObject.quote(revision)+","+preferLocal+","+parse(verified)+")",result->{
+                Integer count=null;
+                if(result!=null&&result.matches("[0-9]+")){
+                    count=Integer.valueOf(result);
+                    lastRestore=revision;
+                }
+                complete.onReceiveValue(count);
             });
     }
 

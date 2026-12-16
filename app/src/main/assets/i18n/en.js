@@ -1,4 +1,6 @@
 export default {
+    "bookmark_prev": "Previous bookmark",
+    "bookmark_next": "Next bookmark",
     "bookmark_fragment_unlocated": "Passage not located",
     "book_text": "Book text",
     "opening_book": "Opening book…",

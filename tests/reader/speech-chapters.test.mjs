@@ -183,6 +183,23 @@ async function batches(docs,targets){
     return result
 }
 
+test('scene dividers are silent but dialogue, numbers and formulae survive',async()=>{
+    const doc=documentWith('* * *','— Да!','———','Глава 12','2 × 3 = 6','⁂','…','−12 °C')
+    const result=await batches([doc])
+    assert.deepEqual(result.flatMap(x=>x.lines),['— Да!','Глава 12','2 × 3 = 6','−12 °C'])
+    assert.equal(speechSample({doc:documentWith('***','— Да!')}).text,'— Да!')
+})
+
+test('paragraph starts survive batch edges without adding breaks inside sentences',async()=>{
+    const doc=documentWith('One. Two.','***','word '.repeat(1300)+'end. Next sentence.','Final.')
+    const parts=[]
+    await prepareSpeech(async()=>({sections:[{}]}),{doc,index:0},()=>{},batch=>parts.push(...batch.parts),
+        new AbortController().signal)
+    assert.deepEqual(parts.filter(p=>p.paragraphStart).map(p=>p.text.slice(0,4)),['One.','word','Fina'])
+    assert.ok(parts.some(p=>p.continuation))
+    assert.ok(parts.every(p=>!p.continuation||!p.paragraphStart))
+})
+
 test('a TOC anchor inside a section flushes the batch before the new chapter',async()=>{
     const doc=documentWith('One','Two','Three','Four')
     const marker=doc.marker(2)

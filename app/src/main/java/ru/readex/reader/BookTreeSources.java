@@ -26,10 +26,12 @@ import java.util.Set;
 final class BookTreeSources {
     private static final String[] COLUMNS={Document.COLUMN_DOCUMENT_ID,Document.COLUMN_DISPLAY_NAME,
         Document.COLUMN_MIME_TYPE,Document.COLUMN_LAST_MODIFIED,Document.COLUMN_SIZE};
+    private final Context context;
     private final ContentResolver resolver;
     private final SharedPreferences preferences;
 
     BookTreeSources(Context context){
+        this.context=context.getApplicationContext();
         resolver=context.getContentResolver();
         preferences=context.getSharedPreferences("book-folders",Context.MODE_PRIVATE);
     }
@@ -55,6 +57,7 @@ final class BookTreeSources {
 
     void disconnect(Uri tree){
         preferences.edit().remove(tree.toString()).apply();
+        if(tree.equals(AutoBackupJob.tree(context)))return;
         try{resolver.releasePersistableUriPermission(tree,Intent.FLAG_GRANT_READ_URI_PERMISSION);}
         catch(SecurityException ignored){}
     }

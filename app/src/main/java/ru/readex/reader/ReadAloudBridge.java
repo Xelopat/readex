@@ -168,7 +168,7 @@ final class ReadAloudBridge {
             String entry=message.getString("entry");
             int index=message.getInt("index");
             int chapter=message.optInt("chapter",index);
-            int continuations=0;
+            int continuations=0,paragraphs=0;
             if(index<0||entry.length()>16_384)throw new JSONException("Invalid speech location");
             for(int i=0;i<parts.length();i++){
                 JSONObject utterance=parts.getJSONObject(i);
@@ -177,13 +177,14 @@ final class ReadAloudBridge {
                 if(part.length()>500)throw new JSONException("Utterance too long");
                 if(!part.trim().isEmpty()){
                     if(utterance.optBoolean("continuation"))continuations|=1<<text.size();
+                    if(utterance.optBoolean("paragraphStart"))paragraphs|=1<<text.size();
                     text.add(part);
                     anchors.add(anchor.length()<=4096?anchor:"");
                 }
             }
             String language=message.optString("language");
             if(!text.isEmpty())submit(command(ReadAloudService.APPEND).putExtra("language",language)
-                .putExtra("continuations",continuations).putExtra("history",message.optBoolean("history"))
+                .putExtra("paragraphs",paragraphs).putExtra("continuations",continuations).putExtra("history",message.optBoolean("history"))
                 .putExtra("index",index).putExtra("chapter",chapter).putExtra("entry",entry)
                 .putStringArrayListExtra("parts",text).putStringArrayListExtra("anchors",anchors));
         }catch(JSONException e){finish(true);}

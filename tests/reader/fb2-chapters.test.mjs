@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import {openPreparedFB2} from '../../app/src/main/assets/vendor/fol/fb2.js'
 import {PageNumbers,readPageLayout,savePageLayout} from '../../app/src/main/assets/pagination.js'
 import {chapterSeconds,ReadingPace,readingDuration} from '../../app/src/main/assets/reading-pace.js'
-import {addChapterStarts,chapterMarkRatios,chapterSegments,chapterTimeline,collectChapterTargets} from '../../app/src/main/assets/reader-navigation.js'
+import {addChapterStarts,chapterMarkRatios,chapterSegments,chapterTimeline,currentChapter,collectChapterTargets} from '../../app/src/main/assets/reader-navigation.js'
 
 test('FB2 section links mark all twelve chapter starts even with an old empty layout',async()=>{
     const book=openPreparedFB2({sectionData:Array.from({length:12},(_,i)=>({
@@ -101,4 +101,18 @@ test('scrolling preserves two headings on one screen across cached openings',()=
         if(old===undefined)delete globalThis.localStorage
         else globalThis.localStorage=old
     }
+})
+
+test('TOC follows real nested anchors, including chapters closer than a slider mark',async()=>{
+    const links=new Map()
+    const book={sections:[{}, {}, {}, {}],toc:[{href:'first'},{href:'part',subitems:[
+        {href:'a'},{href:'b'},{href:'missing'}]}],resolveHref:href=>({
+        index:href==='first'?0:2,anchor:href==='part'?undefined:()=>({first:0,a:12,b:13})[href]})}
+    await collectChapterTargets(book,links)
+    assert.equal(currentChapter(links,0,anchor=>anchor()),'first')
+    assert.equal(currentChapter(links,1,anchor=>anchor()),'first')
+    assert.equal(currentChapter(links,2,anchor=>anchor()),'part')
+    assert.equal(currentChapter(links,2,anchor=>anchor()-12),'a')
+    assert.equal(currentChapter(links,2,anchor=>anchor()-13),'b')
+    assert.equal(currentChapter(links,undefined,()=>0),undefined)
 })

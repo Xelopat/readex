@@ -65,7 +65,38 @@ export function fastScrollReturn(surface,snapshot,remember,{threshold=()=>2,now=
     }
 }
 
-export async function collectChapterTargets(book){
+// A chapter link needs its surrounding text. Only isolate an explicitly
+// marked note, including links to a nested anchor within that note.
+export function noteContainer(marker){
+    for(let node=marker;node?.getAttribute&&node!==node.ownerDocument?.body;node=node.parentElement){
+        const type=node.getAttributeNS?.('http://www.idpf.org/2007/ops','type')??node.getAttribute('epub:type')
+        if(/(?:^|\s)(?:footnote|endnote)(?:\s|$)/.test(type)
+            ||/(?:^|\s)doc-(?:footnote|endnote)(?:\s|$)/.test(node.getAttribute('role')))return node
+    }
+    return null
+}
+
+// Use the original TOC order for ties (e.g. a part and its first chapter).
+// Slider marks are rounded and can merge several headings into one.
+export function currentChapter(links,index,distance){
+    let current,section=-1,nearest=-Infinity
+    if(!Number.isInteger(index))return
+    for(const [href,target] of links){
+        if(target.index>index||target.index<section)continue
+        let delta=-Infinity
+        if(target.index===index&&typeof target.anchor==='function'){
+            try{delta=distance(target.anchor)}catch{continue}
+            if(!Number.isFinite(delta)||delta>0)continue
+        }
+        if(target.index===section&&delta<nearest)continue
+        current=href
+        section=target.index
+        nearest=delta
+    }
+    return current
+}
+
+export async function collectChapterTargets(book,links){
     const targets=new Map(),seen=new Set()
     async function collect(items){
         for(const {href,subitems} of items){
@@ -76,6 +107,7 @@ export async function collectChapterTargets(book){
                     if(Number.isInteger(index)&&book.sections[index]){
                         if(!targets.has(index))targets.set(index,[])
                         targets.get(index).push(anchor)
+                        links?.set(href,{index,anchor})
                     }
                 }catch{}
             }

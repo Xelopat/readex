@@ -16,7 +16,7 @@ import org.json.JSONException;
 
 /** Native actions stay outside the book frame. The page supplies geometry, never an intent. */
 final class SelectionToolbar {
-    private final Surface host;
+    private final ReaderActivity host;
     private final FrameLayout root;
     private final WebView web;
     private LinearLayout bar,buttons;
@@ -30,7 +30,7 @@ final class SelectionToolbar {
     private boolean down;
     private float dx,dy;
 
-    SelectionToolbar(Surface host,FrameLayout root,WebView web){
+    SelectionToolbar(ReaderActivity host,FrameLayout root,WebView web){
         this.host=host;this.root=root;this.web=web;
     }
 
@@ -90,54 +90,67 @@ final class SelectionToolbar {
         }
     }
 
+    private void divider(LinearLayout parent){
+        View line=new View(host);
+        line.setBackgroundColor(0x33ffffff);
+        LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-1,1);
+        lp.setMargins(host.dp(16),0,host.dp(16),0);
+        parent.addView(line,lp);
+    }
+
+    private TextView menuRow(TextActions.Item item,Runnable action){
+        int gap=host.dp(6);
+        TextView row=new TextView(host);
+        row.setTypeface(host.appearance.typeface);
+        row.setText(TextActions.SHARE.equals(item.id)?host.getString(R.string.share_passage_text):item.label);
+        row.setTextColor(Color.WHITE);
+        row.setTextSize(15);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setMinHeight(host.dp(48));
+        row.setPaddingRelative(host.dp(16),gap,host.dp(20),gap);
+        row.setCompoundDrawablePadding(host.dp(14));
+        Drawable icon=item.icon(host,Color.WHITE);
+        icon.setBounds(0,0,host.dp(22),host.dp(22));
+        row.setCompoundDrawablesRelative(icon,null,null,null);
+        row.setBackground(new RippleDrawable(ColorStateList.valueOf(0x44ffffff),null,
+            new android.graphics.drawable.ColorDrawable(Color.WHITE)));
+        row.setOnClickListener(v->{if(popup!=null)popup.dismiss();action.run();});
+        return row;
+    }
+
     private void openMore(View anchor){
         if(popup!=null)return;
         LinearLayout rows=new LinearLayout(host);
         rows.setOrientation(LinearLayout.VERTICAL);
         int gap=host.dp(6);
         rows.setPadding(0,gap,0,gap);
-        boolean lastExternal=false;
         for(TextActions.Item item:actions.overflowItems()){
-            if(rows.getChildCount()>0&&lastExternal!=(item.app!=null)){
-                View line=new View(host);
-                line.setBackgroundColor(0x33ffffff);
-                LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-1,1);
-                lp.setMargins(host.dp(16),gap,host.dp(16),gap);
-                rows.addView(line,lp);
-            }
-            lastExternal=item.app!=null;
-            TextView row=new TextView(host);
-            row.setTypeface(host.appearance.typeface);
-            row.setText(TextActions.SHARE.equals(item.id)?host.getString(R.string.share_passage_text):item.label);
-            row.setTextColor(Color.WHITE);
-            row.setTextSize(15);
-            row.setGravity(Gravity.CENTER_VERTICAL);
-            row.setMinHeight(host.dp(48));
-            row.setPaddingRelative(host.dp(16),gap,host.dp(20),gap);
-            row.setCompoundDrawablePadding(host.dp(14));
-            Drawable icon=item.icon(host,Color.WHITE);
-            icon.setBounds(0,0,host.dp(22),host.dp(22));
-            row.setCompoundDrawablesRelative(icon,null,null,null);
-            row.setBackground(new RippleDrawable(ColorStateList.valueOf(0x44ffffff),null,
-                new android.graphics.drawable.ColorDrawable(Color.WHITE)));
-            row.setOnClickListener(v->{if(popup!=null)popup.dismiss();perform(item);});
-            rows.addView(row,new LinearLayout.LayoutParams(-1,-2));
+            rows.addView(menuRow(item,()->perform(item)),new LinearLayout.LayoutParams(-1,-2));
         }
-        ScrollView list=new ScrollView(host);
-        list.setBackground(panel());
-        list.setClipToOutline(true);
-        list.addView(rows,-1,-2);
+        LinearLayout menu=new LinearLayout(host);
+        menu.setOrientation(LinearLayout.VERTICAL);
+        menu.setBackground(panel());
+        menu.setClipToOutline(true);
+        if(rows.getChildCount()>0){
+            ScrollView list=new ScrollView(host);
+            list.addView(rows,-1,-2);
+            menu.addView(list,new LinearLayout.LayoutParams(-1,-2,1));
+            divider(menu);
+        }
+        TextActions.Item settings=new TextActions.Item("settings",host.getString(R.string.selection_settings),
+            R.drawable.library_settings,null);
+        menu.addView(menuRow(settings,()->host.openReadingSettings(true)),new LinearLayout.LayoutParams(-1,-2));
         int width=Math.min(host.dp(272),web.getWidth()-2*gap);
         int above=Math.round(bar.getY())-minY-gap,below=maxY-Math.round(bar.getY())-gap;
         int room=Math.max(host.dp(48),Math.max(above,below));
-        list.measure(View.MeasureSpec.makeMeasureSpec(width,View.MeasureSpec.EXACTLY),
+        menu.measure(View.MeasureSpec.makeMeasureSpec(width,View.MeasureSpec.EXACTLY),
             View.MeasureSpec.makeMeasureSpec(room,View.MeasureSpec.AT_MOST));
-        int height=list.getMeasuredHeight();
+        int height=menu.getMeasuredHeight();
         int[] point=new int[2];
         anchor.getLocationInWindow(point);
         int x=point[0]+anchor.getWidth()-width;
         int y=point[1]+(below>=height||below>=above?bar.getHeight()+gap:-height-gap);
-        popup=new PopupWindow(list,width,height,true);
+        popup=new PopupWindow(menu,width,height,true);
         popup.setBackgroundDrawable(panel());
         popup.setElevation(host.dp(6));
         popup.setOutsideTouchable(true);
@@ -168,7 +181,7 @@ final class SelectionToolbar {
         strip.addView(buttons,new FrameLayout.LayoutParams(-2,-1));
         bar.addView(strip,new LinearLayout.LayoutParams(0,-1,1));
         for(TextActions.Item item:actions.pinned)add(item);
-        if(actions.hasOverflow())add(actions.more);
+        add(actions.more);
         bar.setVisibility(View.GONE);
         root.addView(bar);
     }
@@ -209,7 +222,7 @@ final class SelectionToolbar {
         if(bar==null)build();
         int y=Math.round(number(uri,"y",0)*scale);
         int height=host.dp(48);
-        int count=buttons.getChildCount()+(actions.hasOverflow()?1:0);
+        int count=buttons.getChildCount()+1;
         int grip=host.dp(28),available=web.getWidth()-host.dp(12)-grip;
         int cell=Math.max(host.dp(42),Math.min(host.dp(48),available/Math.max(1,Math.min(count,6))));
         int padding=(cell-host.dp(24))/2;
@@ -248,7 +261,8 @@ final class SelectionToolbar {
             return;
         }
         boolean image=TextActions.CARD.equals(item.id);
-        String script=image?"globalThis.sharedPassage?.(true)":
+        boolean dictionary=TextActions.DICTIONARY.equals(item.id);
+        String script=dictionary?"globalThis.dictionaryPassage?.()":image?"globalThis.sharedPassage?.(true)":
             TextActions.SHARE.equals(item.id)?"globalThis.sharedPassage?.()":"globalThis.selectedPassage?.()";
         web.evaluateJavascript(script,json->{
             if(token!=generation||host.isFinishing()||host.isDestroyed()||json==null)return;
@@ -257,7 +271,10 @@ final class SelectionToolbar {
                 Runnable done=()->{
                     if(token==generation)web.evaluateJavascript("globalThis.dismissPassage?.()",null);
                 };
-                if(image&&value instanceof JSONObject){
+                if(dictionary&&value instanceof JSONObject){
+                    JSONObject passage=(JSONObject)value;
+                    Vocabulary.add(host,passage,done);
+                }else if(image&&value instanceof JSONObject){
                     JSONObject parts=(JSONObject)value;
                     int draft=parts.getInt("draft");
                     QuoteCard.show(host,parts.getString("text"),parts.getString("source"),done,

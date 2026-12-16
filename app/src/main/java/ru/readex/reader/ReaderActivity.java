@@ -64,6 +64,15 @@ public class ReaderActivity extends Surface {
     private boolean closed;
     private boolean dialogOpen;
     private boolean openingSettings;
+    private ReadingStyles styles;
+    private volatile String styleKey;
+
+    @Override void refreshAppearance(){
+        if(styles==null){super.refreshAppearance();return;}
+        String active=styles.active(this,styleKey);
+        try{applyAppearance(new JSONObject(active.isEmpty()?"{}":active));}
+        catch(org.json.JSONException invalid){super.refreshAppearance();}
+    }
     private ReadingBrightness brightness;
     private ReadingPen readingPen;
     private ReadingButtons readingButtons;
@@ -93,6 +102,12 @@ public class ReaderActivity extends Surface {
         Intent intent=getIntent();
         book=new Book(intent.getStringExtra("name"),intent.getStringExtra("location"),"","",
             intent.getLongExtra("modified",-1),intent.getLongExtra("size",-1));
+        styles=new ReadingStyles(this);
+        styleKey=ReadingStyles.key(book,"");
+        if(styles.local(styleKey)){
+            refreshAppearance();
+            pageTone=appearance.paper;
+        }
         readingStatus=new ReadingStatus(this);
         readingBackupRevision=ReadingBackup.lastRestore();
         getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_NOTHING);
@@ -226,7 +241,7 @@ public class ReaderActivity extends Surface {
                     }
                     if("/reader-settings".equals(uri.getPath())&&r.hasGesture()){
                         dialogOpen=false;
-                        openReadingSettings();
+                        openReadingSettings(false);
                     }
                     if("/reader-share".equals(uri.getPath())&&r.hasGesture())BookShare.openChooser(ReaderActivity.this,book);
                     if("/reader-tts".equals(uri.getPath())&&r.hasGesture()&&readerReady)readAloud.toggle();
@@ -265,6 +280,15 @@ public class ReaderActivity extends Surface {
                         return response("text/plain",new ByteArrayInputStream(new byte[0]));
                     }
                     if("/book".equals(path))return response("application/octet-stream",stream());
+                    if("/reader-entry-style".equals(path)){
+                        String entry=u.getQueryParameter("entry");
+                        if(entry==null||entry.isEmpty())return fail(404);
+                        String key=ReadingStyles.key(book,entry);
+                        styleKey=key;
+                        String value=styles.active(ReaderActivity.this,key);
+                        return response("application/json",new ByteArrayInputStream(
+                            (value.isEmpty()?"{}":value).getBytes(StandardCharsets.UTF_8)));
+                    }
                     if("/reader-content-hash".equals(path)){
                         String entry=u.getQueryParameter("entry");
                         String hash=BookContent.hashForOpening(ReaderActivity.this,book,entry==null?"":entry);
@@ -497,6 +521,7 @@ public class ReaderActivity extends Surface {
         web.evaluateJavascript("globalThis.setReadingInset?.("+statusInset+")",null);
     }
     private void loadReader(boolean recreated,String orientation){
+        styleKey=ReadingStyles.key(book,"");
         String id=book.readerId();
         String revision=fileRevision();
         String extension=Book.extension(book.name);
@@ -512,7 +537,7 @@ public class ReaderActivity extends Surface {
             Uri.encode(getIntent().getStringExtra("title")==null?book.name:getIntent().getStringExtra("title"))+"&"+
             Uri.encode(getIntent().getStringExtra("author")==null?"":getIntent().getStringExtra("author"))+"&"+
             (recreated||getIntent().getBooleanExtra("resume",false)?"1":"0")+"&"+
-            Uri.encode(ReadingSettingsActivity.activeOptions(this))+"&"+Uri.encode(orientation)+"&"+statusInset+"&"+
+            Uri.encode(styles.active(this,styleKey))+"&"+Uri.encode(orientation)+"&"+statusInset+"&"+
             (getIntent().getBooleanExtra("metadataEdited",false)?"1":"0")+"&"+
             Uri.encode(new JSONArray(nextTitles==null?Collections.emptyList():nextTitles).toString())+"&"+
             (readingStatus.isRead(book.identity)?"1":"0")+"&"+preparedKey+"&"+revision+"&"+
@@ -552,14 +577,14 @@ public class ReaderActivity extends Surface {
             try{
                 JSONObject options=new JSONObject(result);
                 ReadingThemeSchedule.override(this,options,options.optString("theme").equals(options.optString("nightTheme","night")));
-                ReadingSettingsActivity.storeOptions(this,options);
+                styles.store(styleKey,options);
                 applyAppearance(options);
                 applyDeviceOptions(options);
             }
             catch(org.json.JSONException ignored){}
         });
     }
-    private void openReadingSettings(){
+    void openReadingSettings(boolean selectionOnly){
         if(openingSettings)return;
         openingSettings=true;
         readingButtons.cancel();
@@ -569,6 +594,8 @@ public class ReaderActivity extends Surface {
                 JSONObject request=new JSONObject(result==null?"null":result);
                 JSONObject sample=request.optJSONObject("sample");
                 startActivity(new Intent(this,ReadingSettingsActivity.class)
+                    .putExtra(ReadingSettingsActivity.SELECTION_ONLY,selectionOnly)
+                    .putExtra(ReadingStyles.EXTRA,ReadingStyles.key(book,request.optString("entry")))
                     .putExtra("speechText",sample==null?"":sample.optString("text"))
                     .putExtra("speechLanguage",sample==null?"":sample.optString("language"))
                     .putExtra("options",request.getJSONObject("options").toString())
@@ -583,7 +610,7 @@ public class ReaderActivity extends Surface {
         });
     }
     private void syncReadingOptions(){
-        String options=ReadingSettingsActivity.activeOptions(this);
+        String options=styles.active(this,styleKey);
         try{applyDeviceOptions(new JSONObject(options.isEmpty()?"{}":options));}
         catch(org.json.JSONException ignored){applyDeviceOptions(new JSONObject());}
         if(!options.isEmpty())web.evaluateJavascript(
@@ -729,8 +756,10 @@ public class ReaderActivity extends Surface {
         web.evaluateJavascript("(()=>{"+pause+"globalThis.checkpointReadingPosition?.();return globalThis.readingProgress?.()})()",result->{
             try{
                 int progress=Integer.parseInt(result);
-                if(progress>=0&&progress<=100&&Objects.equals(savedRevision,ReadingBackup.lastRestore()))
+                if(progress>=0&&progress<=100&&Objects.equals(savedRevision,ReadingBackup.lastRestore())){
                     readingStatus.saveProgress(book.identity,progress);
+                    ContinueWidget.refresh(this);
+                }
             }catch(NumberFormatException ignored){}
             if(done!=null)done.run();
         });

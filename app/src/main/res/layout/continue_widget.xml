@@ -1,0 +1,25 @@
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android" android:id="@+id/widget_root"
+    android:layout_width="match_parent" android:layout_height="match_parent"
+    android:background="@drawable/widget_background" android:orientation="horizontal"
+    android:gravity="center_vertical" android:paddingStart="12dp" android:paddingEnd="1dp">
+    <ImageView android:id="@+id/widget_icon" android:layout_width="32dp" android:layout_height="32dp"
+        android:src="@mipmap/pochitay_bookshelf" android:importantForAccessibility="no"/>
+    <LinearLayout android:layout_width="0dp" android:layout_weight="1" android:layout_height="wrap_content"
+        android:orientation="vertical" android:layout_marginStart="9dp">
+        <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:gravity="center_vertical">
+            <TextView android:id="@+id/widget_caption" android:layout_width="0dp" android:layout_weight="1"
+                android:layout_height="wrap_content" android:maxLines="1" android:ellipsize="end"
+                android:includeFontPadding="false" android:textSize="12sp" android:textColor="@color/widget_accent"
+                android:text="@string/app_name"/>
+            <TextView android:id="@+id/widget_progress" android:layout_width="wrap_content" android:layout_height="wrap_content"
+                android:includeFontPadding="false" android:layout_marginStart="4dp" android:textSize="12sp" android:textColor="@color/widget_accent"/>
+        </LinearLayout>
+        <TextView android:id="@+id/widget_title" android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:layout_marginTop="2dp" android:includeFontPadding="false" android:textStyle="bold"
+            android:textSize="15sp" android:textColor="@color/widget_ink" android:text="@string/widget_continue"
+            android:maxLines="1" android:ellipsize="end"/>
+    </LinearLayout>
+    <ImageButton android:id="@+id/widget_privacy" android:layout_width="44dp" android:layout_height="match_parent"
+        android:background="?android:attr/selectableItemBackgroundBorderless" android:contentDescription="@string/widget_hide"
+        android:src="@drawable/widget_hide"/>
+</LinearLayout>

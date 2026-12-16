@@ -244,10 +244,57 @@ export function validateReadingBackup(records){
     return true
 }
 
-export function importReadingBackup(storage,records,revision,preferLocal=false){
+// The native importer verifies each destination against the file on disk.
+// Bind only those exact targets, never hashes supplied by a backup record.
+function stageVerifiedNotes(storage,records,bindings,preferLocal,changes){
+    const groups=new Map()
+    for(const [key,digest] of Object.entries(bindings)){
+        if(!key.startsWith('position:')||!positionKey.test(key)||!/^[a-f0-9]{64}$/.test(digest))
+            throw new Error('Invalid verified destination')
+        const prior=storage.getItem('reading-content:'+key)
+        if(prior&&prior!==digest)throw new Error('Reading destination changed')
+        const group=digest+memberOf(key)
+        if(!groups.has(group))groups.set(group,{digest,keys:new Set()})
+        groups.get(group).keys.add(key)
+    }
+    let count=0
+    for(const {digest,keys} of groups.values()){
+        const first=keys.values().next().value
+        const source=storage.getItem('reading-source:'+digest)
+        const owner=keys.has(source)?source:first
+        if(source?.startsWith('position:')&&positionKey.test(source)&&memberOf(source)===memberOf(first)
+            &&storage.getItem('reading-content:'+source)===digest)keys.add(source)
+        let local=[],incoming=[],found=false
+        for(const key of keys){
+            changes.set('reading-content:'+key,digest)
+            const name='bookmarks:'+key
+            if(records[name]){
+                incoming=mergeBookmarks(records[name],incoming,true)
+                found=true
+            }
+            const raw=storage.getItem(name)
+            if(raw==null)continue
+            const notes=JSON.parse(raw)
+            if(!valid(name,notes))throw new Error('Invalid local bookmarks')
+            local=mergeBookmarks(notes,local,key!==owner)
+            if(key!==owner)changes.set(name,null)
+        }
+        changes.set('reading-source:'+digest,owner)
+        if(found||local.length)changes.set('bookmarks:'+owner,JSON.stringify(mergeBookmarks(incoming,local,preferLocal)))
+        count+=incoming.length
+    }
+    return count
+}
+
+export function importReadingBackup(storage,records,revision,preferLocal=false,bindings={}){
     validateReadingBackup(records)
     const changes=new Map()
+    let count=stageVerifiedNotes(storage,records,bindings,preferLocal,changes)
     for(const [key,value] of Object.entries(records)){
+        if(key.startsWith('bookmarks:')){
+            if(Object.hasOwn(bindings,key.slice('bookmarks:'.length)))continue
+            count+=value.length
+        }
         const previous=storage.getItem(key)
         let current
         if(key.startsWith('bookmarks:')||elapsedKey.test(key)||isJournalKey(key)||preferLocal){
@@ -265,6 +312,7 @@ export function importReadingBackup(storage,records,revision,preferLocal=false){
     }
     changes.set(readingBackupRevision,revision)
     writeChanges(storage,changes)
+    return count
 }
 
 function writeChanges(storage,changes){

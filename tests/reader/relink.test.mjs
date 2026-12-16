@@ -127,3 +127,82 @@ test('storage exhaustion keeps the original notes intact',()=>{
     assert.deepEqual(read(store,'bookmarks:'+oldKey),[note])
     assert.equal(store.has('bookmarks:'+newKey),false)
 })
+
+
+const verifiedCopies={[oldKey]:oldHash,[newKey]:oldHash}
+const mirrored=entry=>({['bookmarks:'+oldKey]:[entry],['bookmarks:'+newKey]:[entry]})
+
+test('verified ZIP copies restore once, including after update, deletion and reopening either URI',()=>{
+    for(const existing of [null,oldKey,newKey]){
+        const storage=new BrowserStorage()
+        const quote={...note,noteId:'shared'}
+        if(existing){
+            linkReadingContent(storage,existing,oldHash)
+            write(storage,'bookmarks:'+existing,[{...quote,note:'local'}])
+        }
+        for(const rev of ['first','again']){
+            const count=importReadingBackup(storage,mirrored(quote),rev,true,verifiedCopies)
+            const saved=Object.values(readLibraryNotes(storage)).flat()
+            assert.equal(saved.length,1)
+            assert.equal(saved[0].note,existing?'local':note.note)
+            assert.equal(count,1)
+            assert.equal(Object.keys(exportReadingBackup(storage)).filter(k=>k.startsWith('bookmarks:')).length,1)
+        }
+        linkReadingContent(storage,newKey,oldHash)
+        write(storage,'bookmarks:'+newKey,[])
+        linkReadingContent(storage,oldKey,oldHash)
+        assert.deepEqual(readLibraryNotes(storage),{})
+    }
+})
+
+test('restoring mirrors keeps independent notes, distinct editions, members and per-file positions',()=>{
+    const storage=new BrowserStorage()
+    const records=mirrored({...note,noteId:'A'})
+    records['bookmarks:'+newKey].push({...note,noteId:'B'})
+    records[oldKey]=anchor
+    records[newKey]={index:0,offset:0}
+    records['bookmarks:'+oldKey+':part.fb2']=[note]
+    records['bookmarks:'+newKey+':other.fb2']=[note]
+    assert.equal(importReadingBackup(storage,records,'r',false,verifiedCopies),4)
+    assert.equal(Object.values(readLibraryNotes(storage)).flat().length,4)
+    assert.deepEqual(read(storage,newKey),records[newKey])
+    assert.deepEqual(read(storage,oldKey),anchor)
+    const separate=new BrowserStorage()
+    importReadingBackup(separate,mirrored(note),'r',false,{[oldKey]:oldHash,[newKey]:newHash})
+    assert.equal(Object.values(readLibraryNotes(separate)).flat().length,2)
+})
+
+test('quota failure rolls back aliases, local notes and revision together',()=>{
+    const storage=new BrowserStorage()
+    write(storage,'bookmarks:'+newKey,[note])
+    const before=[...storage]
+    const set=storage.setItem.bind(storage)
+    storage.setItem=(key,value)=>{if(value==='fail')throw Error('quota');set(key,value)}
+    assert.throws(()=>importReadingBackup(storage,mirrored(note),'fail',true,verifiedCopies),/quota/)
+    assert.deepEqual([...storage],before)
+})
+
+test('only an exact local match may take ownership from a third path',()=>{
+    const storage=new BrowserStorage()
+    const other='position:11111111-2222-3333-4444-777777777777'
+    linkReadingContent(storage,other,oldHash)
+    write(storage,'bookmarks:'+other,[{...note,noteId:'local'}])
+    importReadingBackup(storage,mirrored({...note,noteId:'backup'}),'r',true,verifiedCopies)
+    assert.equal(storage.getItem('bookmarks:'+other),null)
+    assert.deepEqual(read(storage,'bookmarks:'+oldKey).map(n=>n.noteId).sort(),['backup','local'])
+    assert.equal(storage.getItem('reading-source:'+oldHash),oldKey)
+    const before=[...storage]
+    assert.throws(()=>importReadingBackup(storage,mirrored(note),'r2',false,
+        {...verifiedCopies,[newKey]:newHash}),/destination changed/)
+    assert.deepEqual([...storage],before)
+})
+
+test('legacy records cannot assert their own content bindings',()=>{
+    const storage=new BrowserStorage()
+    assert.throws(()=>importReadingBackup(storage,{...mirrored(note),
+        ['reading-content:'+oldKey]:oldHash},'ignored'),/Invalid reading record/)
+    assert.equal(storage.length,0)
+    importReadingBackup(storage,mirrored(note),'legacy')
+    assert.equal(Object.values(readLibraryNotes(storage)).flat().length,2)
+    assert.deepEqual(transferSources(storage),{})
+})

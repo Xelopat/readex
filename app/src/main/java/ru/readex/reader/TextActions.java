@@ -11,6 +11,7 @@ import java.util.function.Consumer;
 
 /** Device-local bindings. Never deserialize or launch arbitrary components from a book or a backup. */
 final class TextActions {
+    static final String DICTIONARY="dictionary";
     static final String BOOKMARK="bookmark", COPY="copy", TRANSLATE="translate", SHARE="share", WEB="web", CARD="quote-card";
     private static final String PREFS="selection-toolbar", SLOTS="slots", HIDDEN="hidden", TRANSLATOR="translator";
     private final SharedPreferences prefs;
@@ -57,9 +58,10 @@ final class TextActions {
         builtin(BOOKMARK,R.string.add_bookmark,R.drawable.selection_bookmark);
         builtin(COPY,R.string.text_selection_copy,R.drawable.selection_copy);
         builtin(TRANSLATE,R.string.text_selection_translate,R.drawable.selection_translate);
-        builtin(SHARE,R.string.text_selection_share,R.drawable.library_share);
         builtin(WEB,R.string.text_selection_web,R.drawable.selection_search);
+        builtin(DICTIONARY,R.string.dictionary_add,R.drawable.selection_dictionary);
         builtin(CARD,R.string.quote_card,R.drawable.selection_card);
+        builtin(SHARE,R.string.text_selection_share,R.drawable.library_share);
         more=new Item("more",host.getString(R.string.text_selection_more),R.drawable.library_more,null);
         PackageManager pm=host.getPackageManager();
         List<ResolveInfo> apps=pm.queryIntentActivities(processText(),PackageManager.MATCH_DEFAULT_ONLY);
@@ -75,7 +77,7 @@ final class TextActions {
             if(a.packageName.equals("com.samsung.android.app.interpreter")||a.packageName.contains("translat")||
                 label.toLowerCase(Locale.ROOT).matches(".*(перевести|перевод|translate).*"))translators.add(item);
         }
-        for(String id:prefs.getString(SLOTS,"bookmark|copy|translate|web|quote-card").split("\\|")){
+        for(String id:prefs.getString(SLOTS,"copy|bookmark|translate").split("\\|")){
             Item item=items.get(id);
             if(item!=null&&!hidden.contains(id)&&!pinned.contains(item))pinned.add(item);
         }
@@ -154,25 +156,35 @@ final class TextActions {
         }).setNegativeButton(android.R.string.cancel,null).show();
     }
 
+    private List<Item> handlers(String action){
+        return WEB.equals(action)?searchApps:translators;
+    }
+    private String preference(List<Item> apps){
+        return apps==searchApps?SEARCH_APP:TRANSLATOR;
+    }
+    static int handlerTitle(String action){
+        return WEB.equals(action)?R.string.text_selection_web:R.string.text_selection_translator;
+    }
+
     private Item preferred(List<Item> apps){
-        String id=prefs.getString(apps==searchApps?SEARCH_APP:TRANSLATOR,"");
+        String id=prefs.getString(preference(apps),"");
         for(Item item:apps)if(item.id.equals(id))return item;
         return null;
     }
-    String handlerLabel(boolean web){
-        List<Item> apps=web?searchApps:translators;
+    String handlerLabel(String action){
+        List<Item> apps=handlers(action);
         Item item=preferred(apps);
         if(apps.size()<2&&item==null)return null;
         return item==null?host.getString(R.string.text_selection_ask):item.label;
     }
-    void chooseHandler(boolean web,Runnable refresh){
-        List<Item> apps=web?searchApps:translators;
+    void chooseHandler(String action,Runnable refresh){
+        List<Item> apps=handlers(action);
         ArrayList<Item> choices=new ArrayList<>(apps);
         choices.add(0,new Item("",host.getString(R.string.text_selection_ask),
-            web?R.drawable.selection_search:R.drawable.selection_translate,null));
+            items.get(action).drawable,null));
         Item selected=preferred(apps);
-        choose(web?R.string.text_selection_web:R.string.text_selection_translator,choices,selected==null?choices.get(0):selected,item->{
-            prefs.edit().putString(web?SEARCH_APP:TRANSLATOR,item.id).apply();
+        choose(handlerTitle(action),choices,selected==null?choices.get(0):selected,item->{
+            prefs.edit().putString(preference(apps),item.id).apply();
             refresh.run();
         });
     }
@@ -208,7 +220,7 @@ final class TextActions {
         }
         picker.setAdapter(adapter,(d,i)->{
             Item choice=options.get(i);
-            if(remember.isChecked())prefs.edit().putString(options==searchApps?SEARCH_APP:TRANSLATOR,choice.id).apply();
+            if(remember.isChecked())prefs.edit().putString(preference(options),choice.id).apply();
             run.accept(choice);
         })
             .setNegativeButton(android.R.string.cancel,null).show();

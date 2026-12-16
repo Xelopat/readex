@@ -89,23 +89,31 @@ final class LibraryTransfer {
 
     static Map<String,Book> library(Context context) {
         Map<String,Book> books = new LinkedHashMap<>();
-        for (Book book : storedBooks(context)) books.put(book.identity, book);
-        for (Book book : BookIndex.load(context)) books.put(book.identity, book);
-        SharedPreferences library = context.getSharedPreferences(LibraryActivity.PREFERENCES, Context.MODE_PRIVATE);
-        try {
-            Set<Uri> grants = BookTreeSources.readGrants(context.getContentResolver());
-            JSONArray opened = new JSONArray(library.getString("opened", "[]"));
-            for (int i = 0; i < opened.length(); i++) {
-                Book book = Book.read(opened.getJSONArray(i));
-                // The picker and a folder scan may expose the same file via different URIs.
-                // Keep the readable URI used by the reader, which owns its local records.
-                boolean readable = book.isDocument() ? BookTreeSources.canRead(grants, Uri.parse(book.location))
-                    : new File(book.location).canRead();
-                if (readable) books.put(book.identity, book.withIndexMetadata(books.get(book.identity)));
-                else books.putIfAbsent(book.identity, book);
-            }
-        } catch (JSONException ignored) {}
+        try { collectBooks(context,books,BookIndex.load(context)); } catch (JSONException ignored) {}
         return books;
+    }
+
+    static List<Book> backupBooks(Context context) throws IOException,JSONException {
+        Map<String,Book> books = new LinkedHashMap<>();
+        collectBooks(context,books,BookIndex.loadForBackup(context));
+        return new ArrayList<>(books.values());
+    }
+
+    private static void collectBooks(Context context,Map<String,Book> books,List<Book> indexed) throws JSONException {
+        for (Book book : storedBooks(context)) books.put(book.identity, book);
+        for (Book book : indexed) books.put(book.identity, book);
+        SharedPreferences library = context.getSharedPreferences(LibraryActivity.PREFERENCES, Context.MODE_PRIVATE);
+        Set<Uri> grants = BookTreeSources.readGrants(context.getContentResolver());
+        JSONArray opened = new JSONArray(library.getString("opened", "[]"));
+        for (int i = 0; i < opened.length(); i++) {
+            Book book = Book.read(opened.getJSONArray(i));
+            // The picker and a folder scan may expose the same file via different URIs.
+            // Keep the readable URI used by the reader, which owns its local records.
+            boolean readable = book.isDocument() ? BookTreeSources.canRead(grants, Uri.parse(book.location))
+                : new File(book.location).canRead();
+            if (readable) books.put(book.identity, book.withIndexMetadata(books.get(book.identity)));
+            else books.putIfAbsent(book.identity, book);
+        }
     }
 
     static Set<String> unavailable(Context context,List<Book> books,String member) throws InterruptedIOException {
@@ -125,6 +133,15 @@ final class LibraryTransfer {
 
     static File export(Context context,List<Book> books,String member,int sections,JSONObject snapshot)
             throws IOException, JSONException {
+        return export(context,books,member,sections,snapshot,false);
+    }
+
+    static File exportAutomatic(Context context,List<Book> books,JSONObject snapshot) throws IOException,JSONException {
+        return export(context,books,"",AutoBackupStore.SECTIONS,snapshot,true);
+    }
+
+    private static File export(Context context,List<Book> books,String member,int sections,JSONObject snapshot,
+                               boolean automatic) throws IOException,JSONException {
         if (books.size() > MAX_BOOKS) throw new IOException();
         JSONObject records = snapshot.getJSONObject("records");
         Map<String,List<String>> recordKeys=recordKeys(records);
@@ -155,7 +172,14 @@ final class LibraryTransfer {
                         Book book = books.get(i);
                         String name = safeName(member.isEmpty()?book.name:leaf(member));
                         BookContent.Fingerprint fingerprint;
-                        try (InputStream input = BookContent.open(context, book, member)) {
+                        if (Thread.currentThread().isInterrupted()) throw new java.io.InterruptedIOException();
+                        if (automatic && !book.isDocument()) {
+                            File local = new File(book.location);
+                            if (!local.isFile() || !local.canRead() || local.length()>BookContent.MAX_BYTES)
+                                throw new IOException("Book unavailable");
+                            // Reuse a digest only when file identity, size, ctime and mtime still match.
+                            fingerprint = new BookContent.Fingerprint(BookContent.hashForOpening(context,book,""),local.length());
+                        } else try (InputStream input = BookContent.open(context, book, member)) {
                             fingerprint = put(zip, has(sections,FILES)?payload(i):null, input, BookContent.MAX_BYTES);
                         }
                         JSONObject item = descriptor(fingerprint).put("name",name)
@@ -458,11 +482,7 @@ final class LibraryTransfer {
             }
         }
 
-        void addRecords(JSONObject result,Book book) throws JSONException {
-            addRecords(result,new Match(book,""));
-        }
-
-        void addRecords(JSONObject result,Match match) throws JSONException {
+        void addRecords(JSONObject result,JSONObject verified,Match match) throws JSONException {
             JSONObject records=json.getJSONObject("reading");
             String id=match.book.readerId();
             if(changedEdition(match)){
@@ -477,6 +497,9 @@ final class LibraryTransfer {
                     if(key.startsWith("archive-entry:"))continue;
                     translated+=":"+match.entry;
                 }
+                // A digest of the container cannot verify its individual ZIP members.
+                if(key.equals("bookmarks:position:"+PORTABLE_ID))
+                    verified.put(translated.substring("bookmarks:".length()),hash);
                 Object value=records.get(key);
                 if(!result.has(translated))result.put(translated,value instanceof JSONArray?new JSONArray(value.toString()):value);
                 else if(value instanceof JSONArray)merge(result.getJSONArray(translated),(JSONArray)value);
@@ -528,6 +551,7 @@ final class LibraryTransfer {
         final boolean legacy;
         final List<File> created = new ArrayList<>();
         final JSONObject reading = new JSONObject();
+        final JSONObject verified = new JSONObject();
         int added, matched, missing, notes, conflicts;
 
         Preview(File archive) {
@@ -582,7 +606,7 @@ final class LibraryTransfer {
                     }
                     item.target=match;
                     if (match==null) missing++;
-                    else if (has(chosen,READING)) item.addRecords(reading,match);
+                    else if (has(chosen,READING)) item.addRecords(reading,verified,match);
                 }
             }
         }
@@ -623,11 +647,6 @@ final class LibraryTransfer {
                 if (applyMetadata(item,item.target.book,shelves,edits,chosen)) conflicts++;
                 if (has(chosen,READING)&&!item.changedEdition(item.target))
                     addStatus(item,item.target.book,current,incoming,preferLocal);
-            }
-            notes=0;
-            for(Iterator<String> keys=reading.keys();keys.hasNext();){
-                JSONArray bookmarks=reading.optJSONArray(keys.next());
-                if(bookmarks!=null)notes+=bookmarks.length();
             }
             if (has(chosen,METADATA)) shelves.save();
             statuses.restoreBackup(incoming);

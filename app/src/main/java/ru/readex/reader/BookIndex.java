@@ -233,11 +233,23 @@ class BookIndex {
     private static AtomicFile index(Context ctx) { return new AtomicFile(new File(ctx.getFilesDir(),"index.json")); }
     static synchronized List<Book> load(Context ctx) {
         List<Book> books=new ArrayList<>();
-        try {
-            JSONArray a=new JSONArray(new String(index(ctx).readFully(),StandardCharsets.UTF_8));
-            for(int i=0;i<a.length();i++) books.add(Book.read(a.getJSONArray(i)));
-        } catch(Exception ignored) {}
+        try { readIndex(ctx,books); } catch(Exception ignored) {}
         return books;
+    }
+
+    // A corrupt index may be rebuilt for browsing, but must never replace a good backup.
+    static synchronized List<Book> loadForBackup(Context ctx) throws IOException,org.json.JSONException {
+        List<Book> books=new ArrayList<>();
+        try { readIndex(ctx,books); }
+        catch(FileNotFoundException missing){
+            if(index(ctx).getBaseFile().exists())throw missing;
+        }
+        return books;
+    }
+
+    private static void readIndex(Context ctx,List<Book> books) throws IOException,org.json.JSONException {
+        JSONArray a=new JSONArray(new String(index(ctx).readFully(),StandardCharsets.UTF_8));
+        for(int i=0;i<a.length();i++) books.add(Book.read(a.getJSONArray(i)));
     }
     static synchronized void save(Context ctx, List<Book> books) throws IOException {
         JSONArray a=new JSONArray();

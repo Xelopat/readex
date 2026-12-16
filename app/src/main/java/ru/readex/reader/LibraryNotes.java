@@ -86,8 +86,17 @@ final class LibraryNotes {
         return result;
     }
 
-    static void show(Surface host,List<Entry> entries,Consumer<Entry> opener,BiConsumer<List<Entry>,Boolean> export){
+    static void show(Surface host,Consumer<Consumer<List<Entry>>> load,Consumer<Entry> opener,BiConsumer<List<Entry>,Boolean> export){
+        LinearLayout content=new LinearLayout(host);
+        content.setOrientation(LinearLayout.VERTICAL);
+        LinearLayout tabs=new LinearLayout(host);
+        tabs.setPadding(host.dp(14),host.dp(10),host.dp(14),host.dp(4));
+        content.addView(tabs);
+        List<Entry> entries=new ArrayList<>();
         LinearLayout form=new LinearLayout(host);
+        content.addView(form);
+        View words=Vocabulary.list(host);
+        content.addView(words);
         form.setOrientation(LinearLayout.VERTICAL);
         form.setPadding(host.dp(18),0,host.dp(18),0);
         EditText search=new EditText(host);
@@ -114,17 +123,61 @@ final class LibraryNotes {
         });
         form.setFocusableInTouchMode(true);
         form.requestFocus();
-        AlertDialog dialog=host.dialog().setTitle(R.string.library_notes).setView(form).setPositiveButton(R.string.done,null)
+        AlertDialog dialog=host.dialog().setView(content).setPositiveButton(R.string.done,null)
             .setNeutralButton(R.string.notes_export,null).create();
         list.setOnItemClickListener((parent,row,index,id)->{
             Entry note=adapter.getItem(index);
             if(note.book!=null){dialog.dismiss();opener.accept(note);}
         });
         dialog.show();
-        dialog.getButton(AlertDialog.BUTTON_NEUTRAL).setEnabled(!entries.isEmpty());
+        Button send=dialog.getButton(AlertDialog.BUTTON_NEUTRAL);
+        send.setEnabled(false);
+        int[] titles={R.string.library_notes,R.string.dictionary};
+        android.content.SharedPreferences prefs=host.getSharedPreferences("collection-view",0);
+        boolean[] requested={false};
+        Consumer<Boolean> select=dictionary->{
+            form.setVisibility(dictionary?View.GONE:View.VISIBLE);
+            words.setVisibility(dictionary?View.VISIBLE:View.GONE);
+            send.setVisibility(dictionary?View.GONE:View.VISIBLE);
+            (dictionary?words:form).requestFocus();
+            for(int i=0;i<tabs.getChildCount();i++){
+                TextView tab=(TextView)tabs.getChildAt(i);
+                boolean active=dictionary==(i==1);
+                tab.setSelected(active);
+                GradientDrawable bg=new GradientDrawable();
+                bg.setCornerRadius(host.dp(12));
+                bg.setColor(active?host.appearance.control:0);
+                tab.setBackground(bg);
+                tab.setTextColor(active?host.appearance.accent:host.appearance.ink);
+            }
+            if(!dictionary&&!requested[0]){
+                requested[0]=true;
+                empty.setText("");
+                load.accept(notes->{
+                    if(!dialog.isShowing())return;
+                    entries.addAll(notes);
+                    adapter.filter(search.getText().toString());
+                });
+            }
+        };
+        for(int title:titles){
+            TextView tab=new TextView(host);
+            tab.setGravity(android.view.Gravity.CENTER);
+            tab.setText(title);
+            tab.setMinHeight(host.dp(48));
+            tab.setTextSize(15);
+            tab.setTypeface(host.appearance.typeface,Typeface.BOLD);
+            boolean dictionary=title==R.string.dictionary;
+            tab.setOnClickListener(v->{
+                prefs.edit().putBoolean("words",dictionary).apply();
+                select.accept(dictionary);
+            });
+            tabs.addView(tab,new LinearLayout.LayoutParams(0,-2,dictionary?1f:1.4f));
+        }
         adapter.registerDataSetObserver(new android.database.DataSetObserver(){
             @Override public void onChanged(){dialog.getButton(AlertDialog.BUTTON_NEUTRAL).setEnabled(adapter.getCount()>0);}
         });
+        select.accept(prefs.getBoolean("words",false));
         dialog.getButton(AlertDialog.BUTTON_NEUTRAL).setOnClickListener(v->{
             chooseExport(host,new ArrayList<>(adapter.visible),export);
         });

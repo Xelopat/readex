@@ -1,0 +1,5 @@
+<resources>
+    <color name="widget_paper">#FFF2DA</color>
+    <color name="widget_ink">#33271D</color>
+    <color name="widget_accent">#775432</color>
+</resources>

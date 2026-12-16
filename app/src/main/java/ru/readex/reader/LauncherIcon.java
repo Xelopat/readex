@@ -73,5 +73,6 @@ enum LauncherIcon {
                 if(icon!=this)manager.setComponentEnabledSetting(icon.component(context),PackageManager.COMPONENT_ENABLED_STATE_DISABLED,flags);
             }
         }
+        ContinueWidget.refresh(context);
     }
 }

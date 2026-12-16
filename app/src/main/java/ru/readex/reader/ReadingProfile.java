@@ -88,7 +88,8 @@ final class ReadingProfile {
             }
             for(String key:media){
                 zip.putNextEntry(new ZipEntry(key));
-                try(InputStream source=new FileInputStream(fileFor(context,key))){copy(source,zip,ReadingMedia.MAX_BYTES);}
+                try(InputStream source=catalogFont(key)?ReadingFonts.open(context,key.substring(5)):
+                        new FileInputStream(fileFor(context,key))){copy(source,zip,ReadingMedia.MAX_BYTES);}
                 zip.closeEntry();
             }
         }

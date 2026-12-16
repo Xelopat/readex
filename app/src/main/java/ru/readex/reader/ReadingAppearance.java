@@ -54,7 +54,8 @@ final class ReadingAppearance {
 
     static ReadingAppearance read(Context context,JSONObject options,ReadingAppearance previous){
         String theme=options.optString("theme","paper"),face=options.optString("face","sans");
-        if(previous!=null&&theme.equals(previous.theme)&&face.equals(previous.face))return previous;
+        if(previous!=null&&theme.equals(previous.theme)&&face.equals(previous.face)&&
+            !(previous.typeface==Typeface.DEFAULT&&ReadingFonts.isCatalogId(face)))return previous;
         java.util.regex.Matcher solid=SOLID.matcher(theme);
         if(solid.matches()){
             int paper=Color.parseColor("#"+solid.group(1));
@@ -117,7 +118,12 @@ final class ReadingAppearance {
             case "mono":case "plex-mono":return Typeface.MONOSPACE;
             default:
                 try{
-                    if(id.matches("custom-[a-f0-9]{32}")||ReadingFonts.isCatalogId(id)){
+                    if(ReadingFonts.isCatalogId(id)){
+                        try(java.io.FileInputStream stream=ReadingFonts.open(context,id)){
+                            Typeface face=new Typeface.Builder(stream.getFD()).build();
+                            if(face!=null)return face;
+                        }catch(IOException invalid){return Typeface.DEFAULT;}
+                    }else if(id.matches("custom-[a-f0-9]{32}")){
                         java.io.File file=ReadingMedia.file(context,ReadingMedia.FONT,id);
                         if(file.isFile())return Typeface.createFromFile(file);
                     }

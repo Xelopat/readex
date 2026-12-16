@@ -18,59 +18,93 @@ import java.util.function.Consumer;
 
 final class QuoteCard extends IllustratedCard {
     private static final int WIDTH=844;
-    private final StaticLayout quote,credit;
-    private final int blockHeight;
+    private final String text,source;
+    private final Block standard;
+    private final java.util.Map<CardCatalog.Entry,Block> layouts=new java.util.HashMap<>();
 
-    private static StaticLayout layout(String text,Typeface font,int size){
+    private static StaticLayout layout(String text,Typeface font,int size,int width,boolean compact){
         TextPaint paint=new TextPaint(Paint.ANTI_ALIAS_FLAG);
         paint.setTypeface(font);
         paint.setTextSize(size);
-        return StaticLayout.Builder.obtain(text,0,text.length(),paint,WIDTH)
+        return StaticLayout.Builder.obtain(text,0,text.length(),paint,width)
             .setAlignment(Layout.Alignment.ALIGN_CENTER)
             .setBreakStrategy(Layout.BREAK_STRATEGY_BALANCED)
-            .setLineSpacing(0,1.08f).build();
+            .setIncludePad(!compact)
+            .setLineSpacing(0,compact?1f:1.08f).build();
+    }
+
+    private final class Block {
+        final StaticLayout quote,credit;
+        final int top,left,width,gap;
+        final boolean fits;
+
+        Block(CardCatalog.Entry item){
+            boolean compact=item!=null;
+            width=compact?item.width:WIDTH;
+            left=compact?item.left:(W-WIDTH)/2;
+            gap=compact?38:62;
+            int y=compact?item.top+68:102;
+            int height=compact?item.bottom-y:614;
+            credit=source.isEmpty()?null:layout(source,LABEL,compact?48:36,width,compact);
+            int extra=credit==null?0:credit.getHeight()+gap;
+            StaticLayout body;
+            int size=compact?90:80;
+            int minimum=compact?item.minFont:36;
+            do{
+                body=layout(text,SERIF,size,width,compact);
+                if(body.getHeight()+extra<=height||size==minimum)break;
+                size=Math.max(minimum,size-4);
+            }while(true);
+            quote=body;
+            int space=height-body.getHeight()-extra;
+            top=y+space/2;
+            fits=space>=0;
+        }
     }
 
     QuoteCard(Context context,String text,String source){
         super(context);
-        credit=source.isEmpty()?null:layout(source,LABEL,36);
-        int extra=credit==null?0:credit.getHeight()+62;
-        StaticLayout body;
-        int size=80;
-        do{
-            body=layout(text,SERIF,size);
-            size-=4;
-        }while(body.getHeight()+extra>614&&size>=36);
-        quote=body;
-        blockHeight=body.getHeight()+extra;
+        this.text=text;
+        this.source=source;
+        standard=new Block(null);
+        if(!block(layoutEntry()).fits&&standard.fits){
+            useBuiltIn();
+            Toast.makeText(context,R.string.card_too_long,Toast.LENGTH_SHORT).show();
+        }
         onChange(this::render);
     }
 
-    boolean fits(){return blockHeight<=614;}
+    private Block block(CardCatalog.Entry item){
+        return item==null?standard:layouts.computeIfAbsent(item,Block::new);
+    }
+
+    @Override boolean accepts(CardDesign candidate){return block(candidate.download).fits;}
+    boolean fits(){return block(layoutEntry()).fits;}
 
     void render(){
-        setContentDescription(quote.getText()+"\n"+(credit==null?"":credit.getText()+". ")+
+        Canvas canvas=begin();
+        if(!fits())return;
+        setContentDescription(text+"\n"+(source.isEmpty()?"":source+". ")+
             designName()+". "+getContext().getString(R.string.year_switch));
-        drawContent(begin());
+        drawContent(canvas);
     }
 
     @Override void drawContent(Canvas c){
-        // Keep even the longest attribution above the lighthouse lantern.
-        int top=102+(614-blockHeight)/2;
+        Block b=block(layoutEntry());
         p.setColor(accent);
         p.setTextAlign(Paint.Align.CENTER);
         p.setTypeface(SERIF);
-        p.setTextSize(164);
-        c.drawText("“",W/2f,top+23,p);
-        c.translate((W-WIDTH)/2f,top);
-        quote.getPaint().setColor(ink);
-        quote.draw(c);
-        if(credit!=null){
-            c.translate(0,quote.getHeight());
-            c.drawRect(WIDTH/2f-45,27,WIDTH/2f+45,30,p);
-            c.translate(0,62);
-            credit.getPaint().setColor(accent);
-            credit.draw(c);
+        p.setTextSize(layoutEntry()==null?164:118);
+        c.drawText("“",b.left+b.width/2f,b.top+23,p);
+        c.translate(b.left,b.top);
+        b.quote.getPaint().setColor(ink);
+        b.quote.draw(c);
+        if(b.credit!=null){
+            c.translate(0,b.quote.getHeight());
+            c.drawRect(b.width/2f-45,b.gap/2f-4,b.width/2f+45,b.gap/2f-1,p);
+            c.translate(0,b.gap);
+            b.credit.getPaint().setColor(accent);
+            b.credit.draw(c);
         }
     }
 

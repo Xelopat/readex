@@ -99,6 +99,10 @@ final class YearCard extends IllustratedCard {
         drawContent(begin());
     }
     @Override void drawContent(Canvas c){
+        CardCatalog.Entry entry=layoutEntry();
+        if(entry!=null){
+            c.translate(entry.left+entry.width/2f-W/2f,entry.top+(entry.bottom-entry.top-740)/2f);
+        }
         Context ctx=getContext();
         text(c,ctx.getString(R.string.year_heading),540,110,58,810,ink,SERIF);
         text(c,String.valueOf(year),540,292,204,850,ink,SERIF);

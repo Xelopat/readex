@@ -29,7 +29,13 @@ final class LibraryCoverTile extends LinearLayout {
     private final FrameLayout jacket;
     private final ImageView cover,selection,disclosure,star;
     private final ImageButton actions;
-    private final TextView placeholder,byline;
+    private final TextView byline;
+    private final CoverLabel coverTitle,coverAuthor;
+    private final LinearLayout placeholder;
+    private final GradientDrawable cloth=new GradientDrawable();
+    private final View imprint;
+    private int clothColor;
+    private static final int[] CLOTH={0xff258574,0xffad5c48,0xff87649e,0xffbf892f,0xff4076a0};
     private final QueueTitle heading;
 
     static final class QueueTitle extends LinearLayout {
@@ -94,9 +100,21 @@ final class LibraryCoverTile extends LinearLayout {
         jacket.setClipToOutline(true);
         addView(jacket,new LayoutParams(-1,-2));
 
-        placeholder=text(15,Surface.MUTED,Typeface.BOLD);
-        placeholder.setGravity(Gravity.CENTER);
-        placeholder.setLetterSpacing(.08f);
+        placeholder=new LinearLayout(host);
+        placeholder.setOrientation(VERTICAL);
+        placeholder.setGravity(Gravity.CENTER_HORIZONTAL);
+        placeholder.setBackground(cloth);
+        placeholder.setPadding(host.dp(9),host.dp(35),host.dp(9),host.dp(13));
+        placeholder.setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
+        coverTitle=new CoverLabel(host,9,18,5);
+        coverTitle.setTypeface(Typeface.SERIF,Typeface.BOLD);
+        placeholder.addView(coverTitle,new LayoutParams(-1,0,1.7f));
+        imprint=new View(host);
+        LayoutParams rule=new LayoutParams(host.dp(22),host.dp(2));
+        rule.topMargin=rule.bottomMargin=host.dp(5);
+        placeholder.addView(imprint,rule);
+        coverAuthor=new CoverLabel(host,9,13,2);
+        placeholder.addView(coverAuthor,new LayoutParams(-1,0,1));
         jacket.addView(placeholder,new FrameLayout.LayoutParams(-1,-1));
         cover=new WidthCropCover(host);
         jacket.addView(cover,new FrameLayout.LayoutParams(-1,-1));
@@ -141,7 +159,7 @@ final class LibraryCoverTile extends LinearLayout {
         jacket.addView(disclosure,new FrameLayout.LayoutParams(host.dp(44),host.dp(44),Gravity.TOP|Gravity.END));
 
         TextView title=text(14,Surface.INK,Typeface.BOLD);
-        title.setLines(2);
+        title.setLines(getResources().getConfiguration().fontScale>=1.4f?3:2);
         title.setEllipsize(TextUtils.TruncateAt.END);
         title.setGravity(Gravity.TOP|Gravity.START);
         heading=new QueueTitle(host,title);
@@ -174,6 +192,13 @@ final class LibraryCoverTile extends LinearLayout {
     private void paint(ReadingAppearance appearance){
         int tint=collection?Color.TRANSPARENT:ReadingAppearance.mix(appearance.control,appearance.accent,.09f);
         backdrop.setColor(tint);
+        if(!collection){
+            int paper=ReadingAppearance.mix(appearance.paper,clothColor,appearance.dark?.32f:.22f);
+            cloth.setColor(paper);
+            coverTitle.setTextColor(appearance.ink);
+            coverAuthor.setTextColor(ReadingAppearance.mix(appearance.ink,paper,.16f));
+            imprint.setBackgroundColor(ReadingAppearance.mix(appearance.ink,clothColor,.55f));
+        }
         cover.setBackgroundColor(tint);
         backdrop.setStroke(selected&&!collection?host.dp(2):0,appearance.accent);
         selection.setBackground(cornerControl(selected?appearance.accent:0xb7232926));
@@ -193,7 +218,9 @@ final class LibraryCoverTile extends LinearLayout {
         String spokenName=rank==null?name:name+", "+host.getString(R.string.queue_number,rank);
         byline.setMaxLines(2);
         byline.setText(description);
-        placeholder.setText(book.type());
+        clothColor=CLOTH[Math.floorMod((book.series.isEmpty()?name:book.seriesKey()).hashCode(),CLOTH.length)];
+        coverTitle.bind(name);
+        coverAuthor.bind(book.author.isEmpty()?book.type():book.author);
         progress.setProgress(Math.max(0,percent));
         progress.setVisibility(percent>0?VISIBLE:GONE);
         selected=selecting&&checked;
@@ -225,7 +252,7 @@ final class LibraryCoverTile extends LinearLayout {
         String kind=host.getString(group?R.string.group:R.string.series);
         String count=host.getString(files?R.string.files_count:group?R.string.books_count:R.string.volumes_count,books.size());
         String summary=selectedCount>0?host.getString(R.string.collection_selected_count,count,selectedCount):count;
-        byline.setMaxLines(1);
+        byline.setMaxLines(getResources().getConfiguration().fontScale>=1.4f?2:1);
         byline.setText(selectedCount>0&&!selected?selectedCount+"/"+books.size():
             special?count:host.getString(R.string.library_cover_collection,kind,books.size()));
         setContentDescription(name+", "+(special?"":kind+", ")+summary);
@@ -253,6 +280,23 @@ final class LibraryCoverTile extends LinearLayout {
         setOnClickListener(view->open.run());
         setOnLongClickListener(view->{longOpen.run();return true;});
         paint(host.appearance);
+    }
+
+    // Never let autosize enlarge a short, single word by splitting it
+    // across several lines. Long filenames may still need the full space.
+    private static final class CoverLabel extends TextView {
+        private final int lines;
+        CoverLabel(Surface host,int small,int large,int lines){
+            super(host);
+            this.lines=lines;
+            setAutoSizeTextTypeUniformWithConfiguration(small,large,1,android.util.TypedValue.COMPLEX_UNIT_DIP);
+            setGravity(Gravity.CENTER);
+            setEllipsize(TextUtils.TruncateAt.END);
+        }
+        void bind(String text){
+            setMaxLines(text.length()<=14&&!text.contains(" ")?1:lines);
+            setText(text);
+        }
     }
 
     private static final class WidthCropCover extends ImageView {
@@ -288,7 +332,7 @@ final class LibraryCoverTile extends LinearLayout {
     static final class CoverStack extends ViewGroup {
         private final boolean small,diagonal;
         private final ImageView front,back;
-        private final TextView fallback;
+        private final CoverLabel fallback;
 
         CoverStack(Surface host){this(host,false);}
         CoverStack(Surface host,boolean small){this(host,small,false);}
@@ -307,13 +351,9 @@ final class LibraryCoverTile extends LinearLayout {
             };
             addCard(host,back);
             FrameLayout jacket=addCard(host,front);
-            fallback=new TextView(host);
+            fallback=new CoverLabel(host,small?8:9,small?11:15,4);
             host.themedText(fallback,Surface.INK,Typeface.BOLD);
-            fallback.setTextSize(small?10:13);
-            fallback.setGravity(Gravity.CENTER);
             if(!small)fallback.setPadding(host.dp(6),0,host.dp(6),0);
-            fallback.setMaxLines(4);
-            fallback.setEllipsize(TextUtils.TruncateAt.END);
             jacket.addView(fallback,new FrameLayout.LayoutParams(-1,-1));
         }
 
@@ -334,7 +374,7 @@ final class LibraryCoverTile extends LinearLayout {
         }
 
         void bind(List<Book> books,CoverLoader covers,CatalogRules rules){
-            fallback.setText(small?books.get(0).type():books.get(0).displayTitle());
+            fallback.bind(small?books.get(0).type():books.get(0).displayTitle());
             getChildAt(0).setVisibility(books.size()>1?VISIBLE:GONE);
             if(books.size()>1)covers.bind(back,books.get(1),rules);
             else{

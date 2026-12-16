@@ -162,7 +162,7 @@
     <string name="year_time">Время чтения</string>
     <string name="year_days">Дней с книгой</string>
     <string name="year_books">Книг прочитано</string>
-    <string name="year_brand">Tapex</string>
+    <string name="year_brand">Tapex Reader</string>
     <string name="year_hours">%1$d ч %2$02d мин</string>
     <string name="year_minutes">%1$d мин</string>
     <string name="year_short">Меньше минуты</string>
@@ -177,6 +177,14 @@
     <string name="year_hills">Бумажные холмы</string>
     <string name="year_coast">Маяк у моря</string>
     <string name="year_window">Кот у окна</string>
+    <string name="card_cozy">Книжный уют</string>
+    <string name="card_pack_get">Скачать (%1$d) — %2$s</string>
+    <string name="card_photos">Свои фото</string>
+    <string name="card_pack_loading">Загрузка %1$d из %2$d</string>
+    <string name="card_pack_failed">Не удалось загрузить %1$d. Нажми на подборку ещё раз.</string>
+    <string name="card_delete_download">Удалить этот фон? Его можно скачать заново.</string>
+    <string name="card_too_long">Цитата не помещается на этом фоне. Выбери другой.</string>
+    <string name="card_invalid">Фон не прошёл проверку. Скачай подборку ещё раз.</string>
     <string name="card_gallery">Фоны открытки</string>
     <string name="card_my_photo">Моё фото</string>
     <string name="card_add_photo">Добавить фото</string>
@@ -184,20 +192,44 @@
     <string name="card_storage">Свои фото занимают %1$s</string>
     <string name="card_copy_size">Размер копии — %1$s</string>
     <string name="year_switch">Нажмите слева для предыдущего фона, справа для следующего</string>
+    <string name="filter_all">Все книги</string>
+    <string name="filter_new">Не начаты</string>
+    <string name="filter_finished">Прочитаны</string>
+    <string name="filter_status">Статус чтения</string>
+    <string name="filter_summary">%1$s — %2$d</string>
+    <string name="widget_continue">Продолжить</string>
+    <string name="widget_description">Последняя книга и прогресс чтения. Название можно скрыть.</string>
+    <string name="widget_hide">Скрыть название книги</string>
+    <string name="widget_show">Показать название книги</string>
+    <string name="auto_backup">Автокопии</string>
+    <string name="auto_backup_scope">Сохраняем прогресс, заметки, полки и общие настройки чтения. После первой копии проверяем изменения примерно раз в сутки.</string>
+    <string name="auto_backup_privacy">В папке остаются три последние копии. ZIP без пароля, с текстом заметок. Сами книги можно сохранить вручную.</string>
+    <string name="auto_backup_enable">Выбрать папку и включить</string>
+    <string name="auto_backup_folder">Папка — %1$s</string>
+    <string name="auto_backup_last">Последняя копия — %1$s</string>
+    <string name="auto_backup_checking">Проверяем данные и копию…</string>
+    <string name="auto_backup_unchanged">Изменений нет</string>
+    <string name="auto_backup_failed">Не удалось создать копию. Проверь доступ к папке и книгам, а также свободное место.</string>
+    <string name="auto_backup_check">Проверить сейчас</string>
+    <string name="auto_backup_change">Сменить папку</string>
+    <string name="auto_backup_disable">Отключить автокопии</string>
+    <string name="auto_backup_unavailable">Не удалось изменить настройки автокопий. Попробуй ещё раз.</string>
     <string-array name="app_release_notes">
-        <item>После обновления Tapex сохранит ваши книги, закладки и настройки.</item>
+        <item>12 новых фонов для цитат и итогов года. Скачай «Книжный уют» в галерее открыток.</item>
+        <item>Словарь с толкованиями из Викисловаря и личными заметками.</item>
+        <item>Выбор голоса и паузы при озвучке.</item>
+        <item>Автокопии прогресса, заметок, полок и настроек в выбранной папке.</item>
+        <item>Нажмите на счётчик книг для фильтра по статусу чтения. В закладках появились переходы по тексту, а на главный экран можно добавить виджет «Продолжить».</item>
+        <item>В настройках чтения можно сохранять профили оформления и настраивать текст и фон отдельно для каждой книги.</item>
+        <item>Оглавление показывает текущую главу. После перехода меню скрывается.</item>
+        <item>Полка подстраивается под размер шрифта. У книг без обложки появились название и автор.</item>
+        <item>Перед отправкой и переносом видно, сколько книг и файлов выбрано.</item>
+        <item>При восстановлении из ZIP одна цитата в двух копиях книги больше не дублируется.</item>
+        <item>В EPUB размеченная сноска открывается отдельно от текста главы.</item>
         <item>Исправлена яркость предпросмотра итогов года. Четыре встроенных фона занимают меньше места.</item>
         <item>Можно прокручивать книгу по вертикали, сохраняя выделение.</item>
         <item>Панель выделения можно перетаскивать. «Поделиться текстом» теперь в «Ещё». Маркеры можно менять местами, а при медленном движении уточнять границы по буквам.</item>
         <item>Цитату можно добавить в закладки, сохранить в галерею или отправить. Для фона подойдёт и своё фото.</item>
-        <item>Номер в очереди виден рядом с книгой. В конце чтения можно открыть следующую книгу из очереди.</item>
-        <item>Итоги года — в настройках библиотеки. В «Виде библиотеки» можно отключить снег и гирлянду.</item>
-        <item>Время чтения книги открывает даты начала и завершения. Каждое перечитывание сохраняется отдельно.</item>
-        <item>В «Скорости чтения» можно открыть календарь и задать дневную цель по всем книгам.</item>
-        <item>В меню чтения видно, сколько осталось до конца главы и книги. Разделители глав подстраиваются под ширину шкалы.</item>
-        <item>В сериях и группах обложки стоят ровно. На ползунке можно менять направление перемотки, сохраняя выбранную страницу.</item>
-        <item>Выберите «Свой порядок» в сортировке, чтобы перетаскивать книги на полке.</item>
-        <item>Открывайте книги с главного экрана и добавляйте их в избранное.</item>
     </string-array>
     <string name="launcher_icon">Значок приложения</string>
     <string name="launcher_icon_bookshelf">Корешки</string>
@@ -229,6 +261,8 @@
     <string name="share_separate_files">Отдельные файлы</string>
     <string name="share_as_zip">Один ZIP-архив</string>
     <string name="preparing_share_archive">Готовим ZIP…</string>
+    <string name="book_file_counts">Книг: %1$d, файлов: %2$d</string>
+    <string name="scan_skips_formats">Автопоиск пропускает %1$s. Изменить это можно в исключениях.</string>
     <string name="files_count">Файлов: %1$d</string>
     <string name="books_count">Книг: %1$d</string>
     <string name="matches_count">Найдено: %1$d</string>
@@ -340,9 +374,43 @@
     <string name="speech_settings">Настройки озвучки</string>
     <string name="speech_rate">Скорость речи</string>
     <string name="speech_pitch">Высота голоса</string>
-    <string name="speech_defaults">Как в системе</string>
+    <string name="speech_defaults">Скорость и высота как в системе</string>
     <string name="speech_system">Голос и движок Android</string>
-    <string name="speech_help">Скорость и высота изменятся со следующей фразы. После смены системного голоса остановите и заново запустите озвучку.</string>
+    <string name="speech_voice">Голос — %1$s</string>
+    <string name="speech_listen">Слушать</string>
+    <string name="speech_preview_short_stop">Стоп</string>
+    <string name="speech_auto">Как в системе</string>
+    <string name="speech_engine">Движок озвучки</string>
+    <string name="speech_loading">Ищем голоса…</string>
+    <string name="speech_variant">Голос %1$d</string>
+    <string name="speech_missing">Нет установленных локальных голосов для языка «%1$s». Скачайте голос в настройках движка Android или выберите другой движок.</string>
+    <string name="speech_breaks">Паузы между абзацами и главами</string>
+    <string name="speech_help">Сравните голоса на отрывке книги. Изменения вступят в силу со следующей фразы.</string>
+    <string name="reader_collection">Заметки и словарь</string>
+    <string name="definition_auto">Автопоиск толкований</string>
+    <string name="definition_explain">Искать значения при добавлении слов? Викисловарь получит только слово и его возможные формы. Заметки и цитаты останутся на устройстве.</string>
+    <string name="definition_on">Включить автопоиск</string>
+    <string name="definition_off">Выключить</string>
+    <string name="definition_find">Найти в Викисловаре</string>
+    <string name="definition_more">Ещё значения</string>
+    <string name="definition_source">Викисловарь, сокращено</string>
+    <string name="definition_guess">Возможно, «%1$s»</string>
+    <string name="definition_adjust">Уточнить начальную форму</string>
+    <string name="definition_russian">Для поиска нужно одно русское слово</string>
+    <string name="definition_offline">Викисловарь недоступен. Попробуй позже.</string>
+    <string name="definition_missing">Проверь написание или укажи начальную форму</string>
+    <string name="definition_retry">Найти</string>
+    <string name="definition_loading">Ищу в Викисловаре…</string>
+    <string name="dictionary">Словарь</string>
+    <string name="dictionary_add">В словарь</string>
+    <string name="dictionary_saved">Сохранено в словаре. Смотри в «Заметках и цитатах»</string>
+    <string name="dictionary_exists">Этот пример уже в словаре</string>
+    <string name="dictionary_example">В словарь добавлен новый пример</string>
+    <string name="dictionary_search">Поиск в словаре</string>
+    <string name="dictionary_meaning">Моя заметка</string>
+    <string name="dictionary_empty">Выдели незнакомое слово в книге и нажми «Ещё» → «В словарь».</string>
+    <string name="dictionary_none">Таких слов пока нет</string>
+    <string name="dictionary_short">Выделите слово или короткую фразу</string>
     <string name="sleep_remaining">До остановки ≈ %1$d мин</string>
     <string name="sleep_chapter">До конца главы</string>
     <string name="sleep_start">Включить</string>
@@ -382,6 +450,20 @@
     <string name="save_background_failed">Не удалось сохранить фон</string>
     <string name="pen_unavailable">S Pen не подключился. Проверьте подключение пера и бесконтактные действия.</string>
     <string name="back_to_book">Назад к книге</string>
+    <string name="style_profiles">Профили оформления</string>
+    <string name="style_local_label">Профили оформления. Настроено для этой книги</string>
+    <string name="style_this_book">Только для этой книги</string>
+    <string name="style_shared_hint">Шрифт, поля и фон общие для всех книг без своих настроек.</string>
+    <string name="style_local_hint">Для книги сохраняются только отличия в оформлении. Управление и режим темы общие.</string>
+    <string name="style_restore">Вернуть общее оформление?</string>
+    <string name="style_restore_detail">Настройки оформления этой книги будут сброшены. Сохранённые профили останутся.</string>
+    <string name="style_save">Сохранить текущий профиль</string>
+    <string name="style_name">Название профиля</string>
+    <string name="style_exists">Такой профиль уже есть</string>
+    <string name="style_actions">Действия с профилем «%1$s»</string>
+    <string name="style_replace">Заменить текущими настройками</string>
+    <string name="style_confirm_replace">Обновить профиль «%1$s»?</string>
+    <string name="style_confirm_delete">Удалить профиль «%1$s»?</string>
     <string name="reading_settings">Настройки чтения</string>
     <string name="background">Фон</string>
     <string name="night_mode">Тёмный режим</string>
@@ -522,6 +604,7 @@
     <string name="off">Выключено</string>
     <string name="short_seconds">%1$d с</string>
     <string name="short_minutes">%1$d мин</string>
+    <string name="selection_settings">Настроить панель</string>
     <string name="text_selection_title">Выделение текста</string>
     <string name="text_selection_system">Системное выделение Android</string>
     <string name="text_selection_copy">Копировать</string>

@@ -19,22 +19,24 @@ final class SpeechPreview {
     private AudioFocusRequest focus;
     private Button button;
     private int generation;
+    private CharSequence idleLabel;
 
     SpeechPreview(ReadingSettingsActivity host){
         this.host=host;
         audio=host.getSystemService(AudioManager.class);
     }
 
-    void toggle(Button listen,int rate,int pitch){
+    void toggle(Button listen,String pkg,String voice,int rate,int pitch){
         if(button!=null){stop();return;}
         button=listen;
-        button.setText(R.string.speech_preview_stop);
+        idleLabel=button.getText();
+        button.setText(button.getId()==android.R.id.button3?R.string.speech_preview_short_stop:R.string.speech_preview_stop);
         int token=++generation;
         main.postDelayed(()->finish(token,R.string.tts_timeout),45000);
         engine=new TextToSpeech(host,status->main.post(()->{
             if(token!=generation)return;
             if(status!=TextToSpeech.SUCCESS){finish(token,R.string.tts_unavailable);return;}
-            if(!SpeechSettings.selectLanguage(engine,host.getIntent().getStringExtra("speechLanguage"))){
+            if(!SpeechSettings.selectLanguage(engine,host.getIntent().getStringExtra("speechLanguage"),voice)){
                 finish(token,R.string.book_voice_unavailable);
                 return;
             }
@@ -57,7 +59,7 @@ final class SpeechPreview {
             if(audio.requestAudioFocus(focus)!=AudioManager.AUDIOFOCUS_REQUEST_GRANTED||
                     engine.speak(sample,TextToSpeech.QUEUE_FLUSH,null,"sample")==TextToSpeech.ERROR)
                 finish(token,R.string.speak_text_failed);
-        }));
+        }),pkg.isEmpty()?null:pkg);
     }
 
     private void finish(int token,int error){
@@ -72,7 +74,7 @@ final class SpeechPreview {
         main.removeCallbacksAndMessages(null);
         if(engine!=null){engine.stop();engine.shutdown();engine=null;}
         if(focus!=null){audio.abandonAudioFocusRequest(focus);focus=null;}
-        button.setText(R.string.speech_preview);
+        button.setText(idleLabel);
         button=null;
     }
 }

@@ -1,3 +1,4 @@
+import {bookmarkNeighbors} from './bookmark-navigation.js'
 import {makeBook} from './vendor/fol/view.js'
 import {makeDocument} from './documents.js'
 import {imageBook} from './images.js'
@@ -9,7 +10,7 @@ import {scrollGuard} from './scroll-guard.js'
 import {bindPageSlider} from './page-slider.js'
 import {defaults,appearanceCatalog,normalizeOptions,layoutSettings,readerCss,backgroundStyle,darkTheme,fontStyle} from './reader-appearance.js'
 import {searchBook} from './reader-search.js'
-import {tapPageDirection,visibleLineAnchor,fastScrollReturn,collectChapterTargets,addChapterStarts,chapterTimeline,chapterMarkRatios,chapterSegments} from './reader-navigation.js'
+import {tapPageDirection,visibleLineAnchor,fastScrollReturn,noteContainer,currentChapter,collectChapterTargets,addChapterStarts,chapterTimeline,chapterMarkRatios,chapterSegments} from './reader-navigation.js'
 import {bookmarkColor,bookmarkColors,defaultBookmarkColor,paintQuoteHighlights,quoteAtPoint} from './reader-highlights.js'
 import {createPassageSelection,watchSelection,signedQuote,quoteParts,quoteDrafts} from './reader-selection.js'
 import {connectImageViewer,prepareIllustrations,settleVisibleIllustrations} from './reader-images.js'
@@ -389,6 +390,11 @@ function trackFastScroll(surface){
 
 function report(next,local=0,count,range){
     const from=performance.now()-lastInput<1600&&!rendering?readingLocation():null
+    if(bookmarkCursor){
+        const {visible}=bookmarkCursor
+        if(visible.index!==next.index||visible.cfi!==next.cfi||visible.offset!==next.offset)
+            bookmarkCursor=null
+    }
     position=inPages?{...next,layout:'pages'}:next
     located={index:next.index,local:Math.floor(local),fraction:local-Math.floor(local),range}
     if(count)numbers?.update(next.index,count)
@@ -730,9 +736,30 @@ function chooseBookmarkColor(button,current,change){
     }))
     showDialog(dialog)
 }
+// Several quotes can land on the same page. Until the reader moves,
+// navigate from the last chosen quote rather than the top of that page.
+let bookmarkCursor
+async function jumpBookmark(bookmark){
+    $('bookmarks').close()
+    setControlsVisible(false)
+    bookmarkCursor=null
+    await jumpWithReturn(async reader=>{
+        await reader.goToPosition(bookmark.position)
+        if(reader===controller)bookmarkCursor={visible:position,at:bookmark.position}
+    })
+}
 function paintBookmarks(target=null){
     const bookmarks=stored(bookmarkKey(),[])
     $('bookmark-count').textContent=bookmarks.length||''
+    const cursor=bookmarkCursor
+    const base=cursor?cursor.at:position
+    const adjacent=bookmarkNeighbors(bookmarks,base,fixed?.count??book?.sections?.length??0)
+    for(const [index,id] of ['bookmark-prev','bookmark-next'].entries()){
+        const button=$(id),destination=adjacent[index]
+        button.hidden=!bookmarks.length
+        button.disabled=!destination
+        button.onclick=destination?()=>jumpBookmark(destination):null
+    }
     $('bookmarks-empty').hidden=bookmarks.length>0||!!removedBookmark
     const entries=$('bookmark-entries')
     entries.replaceChildren()
@@ -755,11 +782,7 @@ function paintBookmarks(target=null){
             detail.textContent=bookmark.page&&!bookmark.unlocated?t('page_short',bookmark.page):place
             jump.append(detail)
         }
-        jump.onclick=()=>{
-            $('bookmarks').close()
-            setControlsVisible(false)
-            void jumpWithReturn(reader=>reader.goToPosition(bookmark.position))
-        }
+        jump.onclick=()=>jumpBookmark(bookmark)
         jump.disabled=!!bookmark.unlocated
         const color=document.createElement('button')
         color.type='button'
@@ -1381,7 +1404,7 @@ async function paginated(at,overlap,opening){
         const anchor=start.anchor?doc=>start.anchor(doc)??start.offset:start.offset
         return view.renderer.goTo({index:start.index,anchor})
     }
-    let hasOverlap=false
+    let hasOverlap=false, reflowSource=null
     const overlapTarget=overlap?.cfi?view.resolveNavigation(overlap.cfi):null
     if(overlapTarget){
         await view.renderer.goTo(overlapTarget)
@@ -1394,13 +1417,29 @@ async function paginated(at,overlap,opening){
     }
     if(!hasOverlap){
         await goToPosition(at)
-        await settleReadingFont(view.renderer.getContents()[0]?.doc)
-        await goToPosition(at)
+        const {doc,index}=view.renderer.getContents()[0]??{}
+        await settleReadingFont(doc)
+        // Keep the first visible passage at the top when typography changes.
+        // Simply opening its new page walks backwards on every profile switch.
+        let aligned=false
+        if(!opening&&!overlap&&!bookFixed&&doc&&at.index===index&&at.offset>0&&
+            at.pageLayout&&at.pageLayout!==pageLayout&&at.cfi){
+            const line=resolveReadingPosition(view,at).anchor?.(doc)
+            if(line?.collapse){
+                line.collapse(true)
+                aligned=await view.renderer.alignPageAt(line,1)
+                // A wrapped line may start a few words earlier. Reuse the initial
+                // anchor for subsequent size changes only while still on this page.
+                if(aligned)reflowSource={original:at,visible:position.cfi}
+            }
+        }
+        if(!aligned)await goToPosition(at)
     }
     if(opening&&await settleVisibleIllustrations($('stage'),view.renderer.getContents().map(({doc})=>doc)))
         await goToPosition(at)
     return {
         hasOverlap,
+        reflowPosition:()=>reflowSource&&reflowSource.visible===position.cfi?reflowSource.original:position,
         selectionMarker:(range,anchor)=>{
             const item=view.renderer.getContents().find(entry=>entry.doc===range.startContainer.ownerDocument)
             if(!item)return
@@ -1409,6 +1448,15 @@ async function paginated(at,overlap,opening){
             }catch{}
         },
         step:d=>d<0?view.prev():view.next(),
+        chapterDistance(anchor){
+            const doc=view.renderer.getContents().find(item=>item.index===located?.index)?.doc
+            if(!doc)return
+            const target=anchor(doc)
+            if(target===0)return -located.local
+            if(!target)return
+            const page=view.renderer.pageForAnchor(target)
+            if(page!=null)return page-located.local
+        },
         goto:href=>view.goTo(href),
         goToPosition,
         goToPage:({index,local,count})=>view.renderer.goTo({index,anchor:count>1?local/(count-1):0}),
@@ -1745,6 +1793,14 @@ async function continuous(at,opening,sectionHeights){
                 if(range&&!range.collapsed&&(!marker.anchor||anchor))return {doc,range,anchor}
             }catch{}
         },
+        chapterDistance(anchor){
+            const index=located.index,doc=active.get(index)?.frame?.contentDocument
+            if(!doc)return
+            const target=anchor(doc)
+            const inset=chapters[index].offsetTop-canvas.scrollTop
+            if(target===0)return inset
+            if(target)return inset+target.getBoundingClientRect().top-2
+        },
         goto,
         goToPosition,
         loadVisible,
@@ -1917,11 +1973,34 @@ async function paginatedImages(at){
         isAtEnd:()=>displayed&&index===fixed.count-1,close:()=>{closed=true;release(url)}}
 }
 
+const chapterLinks=new Map(),chapterButtons=new Map()
+async function openToc(){
+    const dialog=$('toc')
+    showDialog(dialog)
+    await chapterTargetsPromise
+    if(!dialog.open)return
+    const href=currentChapter(chapterLinks,located?.index,anchor=>controller?.chapterDistance?.(anchor))
+    const button=chapterButtons.get(href)
+    $('entries').querySelector('[aria-current]')?.removeAttribute('aria-current')
+    if(button){
+        button.setAttribute('aria-current','location')
+        dialog.scrollTop+=button.getBoundingClientRect().top-dialog.getBoundingClientRect().top
+            -(dialog.clientHeight-button.offsetHeight)/2
+    }else dialog.scrollTop=0
+}
 function showToc(items,depth=0){
     for(const item of items){
         const button=document.createElement('button');button.type='button';button.textContent=item.label||t('section')
         button.style.paddingInlineStart=10+depth*12+'px'
-        button.onclick=()=>{void jumpWithReturn(reader=>reader.goto(item.href));$('toc').close()}
+        if(item.href==null)button.disabled=true
+        else{
+            chapterButtons.set(item.href,button)
+            button.onclick=()=>{
+                $('toc').close()
+                setControlsVisible(false)
+                void jumpWithReturn(reader=>reader.goto(item.href))
+            }
+        }
         $('entries').append(button)
         if(item.subitems)showToc(item.subitems,depth+1)
     }
@@ -2035,7 +2114,14 @@ async function openPreview(href,label){
         frame.setAttribute('sandbox','allow-same-origin')
         frame.addEventListener('load',()=>{
             const doc=frame.contentDocument
-            if(!doc?.body)return
+            if(!doc?.body||sequence!==previewId||!dialog.open)return
+            const marker=typeof ref.anchor==='function'?ref.anchor(doc):null
+            const note=noteContainer(marker)
+            if(note){
+                note.removeAttribute('hidden')
+                note.style.setProperty('display','block','important')
+                doc.body.replaceChildren(note)
+            }
             const style=doc.createElement('style')
             style.textContent=readerCss(settings,true)+'body{padding:7px 9px!important;}'
             doc.head?.append(style)
@@ -2044,10 +2130,19 @@ async function openPreview(href,label){
                 if(!link)return
                 e.preventDefault()
                 const raw=link.getAttribute('href')
+                if(note&&link.matches('[role~="doc-backlink"],[epub\\:type~="backlink"]')){
+                    dialog.close()
+                    return
+                }
                 openPreview(section.resolveHref?.(raw)??raw,link.textContent)
             })
-            const marker=typeof ref.anchor==='function'?ref.anchor(doc):null
-            requestAnimationFrame(()=>doc.defaultView?.scrollTo(0,Math.max(0,(marker?.getBoundingClientRect?.().top??0)-8)))
+            requestAnimationFrame(()=>{
+                if(sequence!==previewId||!dialog.open)return
+                if(note){
+                    const height=Math.ceil(doc.body.getBoundingClientRect().height)+16
+                    frame.style.height='min(52dvh, '+Math.max(76,height)+'px)'
+                }else doc.defaultView?.scrollTo(0,Math.max(0,(marker?.getBoundingClientRect?.().top??0)-8))
+            })
         },{once:true})
         frame.src=url
         content.replaceChildren(frame)
@@ -2104,6 +2199,7 @@ async function measureLayout(width,height,signal,cacheKey,sectionHeights){
 }
 async function render(gesture,overlap,opening=false){
     if(rendering){renderQueued=true;return}
+    bookmarkCursor=null
     if(!gesture?.selection)passageSelection.dismiss()
     rendering=true
     syncElapsed()
@@ -2157,7 +2253,11 @@ async function render(gesture,overlap,opening=false){
         paintChapterMarks()
         paintPages()
         if(fixed)controller=inPages?await paginatedImages(position):await images(position)
-        else controller=bookFixed||inPages?await paginated(position,overlap,opening):await continuous(position,opening,sectionHeights)
+        else if(bookFixed||inPages){
+            const reflow=!bookFixed&&!overlap&&!opening&&position.pageLayout!==paceLayout
+            const target=reflow&&previous?.reflowPosition?previous.reflowPosition():position
+            controller=await paginated(target,overlap,opening)
+        }else controller=await continuous(position,opening,sectionHeights)
         if(outgoing.length){
             for(const child of outgoing){
                 child.style.opacity='0'
@@ -2306,7 +2406,7 @@ async function start(){
         screenOrientation=choice.dataset.orientation
         nativeMenuAction('/reader-orientation?mode='+screenOrientation)
     }
-    $('chapters').onclick=()=>showDialog($('toc'))
+    $('chapters').onclick=openToc
     connectReturnButton()
     $('jump-menu').onclick=openJump
     $('word-query').oninput=()=>{$('word-submit').disabled=!$('word-query').value.trim()}
@@ -2365,6 +2465,10 @@ async function start(){
         const selected=await selectEntry(file)
         entry=selected.name;openingType=fileType(entry)
         activeArchiveEntry=entry
+        try{
+            const response=await fetch('/reader-entry-style?entry='+encodeURIComponent(entry))
+            if(response.ok)globalThis.applyReadingOptions(await response.json())
+        }catch(error){console.warn(error)}
         save('archive-entry:'+id,entry)
         if(metadataEdited!=='1')heading(entry.split('/').pop(),'',false)
         key+=':'+entry;position=stored(key,{index:0,offset:0})
@@ -2414,7 +2518,7 @@ async function start(){
         if(book.toc?.length){
             showToc(book.toc)
             $('chapters').disabled=false
-            chapterTargetsPromise=collectChapterTargets(book)
+            chapterTargetsPromise=collectChapterTargets(book,chapterLinks)
         }
     }
     const stage=$('stage')

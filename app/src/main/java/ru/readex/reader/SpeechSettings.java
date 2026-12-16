@@ -33,7 +33,28 @@ final class SpeechSettings {
         speech.setPitch(value(context,PITCH)/100f);
     }
 
-    static boolean selectLanguage(TextToSpeech speech,String language){
+    static String engine(Context context){return prefs(context).getString("engine","");}
+    static String voice(Context context){return prefs(context).getString("voice","");}
+    static boolean breaks(Context context){return prefs(context).getBoolean("breaks",true);}
+
+    static boolean selectLanguage(TextToSpeech speech,String language,String selected){
+        if(!selected.isEmpty()){
+            java.util.Set<Voice> voices=speech.getVoices();
+            String lang=language==null?"":Locale.forLanguageTag(language).getLanguage();
+            // A local choice must not silently fall back to a network voice.
+            if(voices==null)return false;
+            Voice otherLanguage=null;
+            boolean found=false;
+            for(Voice v:voices){
+                if(!SpeechVoices.installed(v))continue;
+                boolean matches=lang.isEmpty()||lang.equals(v.getLocale().getLanguage());
+                if(v.getName().equals(selected)){
+                    if(matches)return speech.setVoice(v)==TextToSpeech.SUCCESS;
+                    found=true;
+                }else if(matches&&(otherLanguage==null||v.getQuality()>otherLanguage.getQuality()))otherLanguage=v;
+            }
+            return found&&otherLanguage!=null&&speech.setVoice(otherLanguage)==TextToSpeech.SUCCESS;
+        }
         Voice preferred=speech.getDefaultVoice();
         if(language==null||language.isEmpty())return preferred==null||speech.setVoice(preferred)==TextToSpeech.SUCCESS;
         Locale locale=Locale.forLanguageTag(language);
@@ -49,6 +70,10 @@ final class SpeechSettings {
         form.setOrientation(LinearLayout.VERTICAL);
         form.setPadding(host.dp(22),host.dp(8),host.dp(22),host.dp(12));
         scroll.addView(form);
+        Button voice=new Button(host,null,android.R.attr.borderlessButtonStyle);
+        voice.setAllCaps(false);
+        voice.setTextColor(host.appearance.accent);
+        form.addView(voice);
         CheckBox defaults=new CheckBox(host);
         defaults.setText(R.string.speech_defaults);
         defaults.setMinHeight(host.dp(48));
@@ -64,12 +89,22 @@ final class SpeechSettings {
             }
         });
         defaults.setChecked(!saved.contains(RATE));
+        CheckBox pauses=new CheckBox(host);
+        pauses.setText(R.string.speech_breaks);
+        pauses.setChecked(breaks(host));
+        pauses.setMinHeight(host.dp(48));
+        form.addView(pauses);
         Button listen=new Button(host);
         listen.setText(R.string.speech_preview);
         listen.setAllCaps(false);
-        listen.setOnClickListener(v->preview.toggle(listen,
+        listen.setTextColor(host.appearance.paper);
+        listen.setBackgroundTintList(android.content.res.ColorStateList.valueOf(host.appearance.accent));
+        listen.setStateListAnimator(null);
+        SpeechVoices.Listen sample=(button,pkg,id)->preview.toggle(button,pkg,id,
             defaults.isChecked()?Settings.Secure.getInt(host.getContentResolver(),"tts_default_rate",100):rate.getProgress()*5,
-            defaults.isChecked()?Settings.Secure.getInt(host.getContentResolver(),"tts_default_pitch",100):pitch.getProgress()*5));
+            defaults.isChecked()?Settings.Secure.getInt(host.getContentResolver(),"tts_default_pitch",100):pitch.getProgress()*5);
+        SpeechVoices voices=new SpeechVoices(host,preview,voice,saved,sample);
+        listen.setOnClickListener(v->sample.sample(listen,voices.engine,voices.voice));
         form.addView(listen);
         Button system=new Button(host,null,android.R.attr.borderlessButtonStyle);
         system.setText(R.string.speech_system);
@@ -87,13 +122,14 @@ final class SpeechSettings {
         form.addView(help);
         Runnable resume=ReadAloudService.pauseForSettings();
         return host.dialog().setTitle(R.string.speech_settings).setView(scroll)
-            .setOnDismissListener(dialog->{preview.stop();resume.run();})
+            .setOnDismissListener(dialog->{voices.close();preview.stop();resume.run();})
             .setNegativeButton(R.string.cancel,null)
             .setPositiveButton(R.string.save,(dialog,which)->{
                 SharedPreferences.Editor edit=saved.edit();
                 if(defaults.isChecked())edit.remove(RATE).remove(PITCH);
                 else edit.putInt(RATE,rate.getProgress()*5).putInt(PITCH,pitch.getProgress()*5);
-                edit.apply();
+                voices.save(edit);
+                edit.putBoolean("breaks",pauses.isChecked()).apply();
                 ReadAloudService.settingsChanged();
             }).show();
     }

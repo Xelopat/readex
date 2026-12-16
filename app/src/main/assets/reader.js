@@ -8,9 +8,11 @@ import {createAutoReading,scrollMotion} from './auto-reading.js'
 import {wordsBetween,ReadingPace,ActiveReadingTime,elapsedLabel,typicalReadingSpeed,readingSpeedSamples,readingPercentile,readingTimeLabel,readingDuration,chapterSeconds} from './reading-pace.js'
 import {scrollGuard} from './scroll-guard.js'
 import {bindPageSlider} from './page-slider.js'
+import {bindPageSwipe} from './page-swipe.js'
+import {adjacentPage,previewQueue,slidePage} from './page-preview.js'
 import {defaults,appearanceCatalog,normalizeOptions,layoutSettings,readerCss,backgroundStyle,darkTheme,fontStyle} from './reader-appearance.js'
 import {searchBook} from './reader-search.js'
-import {tapPageDirection,visibleLineAnchor,fastScrollReturn,noteContainer,currentChapter,collectChapterTargets,addChapterStarts,chapterTimeline,chapterMarkRatios,chapterSegments} from './reader-navigation.js'
+import {tapPageDirection,visibleLineAnchor,turnPastVisibleLine,fastScrollReturn,noteContainer,currentChapter,collectChapterTargets,addChapterStarts,chapterTimeline,chapterMarkRatios,chapterSegments} from './reader-navigation.js'
 import {bookmarkColor,bookmarkColors,defaultBookmarkColor,paintQuoteHighlights,quoteAtPoint} from './reader-highlights.js'
 import {createPassageSelection,watchSelection,signedQuote,quoteParts,quoteDrafts} from './reader-selection.js'
 import {connectImageViewer,prepareIllustrations,settleVisibleIllustrations} from './reader-images.js'
@@ -26,7 +28,7 @@ import {localizeDocument,locale,t} from './i18n.js'
 localizeDocument()
 const $=id=>document.getElementById(id)
 const [encodedName,id,encodedTitle,encodedAuthor,resuming,encodedOptions,initialOrientation,initialInset,metadataEdited,
-    encodedNextVolumes,wasRead,preparedKey,fileRevision,hasBookTitle,completedBefore,encodedQueued]=location.hash.slice(1).split('&')
+    encodedNextVolumes,wasRead,preparedKey,fileRevision,hasBookTitle,completedBefore,encodedQueued,initialNavInset]=location.hash.slice(1).split('&')
 const filename=decodeURIComponent(encodedName||'')
 const titleFromLibrary=decodeURIComponent(encodedTitle||'')
 const authorFromLibrary=decodeURIComponent(encodedAuthor||'')
@@ -52,6 +54,7 @@ const settings=normalizeOptions({...stored('settings',{}),...launchOptions()})
 const percentLabel=new Intl.NumberFormat(locale,{style:'percent'})
 let key='position:'+id
 let book, createBook, fixed, controller, rendering=false, renderQueued=false, position=stored(key,{index:0,offset:0})
+let finishSwipe
 let inPages=position.layout==='pages', scrollAfterLayout=null
 let lastSave=0,saveTimer
 let numbers, measurement, located, measuringFailed=false
@@ -397,6 +400,7 @@ function report(next,local=0,count,range){
     }
     position=inPages?{...next,layout:'pages'}:next
     located={index:next.index,local:Math.floor(local),fraction:local-Math.floor(local),range}
+    warmedPage=null
     if(count)numbers?.update(next.index,count)
     reconcileFinished(from)
     paintPages()
@@ -710,6 +714,10 @@ function clearBookmarkUndo(){
     $('bookmark-feedback').hidden=true
     $('bookmark-feedback-text').textContent=''
 }
+function refreshHighlights(){
+    controller?.refreshHighlights?.()
+    for(const {doc,index} of sheetView?.renderer.getContents()??[])if(doc)paintStoredQuotes(doc,index,sheetView)
+}
 function paintStoredQuotes(doc,index,nav){
     paintQuoteHighlights(doc,index,stored(bookmarkKey(),[]),cfi=>nav.resolveCFI(cfi))
 }
@@ -792,7 +800,7 @@ function paintBookmarks(target=null){
         color.onclick=()=>chooseBookmarkColor(color,bookmark.color,name=>{
             bookmark.color=name
             save(bookmarkKey(),bookmarks)
-            controller?.refreshHighlights?.()
+            refreshHighlights()
         })
         const removal=bookmark.note?'delete_note':bookmark.quote?'delete_quote':'delete_bookmark'
         remove.append($('bookmark-trash').content.cloneNode(true))
@@ -804,7 +812,7 @@ function paintBookmarks(target=null){
             $('bookmark-feedback').hidden=false
             $('bookmark-feedback-text').textContent=bookmark.note?t('note_removed'):bookmark.quote?t('quote_removed'):t('bookmark_removed')
             paintBookmarks()
-            controller?.refreshHighlights?.()
+            refreshHighlights()
             $('bookmark-undo').focus()
         }
         row.append(color,jump,remove);entries.append(row)
@@ -851,7 +859,7 @@ function bookmarkSelectedText(){
     const bookmark=controller?.selectedBookmark?.()
     if(!bookmark)return false
     storeBookmark(bookmark)
-    controller.refreshHighlights?.()
+    refreshHighlights()
     return true
 }
 globalThis.bookmarkSelectedText=bookmarkSelectedText
@@ -974,14 +982,14 @@ function resumeReadingViewport(){
 globalThis.repaintReadingViewport=resumeReadingViewport
 globalThis.setReaderForeground=visible=>{
     foreground=visible
-    if(!visible){abortSliderGesture?.();autoReading.stop()}
+    if(!visible){finishSwipe?.();abortSliderGesture?.();autoReading.stop()}
     if(!visible)waitForReadingMove=true
     resumeReadingViewport()
     resetReadingInterval()
 }
 addEventListener('pagehide',()=>{autoReading.stop();syncElapsed(false,true);checkpointReadingPosition()})
 document.addEventListener('visibilitychange',()=>{
-    if(document.hidden){abortSliderGesture?.();waitForReadingMove=true;autoReading.stop()}
+    if(document.hidden){finishSwipe?.();abortSliderGesture?.();waitForReadingMove=true;autoReading.stop()}
     resetReadingInterval()
     syncReturnButton()
     if(document.hidden)checkpointReadingPosition()
@@ -1007,10 +1015,11 @@ function setTextLanguage(doc){
 }
 const css=scroll=>readerCss(settings,scroll,true)+
     (usePassageSelection()?'html,body,body *:not(input,textarea){-webkit-user-select:none!important;user-select:none!important}':'')
-globalThis.setReadingInset=pixels=>{
+globalThis.setReadingInset=(pixels,bottom=0)=>{
     document.documentElement.style.setProperty('--status-inset',Math.max(0,Number(pixels)||0)/devicePixelRatio+'px')
+    document.documentElement.style.setProperty('--nav-inset',Math.max(0,Number(bottom)||0)/devicePixelRatio+'px')
 }
-globalThis.setReadingInset(initialInset)
+globalThis.setReadingInset(initialInset,initialNavInset)
 function toggleControls(){
     setControlsVisible(document.body.classList.contains('reading'))
 }
@@ -1032,10 +1041,11 @@ function requestTurn(direction){
     noteReadingInput()
     const stage=$('stage').getBoundingClientRect(), footer=document.querySelector('footer').getBoundingClientRect()
     const toolbar=document.querySelector('.top-menu').getBoundingClientRect()
-    const top=Math.max(stage.top,toolbar.bottom)/innerHeight
-    const bottom=Math.min(stage.bottom,footer.top)/innerHeight
+    const full=document.body.classList.contains('reading')
+    const top=full?0:Math.max(stage.top,toolbar.bottom)/innerHeight
+    const bottom=(full?stage.bottom:Math.min(stage.bottom,footer.top))/innerHeight
     const edge=book?.dir==='rtl'?-direction:direction
-    location.href='/reader-turn?step='+direction+'&edge='+edge+'&top='+top.toFixed(4)+'&bottom='+bottom.toFixed(4)
+    location.href='/reader-turn?step='+direction+'&edge='+edge+'&top='+top.toFixed(4)+'&bottom='+bottom.toFixed(4)+'&full='+Number(full)
 }
 globalThis.turnWithButton=direction=>{globalThis.speechTouch(false);autoReading.stop();requestTurn(direction)}
 function scrollReader(pixels,changingLayout=false){
@@ -1100,17 +1110,18 @@ function updateHoldScroll(){
     }
     holdFrame=requestAnimationFrame(animate)
 }
-globalThis.completePageTurn=async(direction,token)=>{
+globalThis.completePageTurn=async(direction,token,swipe)=>{
+    if(!swipe)finishSwipe?.()
     const before=position.index+':'+located?.local
     const switchToPages=!inPages&&!bookFixed
     try{
         if(switchToPages){
-            const overlap=controller?.overlapPosition?.(direction)
+            const boundary=swipe?swipe.boundary:controller?.scrollBoundary?.(direction)
             inPages=true
-            await render(undefined,overlap&&{...overlap,direction})
+            await render(undefined,boundary,false,!!swipe)
         }
         noteReadingInput()
-        if(!switchToPages||!controller?.hasOverlap)await controller?.step(direction)
+        if(!switchToPages||!controller?.turnedFromScroll)await controller?.step(direction)
         if(!switchToPages)trackReading(true)
         scrollLockedUntil=Math.max(scrollLockedUntil,performance.now()+80)
     }
@@ -1201,7 +1212,7 @@ globalThis.saveQuoteCard=id=>{
         if(bookmark.highlightCfi&&stored(bookmarkKey(),[]).some(item=>
             item.highlightCfi===bookmark.highlightCfi&&item.quote===bookmark.quote))return
         storeBookmark(bookmark)
-        controller?.refreshHighlights?.()
+        refreshHighlights()
     })
 }
 function heading(title,author,hasTitle=true){
@@ -1216,26 +1227,154 @@ function metadataText(value){
     if(value && typeof value==='object')return metadataText(value.name??value.ru??value.en??Object.values(value)[0])
     return ''
 }
-function addSwipes(target,turn){
-    let start,last=0
-    target.addEventListener('touchstart',e=>{
-        const touch=e.touches[0]
-        start=e.touches.length===1?touch:null
-    },{passive:true})
-    target.addEventListener('touchcancel',()=>{start=null})
-    target.addEventListener('touchend',e=>{
-        const touch=e.changedTouches[0]
-        if(!start||touch.identifier!==start.identifier)return
-        const dx=touch.clientX-start.clientX,dy=touch.clientY-start.clientY
-        start=null
-        if(Math.abs(dx)<32||Math.abs(dx)<Math.abs(dy)*1.25)return
-        if(e.cancelable)e.preventDefault()
-        last=Date.now()
-        turn(dx<0?1:-1)
-    },{passive:false})
-    return ()=>Date.now()-last<350
+// A separate inert view keeps the current page (including its text selection
+// and scroll offset) intact until the gesture is committed.
+const sheet=$('turn-sheet')
+const turnLayers={leaf:$('leaf'),sheet,shade:$('turn-shade')}
+let sheetView,sheetBook,sheetLayout,sheetUrl,warmedPage
+function pageTarget(direction){
+    if(!controller||!located||rendering||sliderPreview)return null
+    if(direction>0?atEnd():controller.isAtStart?.())return null
+    const index=located.index
+    if(fixed){
+        const page=index+direction
+        return page>=0&&page<fixed.count?{image:page}:null
+    }
+    if(!inPages&&!bookFixed){
+        const boundary=controller.scrollBoundary?.(direction)
+        return {flow:true,boundary,at:{...position},direction}
+    }
+    const page=adjacentPage(book.sections,index,located.local,controller.pageCount(),direction,position.pageAlignment)
+    return page&&{page}
+}
+async function turnFromScroll(view,boundary){
+    const target=boundary?.cfi?view.resolveNavigation(boundary.cfi):null
+    if(!target)return false
+    await view.renderer.goTo(target)
+    const {doc,index}=view.renderer.getContents()[0]??{}
+    if(!doc||index!==target.index)return false
+    await settleReadingFont(doc)
+    const anchor=target.anchor?.(doc)
+    if(!anchor)return false
+    return turnPastVisibleLine(view.renderer,anchor,boundary)
+}
+function navigateToPosition(view,target){
+    const start=resolveReadingPosition(view,target)
+    const anchor=start.anchor?doc=>start.anchor(doc)??start.offset:start.offset
+    return view.renderer.goTo({index:start.index,anchor})
+}
+async function renderSheet(target){
+    if(fixed){
+        const url=await fixed.load(target.image)
+        const img=new Image()
+        img.src=url
+        try{await img.decode()}catch(error){
+            if(url.startsWith('blob:'))URL.revokeObjectURL(url)
+            throw error
+        }
+        if(sheetUrl?.startsWith('blob:'))URL.revokeObjectURL(sheetUrl)
+        sheetUrl=url
+        sheet.classList.add('image-page')
+        sheet.replaceChildren(img)
+        if(hasContinuation&&target.image===fixed.count-1)appendSeriesContinuation(sheet,false)
+        return
+    }
+    if(!sheetView||sheetLayout!==target.layout){
+        sheetView?.close()
+        sheetView=null
+        const source=sheetBook??=await createBook()
+        const view=document.createElement('foliate-view')
+        if(bookFixed){source.rendition.spread='none';view.dataset.fixed=''}
+        sheet.replaceChildren(view)
+        await view.open(source)
+        if(!bookFixed){
+            configurePaginator(view.renderer,css(false),view.clientWidth,settings)
+        }
+        view.addEventListener('load',({detail:{doc,index}})=>{
+            if(!bookFixed)preparePaginatedDocument(doc,index,false)
+            paintStoredQuotes(doc,index,view)
+        })
+        sheetLayout=target.layout
+        sheetView=view
+    }
+    const view=sheetView,renderer=view.renderer
+    const {page,flow,boundary,at,direction}=target
+    if(flow&&renderer.pageAlignment){
+        renderer.setPageAlignment(0)
+        renderer.render()
+    }
+    if(flow){
+        if(!await turnFromScroll(view,boundary)){
+            await navigateToPosition(view,at)
+            await settleReadingFont(renderer.getContents()[0]?.doc)
+            await navigateToPosition(view,at)
+            await (direction>0?view.next():view.prev())
+        }
+    }else{
+        const destination={index:page.index,anchor:page.offset}
+        if(bookFixed||renderer.getContents()[0]?.index!==page.index){
+            await renderer.goTo(destination)
+            if(bookFixed){
+                await settleVisibleIllustrations(sheet,renderer.getContents().map(item=>item.doc).filter(Boolean))
+                return
+            }
+            const {doc,index}=renderer.getContents()[0]??{}
+            if(!doc||index!==page.index)throw Error('Missing page preview')
+            await settleReadingFont(doc)
+        }
+        if(renderer.pageAlignment!==page.alignment){
+            renderer.setPageAlignment(page.alignment)
+            renderer.render()
+        }
+        renderer.previewPage(page.offset)
+    }
+    const docs=renderer.getContents().map(item=>item.doc).filter(doc=>doc?.images.length)
+    if(docs.length)await settleVisibleIllustrations(sheet,docs)
+}
+const prepareSheet=previewQueue(renderSheet)
+function prepareTarget(direction){
+    if(!controller||!located||rendering||sliderPreview)return null
+    const layout=JSON.stringify([paceLayout,settings.theme,settings.textColorDay,settings.textColorNight])
+    if(warmedPage?.layout===layout&&warmedPage.direction===direction)
+        return warmedPage
+    const target=pageTarget(direction)
+    if(!target)return null
+    const ready=prepareSheet(target.flow?target:JSON.stringify([layout,target]),{...target,layout})
+    const job=warmedPage={layout,direction,target,ready}
+    ready.then(ok=>{if(!ok&&warmedPage===job)warmedPage=null})
+    return job
+}
+function addSwipes(target){
+    // Selection must see motion before swipe handling consumes the sequence.
+    if(target.nodeType===Node.DOCUMENT_NODE)watchSelection(target,passageSelection,selectionDelay)
+    return bindPageSwipe(target,{
+        enabled:event=>foreground&&!rendering&&controller&&!finishSwipe&&!sliderPreview&&!activePanel&&
+            !document.querySelector('dialog[open]')&&!passageSelection.isActive()&&
+            !target.getSelection?.()?.toString()&&!(globalThis.visualViewport?.scale>1)&&
+            !event.target.closest?.('button,input,textarea,[contenteditable=true]'),
+        width:()=>$('stage').clientWidth,
+        begin(edge,width){
+            const direction=book?.dir==='rtl'?-edge:edge
+            // First horizontal motion is the only trigger for preview layout.
+            // Scrolling, reading pauses and cancelled turns never schedule it.
+            const preview=prepareTarget(direction)
+            if(!preview)return {move(){},release(commit){if(commit&&direction>0)requestTurn(direction)}}
+            const reader=controller
+            const drag=slidePage(turnLayers,width,edge,preview.ready,loaded=>{
+                if(reader!==controller||rendering)return
+                reader.resetScrollTracking?.()
+                scrollLockedUntil=performance.now()+100
+                return globalThis.completePageTurn(direction,0,loaded?preview.target:null)
+            },()=>{
+                finishSwipe=null
+            })
+            finishSwipe=drag.close
+            return drag
+        }
+    })
 }
 function addPageScroll(target){
+    const horizontal=addSwipes(target)
     let gesture,last=0
     const end=()=>{
         if(!gesture)return
@@ -1273,7 +1412,7 @@ function addPageScroll(target){
         }
         end()
     },{capture:true,passive:false})
-    return ()=>Date.now()-last<350
+    return ()=>horizontal()||Date.now()-last<350
 }
 function tapPageAt(x,event,index){
     const direction=tapPageDirection(x,settings.tapZones,book?.dir==='rtl',settings.tapZoneLeftWidth/100,settings.tapZoneRightWidth/100,
@@ -1292,6 +1431,7 @@ function tapPageAt(x,event,index){
 }
 const selectionDelay=Number(new URLSearchParams(location.search).get('hold'))||500
 function prepareReadingDocument(doc){
+    doc.documentElement.style.setProperty('-webkit-tap-highlight-color','transparent')
     setTextLanguage(doc)
     prepareIllustrations(doc)
 }
@@ -1305,7 +1445,6 @@ function frameActions(doc,swiped,index){
     doc.addEventListener('pointerdown',()=>{
         dismissedSelection=passageSelection.dismiss()
     },{capture:true,passive:true})
-    watchSelection(doc,passageSelection,selectionDelay)
     const illustration=event=>!bookFixed&&event.target.closest?.('img,svg.readex-illustration')
     const openImage=(event,image)=>{
         if(!image||!showIllustration(image))return false
@@ -1352,12 +1491,11 @@ function mountReaderLayer(layer){
     stage.append(layer)
 }
 
-async function paginated(at,overlap,opening){
+async function paginated(at,boundary,opening){
     const view=document.createElement('foliate-view')
     const pageLayout=paceLayout
     let restoredAlignment=0
-    if(!overlap&&!bookFixed&&at.pageLayout===pageLayout&&Number.isFinite(at.pageAlignment))
-        restoredAlignment=Math.max(0,Math.min($('stage').clientHeight-1,at.pageAlignment))
+    if(!boundary&&!bookFixed&&at.pageLayout===pageLayout)restoredAlignment=at.pageAlignment??0
     if(bookFixed)view.dataset.fixed=''
     mountReaderLayer(view)
     if(bookFixed)book.rendition.spread='none'
@@ -1365,7 +1503,8 @@ async function paginated(at,overlap,opening){
     view.addEventListener('link',e=>{e.preventDefault();openPreview(e.detail.href,e.detail.a.textContent)})
     view.addEventListener('external-link',e=>{e.preventDefault();openPreview(e.detail.href_,e.detail.a.textContent)})
     view.addEventListener('load',({detail:{doc,index}})=>{
-        if(!bookFixed){
+        if(bookFixed)doc.documentElement.style.setProperty("-webkit-tap-highlight-color","transparent")
+        else{
             preparePaginatedDocument(doc,index,true)
             if(restoredAlignment&&index===at.index){
                 view.renderer.setPageAlignment(restoredAlignment)
@@ -1373,8 +1512,7 @@ async function paginated(at,overlap,opening){
             }
         }
         paintStoredQuotes(doc,index,view)
-        const turn=d=>requestTurn(book.dir==='rtl'?-d:d)
-        frameActions(doc,bookFixed?addSwipes(doc,turn):addPageScroll(doc),index)
+        frameActions(doc,bookFixed?addSwipes(doc):addPageScroll(doc),index)
     })
     view.renderer.addEventListener('turn-request',e=>{e.preventDefault();requestTurn(e.detail.direction)})
     view.addEventListener('relocate',({detail})=>{
@@ -1391,38 +1529,25 @@ async function paginated(at,overlap,opening){
     })
     if(!bookFixed){
         configurePaginator(view.renderer,css(false),view.clientWidth,settings)
-        const swiped=addPageScroll(view)
         watchSelection(view,passageSelection,selectionDelay,()=>view.renderer.getContents()[0]?.doc)
+        const swiped=addPageScroll(view)
         view.addEventListener('click',event=>{
             if(swiped()||passageSelection.isActive()||dismissPanel())return
             const stage=$('stage').getBoundingClientRect()
             tapPageAt((event.clientX-stage.left)/stage.width)
         })
     }
-    function goToPosition(target){
-        const start=resolveReadingPosition(view,target)
-        const anchor=start.anchor?doc=>start.anchor(doc)??start.offset:start.offset
-        return view.renderer.goTo({index:start.index,anchor})
-    }
-    let hasOverlap=false, reflowSource=null
-    const overlapTarget=overlap?.cfi?view.resolveNavigation(overlap.cfi):null
-    if(overlapTarget){
-        await view.renderer.goTo(overlapTarget)
-        const {doc,index}=view.renderer.getContents()[0]??{}
-        if(doc&&index===overlapTarget.index){
-            await doc.fonts.ready
-            const anchor=overlapTarget.anchor?.(doc)
-            if(anchor)hasOverlap=await view.renderer.alignPageAt(anchor,overlap.direction)
-        }
-    }
-    if(!hasOverlap){
+    const goToPosition=target=>navigateToPosition(view,target)
+    const turnedFromScroll=await turnFromScroll(view,boundary)
+    let reflowSource=null
+    if(!turnedFromScroll){
         await goToPosition(at)
         const {doc,index}=view.renderer.getContents()[0]??{}
         await settleReadingFont(doc)
         // Keep the first visible passage at the top when typography changes.
         // Simply opening its new page walks backwards on every profile switch.
         let aligned=false
-        if(!opening&&!overlap&&!bookFixed&&doc&&at.index===index&&at.offset>0&&
+        if(!opening&&!boundary&&!bookFixed&&doc&&at.index===index&&at.offset>0&&
             at.pageLayout&&at.pageLayout!==pageLayout&&at.cfi){
             const line=resolveReadingPosition(view,at).anchor?.(doc)
             if(line?.collapse){
@@ -1438,7 +1563,8 @@ async function paginated(at,overlap,opening){
     if(opening&&await settleVisibleIllustrations($('stage'),view.renderer.getContents().map(({doc})=>doc)))
         await goToPosition(at)
     return {
-        hasOverlap,
+        turnedFromScroll,
+        pageCount:()=>bookFixed?1:view.renderer.textPages,
         reflowPosition:()=>reflowSource&&reflowSource.visible===position.cfi?reflowSource.original:position,
         selectionMarker:(range,anchor)=>{
             const item=view.renderer.getContents().find(entry=>entry.doc===range.startContainer.ownerDocument)
@@ -1460,7 +1586,7 @@ async function paginated(at,overlap,opening){
         goto:href=>view.goTo(href),
         goToPosition,
         goToPage:({index,local,count})=>view.renderer.goTo({index,anchor:count>1?local/(count-1):0}),
-        ...(bookFixed?{}:{isAtEnd:()=>view.renderer.atEnd}),
+        ...(bookFixed?{isAtStart:()=>located?.index===0}:{isAtStart:()=>view.renderer.atStart,isAtEnd:()=>view.renderer.atEnd}),
         speechFrame:index=>{
             const doc=view.renderer.getContents().find(item=>item.index===index)?.doc
             if(doc)return {doc,nav:view,reveal:range=>{
@@ -1522,6 +1648,7 @@ async function continuous(at,opening,sectionHeights){
     const content=document.createElement('div')
     content.className='reading-flow'
     canvas.append(content)
+    const swiped=addSwipes(canvas)
     const tracking=trackFastScroll(canvas)
     const speechScroll=createSpeechScroll(canvas,content)
     const scrollLayout=paceLayout
@@ -1597,7 +1724,7 @@ async function continuous(at,opening,sectionHeights){
                         style.textContent=css(true);doc.head?.append(style);entry.style=style
                         paintStoredQuotes(doc,index,nav)
                         tracking.connect(doc)
-                        frameActions(doc,null,index)
+                        frameActions(doc,addSwipes(doc),index)
                         for(const tag of doc.querySelectorAll('meta[http-equiv]'))if(tag.httpEquiv.toLowerCase()==='refresh')tag.remove()
                         doc.addEventListener('click',e=>{
                             const link=e.target.closest?.('a[href]')
@@ -1708,7 +1835,7 @@ async function continuous(at,opening,sectionHeights){
         if(!captureQueued){captureQueued=true;requestAnimationFrame(()=>{captureQueued=false;capture()})}
     },{passive:true})
     canvas.addEventListener('click',event=>{
-        if(dismissPanel())return
+        if(swiped()||dismissPanel())return
         const rect=canvas.getBoundingClientRect()
         tapPageAt((event.clientX-rect.left)/rect.width)
     })
@@ -1720,7 +1847,7 @@ async function continuous(at,opening,sectionHeights){
         }
         return jump(resolved)
     }
-    function overlapPosition(direction){
+    function scrollBoundary(direction){
         const top=canvas.scrollTop, bottom=top+canvas.clientHeight
         const visible=[...active.entries()].filter(([index,entry])=>{
             const host=chapters[index]
@@ -1730,7 +1857,7 @@ async function continuous(at,opening,sectionHeights){
             const host=chapters[index]
             const from=Math.max(0,top-host.offsetTop),to=Math.min(host.offsetHeight,bottom-host.offsetTop)
             const range=visibleLineAnchor(entry.frame.contentDocument,from,to,direction)
-            if(range){try{return {cfi:nav.getCFI(index,range)}}catch{}}
+            if(range){try{return {cfi:nav.getCFI(index,range),direction}}catch{}}
         }
         return null
     }
@@ -1777,7 +1904,7 @@ async function continuous(at,opening,sectionHeights){
     }
     for(const host of chapters)observer.observe(host)
     return {
-        overlapPosition,visibleWords,
+        scrollBoundary,visibleWords,
         releaseSelection:()=>{
             if(retainedChapter===undefined)return
             const index=retainedChapter
@@ -1806,6 +1933,7 @@ async function continuous(at,opening,sectionHeights){
         loadVisible,
         goToPage:jump,
         capturePosition:capture,
+        isAtStart:()=>canvas.scrollTop<=1,
         isAtEnd:()=>!!active.get(readingOrder.at(-1))?.ready&&canvas.scrollHeight-canvas.scrollTop-canvas.clientHeight<=2,
         beginScroll:()=>scrollMotion(canvas,content),
         scrollByPen:(pixels,track)=>{if(track)tracking.input();canvas.scrollTop+=pixels},
@@ -1863,6 +1991,7 @@ async function images(at){
     const content=document.createElement('div')
     content.className='reading-flow'
     surface.append(content)
+    const swiped=addSwipes(surface)
     const tracking=trackFastScroll(surface)
     const active=new Map(), slots=[]
     function remove(slot){
@@ -1919,7 +2048,7 @@ async function images(at){
     },{passive:true})
     surface.addEventListener('click',e=>{
         const x=e.clientX/surface.clientWidth
-        if(!dismissPanel())tapPageAt(x)
+        if(!swiped()&&!dismissPanel())tapPageAt(x)
     })
     await load(slots[initialIndex])
     show(initialIndex,at.offset)
@@ -1931,6 +2060,7 @@ async function images(at){
         currentPageImage:()=>active.get(slots[index]),
         beginScroll:()=>scrollMotion(surface,content),
         scrollByPen:(pixels,track)=>{if(track)tracking.input();surface.scrollTop+=pixels},
+        isAtStart:()=>surface.scrollTop<=1,
         isAtEnd:()=>!!active.get(slots.at(-1))?.naturalWidth&&surface.scrollHeight-surface.scrollTop-surface.clientHeight<=2,
         resetScrollTracking:tracking.reset,close:()=>{closed=true;observer.disconnect();for(const slot of active.keys())remove(slot)}}
 }
@@ -1970,7 +2100,7 @@ async function paginatedImages(at){
     await show(at.index??0)
     return {step:d=>show(index+d),goToPage:({index})=>show(index),goToPosition:({index})=>show(index),
         currentPageImage:()=>surface.querySelector('img'),
-        isAtEnd:()=>displayed&&index===fixed.count-1,close:()=>{closed=true;release(url)}}
+        isAtStart:()=>index===0,isAtEnd:()=>displayed&&index===fixed.count-1,close:()=>{closed=true;release(url)}}
 }
 
 const chapterLinks=new Map(),chapterButtons=new Map()
@@ -2064,7 +2194,7 @@ async function locateTransferredNotes(){
         }else bookmark.unlocated='missing'
         save(target,current)
     }
-    controller?.refreshHighlights?.()
+    refreshHighlights()
     if($('bookmarks').open)paintBookmarks()
 }
 let previewBook, previewSection, previewId=0
@@ -2197,7 +2327,9 @@ async function measureLayout(width,height,signal,cacheKey,sectionHeights){
         measuringFailed=true;paintPages()
     }
 }
-async function render(gesture,overlap,opening=false){
+async function render(gesture,boundary,opening=false,swiping=false){
+    if(!swiping)finishSwipe?.()
+    warmedPage=null
     if(rendering){renderQueued=true;return}
     bookmarkCursor=null
     if(!gesture?.selection)passageSelection.dismiss()
@@ -2254,9 +2386,9 @@ async function render(gesture,overlap,opening=false){
         paintPages()
         if(fixed)controller=inPages?await paginatedImages(position):await images(position)
         else if(bookFixed||inPages){
-            const reflow=!bookFixed&&!overlap&&!opening&&position.pageLayout!==paceLayout
+            const reflow=!bookFixed&&!boundary&&!opening&&position.pageLayout!==paceLayout
             const target=reflow&&previous?.reflowPosition?previous.reflowPosition():position
-            controller=await paginated(target,overlap,opening)
+            controller=await paginated(target,boundary,opening)
         }else controller=await continuous(position,opening,sectionHeights)
         if(outgoing.length){
             for(const child of outgoing){
@@ -2377,7 +2509,7 @@ async function start(){
         save(removedBookmark.key,bookmarks)
         clearBookmarkUndo()
         paintBookmarks()
-        controller?.refreshHighlights?.()
+        refreshHighlights()
     }
     $('next-volume').onclick=() => openSeriesEnd()
     $('last-page-next').onclick=() => openSeriesEnd()

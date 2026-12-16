@@ -215,8 +215,10 @@
     <string name="auto_backup_disable">Turn off automatic backups</string>
     <string name="auto_backup_unavailable">Could not change automatic backup settings. Please try again.</string>
     <string-array name="app_release_notes">
+        <item>Updated word list and quote cards. Wiktionary searches only when you tap the button.</item>
+        <item>Turning a page after scrolling no longer repeats the last full line. A short swipe or pulling back cancels the turn.</item>
         <item>Download 12 new backgrounds for quotes and year reviews from the card gallery.</item>
-        <item>Wiktionary definitions and personal notes in your word list.</item>
+        <item>New sort direction icons in the library.</item>
         <item>Voice selection and pauses when reading aloud.</item>
         <item>Back up reading progress, notes, shelves and settings automatically to a folder of your choice.</item>
         <item>Tap the book count to filter by reading status. Jump between bookmarks in reading order and add the Continue reading widget to your home screen.</item>
@@ -228,8 +230,6 @@
         <item>Marked EPUB footnotes open separately from the chapter text.</item>
         <item>Year in Review now previews cards in full color. Four offline illustrations take up less space.</item>
         <item>Scroll vertically without losing your selection.</item>
-        <item>Drag the selection toolbar and find Share text in More. Move handles past each other and slow down to select individual characters.</item>
-        <item>Bookmark a quote, save it to your gallery or share it. You can use your own photo as a background.</item>
     </string-array>
     <string name="launcher_icon">App icon</string>
     <string name="launcher_icon_bookshelf">Spines</string>
@@ -263,7 +263,6 @@
     <string name="preparing_share_archive">Preparing ZIP…</string>
     <string name="book_file_counts">Books: %1$d, files: %2$d</string>
     <string name="scan_skips_formats">Auto-scan skips %1$s. You can change this in Exclusions.</string>
-    <string name="files_count">Files: %1$d</string>
     <string name="books_count">Books: %1$d</string>
     <string name="matches_count">Matches: %1$d</string>
     <string name="no_matches">No matches</string>
@@ -347,7 +346,17 @@
     <string name="cover_of">Cover: %1$s</string>
     <string name="volume_number">Volume %1$s</string>
     <string name="actions_for_book">Actions for %1$s</string>
-    <string name="book_copies">Copies</string>
+    <string name="demo_label">Demo</string>
+    <string name="demo_warning">This is a book sample</string>
+    <string name="private_import">Copy in Tapex · %1$s</string>
+    <string name="copy_badge">Copies · %1$d</string>
+    <string name="copy_choose">Identical files. Choose a copy</string>
+    <string name="copy_opened">Opened</string>
+    <string name="open_copy">Open this copy</string>
+    <string name="archive_copy">Archive this copy</string>
+    <string name="delete_copy">Delete only this copy</string>
+    <string name="delete_all_copies">Delete all copies</string>
+    <string name="delete_copy_warning">%1$s\n\nThis file will be permanently deleted from the device. Other copies will remain. Reading progress and notes for this file will not transfer to them automatically.</string>
     <string name="finished">Finished</string>
     <string name="refreshing">Refreshing…</string>
     <string name="release_to_refresh">Release to refresh</string>
@@ -387,10 +396,10 @@
     <string name="speech_breaks">Pause between paragraphs and chapters</string>
     <string name="speech_help">Compare voices on a passage from the book. Changes take effect from the next phrase.</string>
     <string name="reader_collection">Notes and vocabulary</string>
-    <string name="definition_auto">Automatic definitions</string>
-    <string name="definition_explain">Look up Russian words as you save them? Wiktionary receives only the word and its possible forms. Notes and book excerpts stay on your device.</string>
-    <string name="definition_on">Enable automatic lookup</string>
-    <string name="definition_off">Turn off</string>
+    <string name="dictionary_context">From the book</string>
+    <string name="dictionary_examples_more">More examples (%1$d)</string>
+    <string name="dictionary_collapse">Collapse examples</string>
+    <string name="dictionary_note_hint">Add your own explanation</string>
     <string name="definition_find">Look up in Wiktionary</string>
     <string name="definition_more">More meanings</string>
     <string name="definition_source">Wiktionary, abridged</string>

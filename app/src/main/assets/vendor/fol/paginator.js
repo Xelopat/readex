@@ -870,13 +870,18 @@ export class Paginator extends HTMLElement {
         return rect ? Math.max(0, Math.min(this.textPages - 1, this.#pageOfRect(rect) - 1)) : null
     }
     get pageAlignment() {
-        return Number(this.#view?.document?.head?.querySelector('style[data-page-alignment]')?.dataset.pageAlignment) || 0
+        return this.#view?.document?.head?.querySelector('style[data-page-alignment]')?.alignment ?? 0
     }
-    setPageAlignment(pixels) {
+    setPageAlignment(alignment) {
         const doc = this.#view?.document
         if (!doc?.head) return
         let spacer = doc.head.querySelector('style[data-page-alignment]')
-        if (!(pixels > 0) || !Number.isFinite(pixels)) {
+        const pixels = alignment?.offset ?? alignment
+        const { path, padding } = alignment ?? {}
+        const local = Array.isArray(path) && path.length && path.length <= 64
+            && path.every(n => Number.isSafeInteger(n) && n > 0)
+            && Number.isFinite(padding) && padding > 0 && padding <= this.#container.clientHeight
+        if (!Number.isFinite(pixels) || pixels < 0 || pixels > this.#container.clientHeight || (!pixels && !local)) {
             spacer?.remove()
             return
         }
@@ -885,19 +890,79 @@ export class Paginator extends HTMLElement {
             doc.head.append(spacer)
         }
         spacer.dataset.pageAlignment = pixels
-        spacer.textContent = 'html::before{content:""!important;display:block!important;block-size:' + pixels + 'px!important}'
+        spacer.alignment = local ? alignment : pixels
+        const globalRule = pixels ? 'html::before{content:""!important;display:block!important;block-size:' + pixels + 'px!important}' : ''
+        const selector = local ? 'body' + path.map(n => '>:nth-child(' + n + ')').join('') : ''
+        spacer.textContent = globalRule + (local ? selector + '{padding-block-start:' + padding + 'px!important}' : '')
     }
-    async alignPageAt(anchor, direction) {
+    #refineBreak(anchor, page, offset, direction) {
+        // Earlier columns can reflow two lines at once. Fine-tune the spacing
+        // just before this paragraph, without changing its text or CFI.
+        const block = anchor.startContainer?.parentElement?.closest('p,li,blockquote,pre,div')
+        const doc = this.#view.document
+        if (!block || !doc.body.contains(block)) return
+        const path = []
+        for (let el = block; el !== doc.body; el = el.parentElement) {
+            let n = 1
+            for (let sibling = el.previousElementSibling; sibling; sibling = sibling.previousElementSibling) n++
+            path.unshift(n)
+        }
+        const original = this.pageAlignment
+        this.setPageAlignment(offset)
+        const rect = this.#anchorRect(anchor)
+        const padding = parseFloat(doc.defaultView.getComputedStyle(block).paddingBlockStart) || 0
+        const measure = extra => {
+            this.setPageAlignment({ offset, path, padding: padding + extra })
+            return this.#pageOfRect(this.#anchorRect(anchor))
+        }
+        const height = this.#container.clientHeight
+        // Most jumps span two lines. Try the measured gap first, and verify
+        // the break before falling back to bisection for unusual typography.
+        const gap = height - rect.bottom
+        const guess = Math.round(gap + rect.height * (direction > 0 ? .5 : -.55))
+        if (guess > 0) {
+            const column = measure(guess)
+            const line = this.#anchorRect(anchor)
+            if (direction > 0 ? column === page + 1 && line.top < line.height * .55
+                : column === page && height - line.bottom < line.height * .8) return
+        }
+        let low = 1, high = Math.ceil(height - rect.top)
+        if (measure(high) === page) {
+            this.setPageAlignment(original)
+            return
+        }
+        while (low < high) {
+            const middle = Math.floor((low + high) / 2)
+            if (measure(middle) === page) low = middle + 1
+            else high = middle
+        }
+        // Leave less than a line at the foot of the page, rather than
+        // inserting an entire extra line of space before the paragraph.
+        const inset = Math.max(1, Math.floor(rect.height * .8))
+        measure(direction > 0 ? low : Math.max(0, low - inset))
+    }
+    async alignPageAt(anchor, direction, precise = false) {
         if (!this.#view || this.scrolled || this.#vertical) return false
         const firstRect = this.#anchorRect(anchor)
         const height = this.#container.clientHeight
         if (!firstRect?.height || height <= firstRect.height) return false
-        if (direction > 0 && firstRect.top < firstRect.height * .55) {
-            await this.#scrollToAnchor(anchor)
-            return true
+        const page = this.#pageOfRect(firstRect)
+        if (direction > 0) {
+            let atTop = firstRect.top < firstRect.height * .55
+            // A heading can start below a large margin. Don't generate an
+            // empty first column when turning back across the chapter break.
+            if (precise && !atTop && page === 1 && anchor.cloneRange) {
+                const before = anchor.cloneRange()
+                before.setStart(this.#view.document.body, 0)
+                atTop = !Array.from(before.getClientRects()).some(r =>
+                    r.width && r.height && r.bottom <= firstRect.top)
+            }
+            if (atTop) {
+                await this.#scrollToAnchor(anchor)
+                return true
+            }
         }
 
-        const page = this.#pageOfRect(firstRect)
         const measure = pixels => {
             this.setPageAlignment(pixels)
             const rect = this.#anchorRect(anchor)
@@ -915,9 +980,14 @@ export class Paginator extends HTMLElement {
             else high = middle
         }
         measure(direction > 0 ? low : low - 1)
+        if (precise) {
+            const rect = this.#anchorRect(anchor)
+            const gap = direction > 0 ? rect.top : height - rect.bottom
+            if (gap > rect.height * .8) this.#refineBreak(anchor, page, low - 1, direction)
+        }
         this.#anchor = anchor
+        // expand invokes onExpand, which already restores this anchor.
         this.#view.expand()
-        await this.#scrollToAnchor(anchor)
         return true
     }
     async #scrollTo(offset, reason, smooth) {
@@ -943,6 +1013,13 @@ export class Paginator extends HTMLElement {
     async #scrollToPage(page, reason, smooth) {
         const offset = this.size * (this.#rtl ? -page : page)
         return this.#scrollTo(offset, reason, smooth)
+    }
+    // Tapex: the inert preview already contains every column of this chapter.
+    // Position it without computing a visible range, CFI or navigation events.
+    previewPage(fraction) {
+        this.#anchor = fraction
+        const page = 1 + Math.round(fraction * (this.textPages - 1))
+        this.#container[this.scrollProp] = this.size * (this.#rtl ? -page : page)
     }
     async scrollToAnchor(anchor, select) {
         return this.#scrollToAnchor(anchor, select ? 'selection' : 'navigation')

@@ -1,0 +1,108 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import {bindPageSwipe} from '../../app/src/main/assets/page-swipe.js'
+
+function setup(width=360){
+    const target=new EventTarget(),events=[]
+    let enabled=true
+    const swiped=bindPageSwipe(target,{
+        enabled:()=>enabled,width:()=>width,
+        begin(edge){
+            events.push(['begin',edge])
+            return {move:x=>events.push(x),release:ok=>events.push(['end',ok])}
+        }
+    })
+    function send(type,screenX,screenY=100,id=1,count=1){
+        // The local coordinates change as the iframe moves.
+        const touch={identifier:id,screenX,screenY,clientX:12,clientY:100}
+        const event=Object.assign(new Event('touch'+type,{cancelable:true}),{
+            touches:type==='end'?[]:Array(count).fill(touch),changedTouches:[touch]
+        })
+        target.dispatchEvent(event)
+        return event.defaultPrevented
+    }
+    return {send,events,swiped,disable:()=>{enabled=false}}
+}
+
+test('the page tracks displacement in both directions before release, even in a moving iframe',()=>{
+    for(const edge of [1,-1]){
+        const {send,events,swiped}=setup()
+        send('start',205)
+        assert.equal(send('move',205-edge*50),true)
+        send('move',205-edge*90)
+        assert.deepEqual(events,[['begin',edge],50,90])
+        assert.equal(send('end',205-edge*95),true)
+        assert.deepEqual(events.slice(3),[95,['end',true]])
+        assert.ok(swiped())
+    }
+})
+test('pulling back or crossing the start point cancels instead of turning twice',()=>{
+    for(const end of [160,202,280]){
+        const {send,events}=setup()
+        send('start',205)
+        send('move',50)
+        send('move',end)
+        send('end',end)
+        assert.deepEqual(events.at(-1),['end',false])
+        assert.ok(events[2]>=0)
+    }
+})
+test('taps, vertical scrolling, selection and mismatched fingers stay out of page turns',()=>{
+    for(const kind of ['tap','vertical','selection','different']){
+        const {send,events,disable,swiped}=setup()
+        send('start',225)
+        if(kind==='selection')disable()
+        if(kind==='vertical')assert.equal(send('move',210,175),false)
+        assert.equal(send('end',kind==='tap'?222:45,100,kind==='different'?2:1),false)
+        assert.deepEqual(events,[])
+        assert.equal(swiped(),false)
+    }
+})
+test('system cancellation and a second touch release the preview exactly once',()=>{
+    for(const type of ['cancel','start','move']){
+        const {send,events}=setup()
+        send('start',286)
+        send('move',124)
+        send(type,116,100,1,2)
+        send('end',100)
+        assert.deepEqual(events,[['begin',1],162,['end',false]])
+    }
+})
+test('a short swipe never commits, including a coalesced final event',()=>{
+    for(const width of [320,400,800])for(const dx of [18,32,width/4-1,width/4,width/3]){
+        const {send,events}=setup(width)
+        send('start',100)
+        assert.equal(send('end',100+dx),true)
+        if(dx<width/4)assert.deepEqual(events,[])
+        else assert.deepEqual(events.at(-1),['end',true])
+    }
+})
+test('pulling back cancels well past the threshold in both directions, jitter does not',()=>{
+    for(const edge of [1,-1])for(const [moves,commit] of [
+        [[120,160,180,173],true],
+        [[120,160,180,173,165],false],
+        [[120,160,180,135,138],false],
+        [[120,160,180,135,161],true],
+        [[120,160,180,50,68],false],
+    ]){
+        const {send,events}=setup(400)
+        send('start',200)
+        for(const x of moves.slice(0,-1))send('move',200-edge*x)
+        send('end',200-edge*moves.at(-1))
+        assert.deepEqual(events.at(-1),['end',commit])
+    }
+})
+
+test('vertical scrolling, rest and touch down never prepare a page; horizontal motion prepares one',async()=>{
+    const {send,events}=setup(400)
+    send('start',300,450)
+    send('move',298,250)
+    send('end',298,120)
+    await new Promise(resolve=>setTimeout(resolve,220))
+    send('start',300)
+    assert.deepEqual(events,[])
+    send('move',280)
+    send('move',257)
+    send('end',256)
+    assert.deepEqual(events,[['begin',1],20,43,44,['end',false]])
+})

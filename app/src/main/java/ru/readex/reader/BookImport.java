@@ -1,6 +1,10 @@
 package ru.readex.reader;
 
 import android.content.Context;
+import android.database.Cursor;
+import android.net.Uri;
+import android.os.Environment;
+import android.provider.MediaStore;
 import android.util.AtomicFile;
 
 import java.io.File;
@@ -16,6 +20,23 @@ final class BookImport {
     private static File directory(Context context){return new File(context.getFilesDir(),"opened-books");}
 
     static boolean isLocalCopy(Context context,Book book){return directory(context).equals(new File(book.location).getParentFile());}
+
+    // Chrome can grant a temporary MediaStore URI for a file we can already
+    // read in Download. Only accept paths supplied by the system provider.
+    static Book downloadedFile(Context context,Book source){
+        if(!source.isDocument())return null;
+        Uri uri=Uri.parse(source.location);
+        if(!MediaStore.AUTHORITY.equals(uri.getAuthority()))return null;
+        try(Cursor row=context.getContentResolver().query(uri,
+                new String[]{MediaStore.MediaColumns.DATA},null,null,null)){
+            if(row==null||!row.moveToFirst()||row.isNull(0))return null;
+            File root=Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS).getCanonicalFile();
+            File file=new File(row.getString(0)).getCanonicalFile();
+            if(!file.toPath().startsWith(root.toPath())||!file.getName().equals(source.name)||
+                    !file.isFile()||!file.canRead())return null;
+            return new Book(file.getName(),file.getAbsolutePath());
+        }catch(IOException|RuntimeException unavailable){return null;}
+    }
 
     static Book keep(Context context,Book source) throws IOException {
         if(source.identity.startsWith("/")){

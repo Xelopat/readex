@@ -215,8 +215,10 @@
     <string name="auto_backup_disable">Отключить автокопии</string>
     <string name="auto_backup_unavailable">Не удалось изменить настройки автокопий. Попробуй ещё раз.</string>
     <string-array name="app_release_notes">
+        <item>Новый вид словаря и открыток с цитатами. Поиск в Викисловаре только по кнопке.</item>
+        <item>При перелистывании после прокрутки последняя полная строка больше не повторяется. Короткий свайп и движение обратно отменяют переход.</item>
         <item>12 новых фонов для цитат и итогов года. Скачай «Книжный уют» в галерее открыток.</item>
-        <item>Словарь с толкованиями из Викисловаря и личными заметками.</item>
+        <item>Значки направления сортировки в библиотеке.</item>
         <item>Выбор голоса и паузы при озвучке.</item>
         <item>Автокопии прогресса, заметок, полок и настроек в выбранной папке.</item>
         <item>Нажмите на счётчик книг для фильтра по статусу чтения. В закладках появились переходы по тексту, а на главный экран можно добавить виджет «Продолжить».</item>
@@ -228,8 +230,6 @@
         <item>В EPUB размеченная сноска открывается отдельно от текста главы.</item>
         <item>Исправлена яркость предпросмотра итогов года. Четыре встроенных фона занимают меньше места.</item>
         <item>Можно прокручивать книгу по вертикали, сохраняя выделение.</item>
-        <item>Панель выделения можно перетаскивать. «Поделиться текстом» теперь в «Ещё». Маркеры можно менять местами, а при медленном движении уточнять границы по буквам.</item>
-        <item>Цитату можно добавить в закладки, сохранить в галерею или отправить. Для фона подойдёт и своё фото.</item>
     </string-array>
     <string name="launcher_icon">Значок приложения</string>
     <string name="launcher_icon_bookshelf">Корешки</string>
@@ -263,7 +263,6 @@
     <string name="preparing_share_archive">Готовим ZIP…</string>
     <string name="book_file_counts">Книг: %1$d, файлов: %2$d</string>
     <string name="scan_skips_formats">Автопоиск пропускает %1$s. Изменить это можно в исключениях.</string>
-    <string name="files_count">Файлов: %1$d</string>
     <string name="books_count">Книг: %1$d</string>
     <string name="matches_count">Найдено: %1$d</string>
     <string name="no_matches">Совпадений нет</string>
@@ -347,7 +346,17 @@
     <string name="cover_of">Обложка: %1$s</string>
     <string name="volume_number">Том %1$s</string>
     <string name="actions_for_book">Действия с книгой: %1$s</string>
-    <string name="book_copies">Копии</string>
+    <string name="demo_label">Демо</string>
+    <string name="demo_warning">Это ознакомительный фрагмент книги</string>
+    <string name="private_import">Копия в Tapex · %1$s</string>
+    <string name="copy_badge">Копии · %1$d</string>
+    <string name="copy_choose">Файлы одинаковые. Выберите копию</string>
+    <string name="copy_opened">Открывали</string>
+    <string name="open_copy">Открыть эту копию</string>
+    <string name="archive_copy">Убрать эту копию в архив</string>
+    <string name="delete_copy">Удалить только эту копию</string>
+    <string name="delete_all_copies">Удалить все копии</string>
+    <string name="delete_copy_warning">%1$s\n\nЭтот файл будет удалён с устройства безвозвратно. Остальные копии останутся. Прогресс и пометки этого файла не переносятся на них автоматически.</string>
     <string name="finished">Прочитано</string>
     <string name="refreshing">Обновляем…</string>
     <string name="release_to_refresh">Отпустите для обновления</string>
@@ -387,10 +396,10 @@
     <string name="speech_breaks">Паузы между абзацами и главами</string>
     <string name="speech_help">Сравните голоса на отрывке книги. Изменения вступят в силу со следующей фразы.</string>
     <string name="reader_collection">Заметки и словарь</string>
-    <string name="definition_auto">Автопоиск толкований</string>
-    <string name="definition_explain">Искать значения при добавлении слов? Викисловарь получит только слово и его возможные формы. Заметки и цитаты останутся на устройстве.</string>
-    <string name="definition_on">Включить автопоиск</string>
-    <string name="definition_off">Выключить</string>
+    <string name="dictionary_context">Из книги</string>
+    <string name="dictionary_examples_more">Ещё примеры (%1$d)</string>
+    <string name="dictionary_collapse">Свернуть примеры</string>
+    <string name="dictionary_note_hint">Добавить своё пояснение</string>
     <string name="definition_find">Найти в Викисловаре</string>
     <string name="definition_more">Ещё значения</string>
     <string name="definition_source">Викисловарь, сокращено</string>

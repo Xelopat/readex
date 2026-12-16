@@ -7,6 +7,7 @@ import android.os.Looper;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ExecutorService;
 import android.graphics.Typeface;
+import android.graphics.drawable.GradientDrawable;
 import android.text.*;
 import android.view.*;
 import android.widget.*;
@@ -24,7 +25,7 @@ final class Vocabulary {
     private Vocabulary(Surface host){this(host.getSharedPreferences("vocabulary",0));}
 
     static final class Word {
-        final String key,text,meaning,definition;
+        final String key,text,meaning,definition,normalizedText;
         final long time;
         final JSONArray examples;
         final JSONObject data;
@@ -33,6 +34,7 @@ final class Vocabulary {
             this.key=key;
             this.data=data;
             text=data.getString("word");
+            normalizedText=CatalogRules.normalize(text);
             meaning=data.optString("meaning");
             definition=data.optString("definition");
             time=data.getLong("time");
@@ -149,6 +151,21 @@ final class Vocabulary {
         return result;
     }
 
+    private static GradientDrawable background(Surface host,int color,int radius){
+        GradientDrawable bg=new GradientDrawable();
+        bg.setColor(color);
+        bg.setCornerRadius(host.dp(radius));
+        return bg;
+    }
+
+    private static TextView section(Surface host,int title){
+        TextView view=label(host,host.getString(title),false);
+        host.themedText(view,Surface.GREEN,Typeface.BOLD);
+        view.setTextSize(13);
+        view.setPadding(0,host.dp(16),0,host.dp(6));
+        return view;
+    }
+
     static View list(Surface host){
         Vocabulary store=new Vocabulary(host);
         LinearLayout form=column(host);
@@ -156,23 +173,39 @@ final class Vocabulary {
         host.themedText(search,Surface.INK,Typeface.NORMAL);
         search.setHint(R.string.dictionary_search);
         search.setSingleLine();
+        search.setTextSize(16);
+        search.setBackground(null);
+        search.setPadding(host.dp(12),0,0,0);
+        android.graphics.drawable.Drawable lens=host.getDrawable(R.drawable.selection_search).mutate();
+        lens.setTint(host.appearance.muted);
+        search.setCompoundDrawablesRelativeWithIntrinsicBounds(lens,null,null,null);
+        search.setCompoundDrawablePadding(host.dp(9));
+        search.setImeOptions(android.view.inputmethod.EditorInfo.IME_ACTION_SEARCH);
         LinearLayout tools=new LinearLayout(host);
-        tools.addView(search,new LinearLayout.LayoutParams(0,-2,1));
-        ImageButton setup=new ImageButton(host,null,android.R.attr.borderlessButtonStyle);
-        setup.setImageResource(R.drawable.library_settings);
-        setup.setColorFilter(host.appearance.accent);
-        setup.setContentDescription(host.getString(R.string.definition_auto));
-        setup.setOnClickListener(v->permission(host));
-        tools.addView(setup,new LinearLayout.LayoutParams(host.dp(44),host.dp(48)));
-        form.addView(tools);
+        tools.setGravity(Gravity.CENTER_VERTICAL);
+        tools.setBackground(background(host,host.appearance.control,12));
+        tools.addView(search,new LinearLayout.LayoutParams(0,host.dp(48),1));
+        ImageButton clear=new ImageButton(host,null,android.R.attr.borderlessButtonStyle);
+        clear.setImageResource(R.drawable.library_close);
+        clear.setColorFilter(host.appearance.muted);
+        clear.setContentDescription(host.getString(R.string.clear_search));
+        clear.setOnClickListener(v->search.setText(""));
+        tools.addView(clear,new LinearLayout.LayoutParams(host.dp(48),host.dp(48)));
+        LinearLayout.LayoutParams searchParams=new LinearLayout.LayoutParams(-1,-2);
+        searchParams.setMargins(0,host.dp(6),0,host.dp(4));
+        form.addView(tools,searchParams);
         TextView empty=label(host,"",false);
-        empty.setPadding(0,host.dp(16),0,host.dp(16));
+        empty.setGravity(Gravity.CENTER);
+        empty.setLineSpacing(0,1.2f);
+        empty.setPadding(host.dp(16),host.dp(24),host.dp(16),host.dp(16));
         FrameLayout results=new FrameLayout(host);
         form.addView(results,new LinearLayout.LayoutParams(-1,host.dp(Math.max(100,Math.min(380,
             host.getResources().getConfiguration().screenHeightDp/2)))));
         ListView list=new ListView(host);
         results.addView(list,-1,-1);
         results.addView(empty,-1,-2);
+        list.setDivider(new android.graphics.drawable.ColorDrawable(host.appearance.line));
+        list.setDividerHeight(1);
         list.setEmptyView(empty);
         class Words extends BaseAdapter {
             List<Word> words;
@@ -180,9 +213,14 @@ final class Vocabulary {
             void reload(){words=store.all();filter();}
             void filter(){
                 String query=CatalogRules.normalize(search.getText().toString().trim());
+                clear.setVisibility(search.length()==0?View.GONE:View.VISIBLE);
                 visible.clear();
                 for(Word word:words)if(query.isEmpty()||word.search().contains(query))visible.add(word);
                 empty.setText(words.isEmpty()?R.string.dictionary_empty:R.string.dictionary_none);
+                if(!query.isEmpty())visible.sort(Comparator.comparingInt(w->{
+                    String term=w.normalizedText;
+                    return term.equals(query)?0:term.startsWith(query)?1:term.contains(query)?2:3;
+                }));
                 notifyDataSetChanged();
             }
             public int getCount(){return visible.size();}
@@ -194,25 +232,38 @@ final class Vocabulary {
                 if(row==null){
                     row=new LinearLayout(host);
                     row.setOrientation(LinearLayout.VERTICAL);
-                    row.setPadding(0,host.dp(9),0,host.dp(9));
-                    row.addView(label(host,"",true));
+                    row.setPadding(host.dp(3),host.dp(12),host.dp(3),host.dp(12));
+                    TextView heading=label(host,"",true);
+                    heading.setTextSize(18);
+                    row.addView(heading);
                     TextView sub=label(host,"",false);
                     sub.setMaxLines(2);
                     sub.setEllipsize(TextUtils.TruncateAt.END);
+                    sub.setPadding(0,host.dp(3),0,host.dp(3));
                     row.addView(sub);
+                    TextView book=label(host,"",false);
+                    host.themedText(book,Surface.GREEN,Typeface.NORMAL);
+                    book.setTextSize(12);
+                    book.setSingleLine();
+                    book.setEllipsize(TextUtils.TruncateAt.END);
+                    row.addView(book);
                 }
                 ((TextView)row.getChildAt(0)).setText(word.text);
                 int last=word.examples.length()-1;
-                ((TextView)row.getChildAt(1)).setText(!word.meaning.isEmpty()?word.meaning:
+                TextView sub=(TextView)row.getChildAt(1),source=(TextView)row.getChildAt(2);
+                sub.setText(!word.meaning.isEmpty()?word.meaning:
                     !word.definition.isEmpty()&&!word.data.optBoolean("suggested")?word.definition.split("\n",2)[0]:
-                    word.example(last).isEmpty()?word.book(last):marked(word.example(last),word.text));
+                    last<0?"":marked(word.example(last),word.text));
+                sub.setVisibility(sub.length()==0?View.GONE:View.VISIBLE);
+                source.setText(last<0?"":word.book(last));
+                source.setVisibility(source.length()==0?View.GONE:View.VISIBLE);
                 return row;
             }
         }
         Words adapter=new Words();
         adapter.reload();
         list.setAdapter(adapter);
-        // A lookup started in the book can finish after the user opens the list.
+        // A manual lookup can finish after the user returns to the list.
         form.addOnAttachStateChangeListener(new View.OnAttachStateChangeListener(){
             final SharedPreferences.OnSharedPreferenceChangeListener changes=(prefs,key)->adapter.reload();
             public void onViewAttachedToWindow(View view){store.prefs.registerOnSharedPreferenceChangeListener(changes);}
@@ -228,47 +279,89 @@ final class Vocabulary {
         return form;
     }
 
-    private static SharedPreferences settings(Surface host){
-        return host.getSharedPreferences("word-lookup",0);
-    }
-
-    private static void permission(Surface host){
-        SharedPreferences options=settings(host);
-        boolean enabled=options.getBoolean("auto",false);
-        host.dialog().setTitle(R.string.definition_auto).setMessage(R.string.definition_explain)
-            .setNegativeButton(R.string.cancel,null)
-            .setPositiveButton(enabled?R.string.definition_off:R.string.definition_on,
-                (dialog,i)->options.edit().putBoolean("auto",!enabled).apply()).show();
+    private static void example(Surface host,LinearLayout parent,Word word,int i){
+        LinearLayout block=new LinearLayout(host);
+        block.setOrientation(LinearLayout.VERTICAL);
+        block.setBackground(background(host,host.appearance.control,12));
+        block.setPadding(host.dp(14),host.dp(12),host.dp(14),host.dp(12));
+        if(!word.example(i).isEmpty()){
+            TextView excerpt=label(host,"",false);
+            excerpt.setText(marked(word.example(i),word.text));
+            host.themedText(excerpt,Surface.INK,Typeface.NORMAL);
+            excerpt.setTextSize(16);
+            excerpt.setLineSpacing(0,1.14f);
+            excerpt.setTextIsSelectable(true);
+            block.addView(excerpt);
+        }
+        if(!word.book(i).isEmpty()){
+            TextView source=label(host,word.book(i),false);
+            source.setTextSize(13);
+            if(block.getChildCount()>0)source.setPadding(0,host.dp(8),0,0);
+            block.addView(source);
+        }
+        LinearLayout.LayoutParams params=new LinearLayout.LayoutParams(-1,-2);
+        params.bottomMargin=host.dp(6);
+        if(block.getChildCount()>0)parent.addView(block,params);
     }
 
     private void card(Surface host,Word word,boolean quick){
         LinearLayout form=column(host);
         ScrollView scroll=new ScrollView(host);
         scroll.addView(form);
+        TextView heading=label(host,word.text,true);
+        heading.setTextSize(25);
+        heading.setPadding(0,host.dp(18),0,host.dp(6));
+        heading.setTextIsSelectable(true);
+        form.addView(heading);
         LinearLayout info=new LinearLayout(host);
         info.setOrientation(LinearLayout.VERTICAL);
         form.addView(info);
+        int last=word.examples.length()-1;
+        if(last>=0&&(last>0||!word.example(last).isEmpty()||!word.book(last).isEmpty())){
+            form.addView(section(host,R.string.dictionary_context));
+            example(host,form,word,last);
+            if(last>0){
+                TextView more=label(host,host.getString(R.string.dictionary_examples_more,last),false);
+                host.themedText(more,Surface.GREEN,Typeface.BOLD);
+                more.setMinHeight(host.dp(44));
+                more.setGravity(Gravity.CENTER_VERTICAL);
+                LinearLayout earlier=new LinearLayout(host);
+                earlier.setOrientation(LinearLayout.VERTICAL);
+                earlier.setVisibility(View.GONE);
+                more.setOnClickListener(v->{
+                    boolean expand=earlier.getVisibility()!=View.VISIBLE;
+                    if(expand&&earlier.getChildCount()==0)
+                        for(int i=last-1;i>=0;i--)example(host,earlier,word,i);
+                    earlier.setVisibility(expand?View.VISIBLE:View.GONE);
+                    more.setText(expand?host.getString(R.string.dictionary_collapse):
+                        host.getString(R.string.dictionary_examples_more,last));
+                });
+                form.addView(more);
+                form.addView(earlier);
+            }
+        }
         EditText note=new EditText(host);
-        note.setHint(R.string.dictionary_meaning);
+        TextView caption=section(host,R.string.dictionary_meaning);
+        note.setId(View.generateViewId());
+        caption.setLabelFor(note.getId());
+        form.addView(caption);
+        note.setHint(R.string.dictionary_note_hint);
         note.setText(word.meaning);
+        note.setTextSize(16);
+        note.setMinHeight(host.dp(52));
+        note.setPadding(host.dp(12),host.dp(10),host.dp(12),host.dp(10));
+        GradientDrawable border=background(host,0,10);
+        border.setStroke(host.dp(1),host.appearance.line);
+        note.setBackground(border);
         host.themedText(note,Surface.INK,Typeface.NORMAL);
         form.addView(note);
-        if(!quick)for(int i=word.examples.length()-1;i>=0;i--){
-            TextView example=label(host,"",false);
-            example.setText(marked(word.example(i),word.text));
-            host.themedText(example,Surface.INK,Typeface.NORMAL);
-            example.setTextSize(16);
-            example.setPadding(0,host.dp(12),0,host.dp(4));
-            form.addView(example);
-            form.addView(label(host,word.book(i),false));
-        }
         Runnable save=()->{
             String value=note.getText().toString().trim();
             if(value.equals(word.meaning))return;
             try{meaning(word,value);}
             catch(JSONException error){Toast.makeText(host,R.string.save_file_failed,Toast.LENGTH_SHORT).show();}
         };
-        AlertDialog.Builder builder=host.dialog().setTitle(word.text).setView(scroll);
+        AlertDialog.Builder builder=host.dialog().setView(scroll);
         if(quick){
             builder.setPositiveButton(R.string.done,(d,i)->save.run()).setNeutralButton(R.string.dictionary,(d,i)->{
                 save.run();
@@ -281,7 +374,7 @@ final class Vocabulary {
         AlertDialog dialog=builder.create();
         if(quick)dialog.setOnCancelListener(d->save.run());
         DefinitionPanel panel=new DefinitionPanel(host,word,info,dialog);
-        panel.start(quick);
+        panel.start();
         form.requestFocus();
         dialog.show();
         if(!quick)dialog.getButton(AlertDialog.BUTTON_NEUTRAL).setOnClickListener(v->
@@ -312,26 +405,19 @@ final class Vocabulary {
             return button;
         }
 
-        void start(boolean quick){
+        void start(){
             if(!word.definition.isEmpty()){
                 show(new WordDefinitions(word.data.optString("lemma",word.text),word.definition,word.data.optBoolean("suggested")));
                 return;
             }
             String term=WordDefinitions.term(word.text);
-            if(term.isEmpty()||!(word.key.startsWith("ru|")||word.key.startsWith("|"))){
-                info.addView(label(host,host.getString(R.string.definition_russian),false));
-                return;
-            }
-            SharedPreferences options=settings(host);
-            if(quick&&options.getBoolean("auto",false)){
-                find(term);
-            }else if(!options.contains("auto")){
-                info.addView(label(host,host.getString(R.string.definition_explain),false));
-                info.addView(action(R.string.definition_on,v->{
-                    options.edit().putBoolean("auto",true).apply();
-                    find(term);
-                }));
-            }else info.addView(action(R.string.definition_find,v->find(term)));
+            if(term.isEmpty()||!(word.key.startsWith("ru|")||word.key.startsWith("|")))return;
+            TextView lookup=action(R.string.definition_find,v->find(term));
+            android.graphics.drawable.Drawable lens=host.getDrawable(R.drawable.selection_search).mutate();
+            lens.setTint(host.appearance.accent);
+            lookup.setCompoundDrawablesRelativeWithIntrinsicBounds(lens,null,null,null);
+            lookup.setCompoundDrawablePadding(host.dp(8));
+            info.addView(lookup);
         }
 
         void show(WordDefinitions result){
@@ -344,6 +430,8 @@ final class Vocabulary {
             TextView value=label(host,senses[0],false);
             host.themedText(value,Surface.INK,Typeface.NORMAL);
             value.setTextSize(16);
+            value.setLineSpacing(0,1.14f);
+            value.setTextIsSelectable(true);
             info.addView(value);
             if(senses.length>1){
                 info.addView(action(R.string.definition_more,v->{

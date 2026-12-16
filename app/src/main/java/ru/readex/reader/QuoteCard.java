@@ -17,6 +17,7 @@ import java.util.HashSet;
 import java.util.function.Consumer;
 
 final class QuoteCard extends IllustratedCard {
+    @Override boolean quoteSignature(){return true;}
     private static final int WIDTH=844;
     private final String text,source;
     private final Block standard;

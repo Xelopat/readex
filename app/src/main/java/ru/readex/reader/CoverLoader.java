@@ -19,7 +19,10 @@ final class CoverLoader {
         Result(Bitmap bitmap){this.bitmap=bitmap;}
     }
     private final Context context;
-    private final ExecutorService worker=Executors.newFixedThreadPool(2);
+    private static final int WORKERS=2;
+    private final ExecutorService worker=Executors.newFixedThreadPool(WORKERS);
+    private final ArrayDeque<Book> ahead=new ArrayDeque<>(2);
+    private CatalogRules aheadRules;
     private final Handler main=new Handler(Looper.getMainLooper());
     private final Map<String,List<WeakReference<ImageView>>> pending=new HashMap<>();
     private final LruCache<String,Result> cache=new LruCache<String,Result>(8*1024){
@@ -31,21 +34,44 @@ final class CoverLoader {
 
     CoverLoader(Context context){this.context=context.getApplicationContext();}
 
-    void bind(ImageView image,Book book,CatalogRules rules){
+    private static String key(Book book,CatalogRules rules){
         String key=book.location+"\n"+book.modified+":"+book.size;
         if(Book.extension(book.name).equals("zip"))key+="\n"+rules.extensions;
+        return key;
+    }
+
+    // Replace the previous window on every change of direction or visible rows.
+    // Speculative loads never queue behind visible work or need a dummy view.
+    void prefetch(List<Book> books,CatalogRules rules){
+        ahead.clear();
+        ahead.addAll(books);
+        aheadRules=rules;
+        fillIdleWorkers();
+    }
+
+    private void fillIdleWorkers(){
+        while(!closed&&pending.size()<WORKERS&&!ahead.isEmpty()){
+            Book book=ahead.removeFirst();
+            String key=key(book,aheadRules);
+            if(cache.get(key)==null&&!pending.containsKey(key))load(key,book,aheadRules);
+        }
+    }
+
+    void bind(ImageView image,Book book,CatalogRules rules){
+        String key=key(book,rules);
         image.setTag(key);
-        display(image,null);
-        if(closed)return;
+        if(closed){display(image,null);return;}
         Result existing=cache.get(key);
         if(existing!=null){display(image,existing.bitmap);return;}
-        WeakReference<ImageView> target=new WeakReference<>(image);
+        display(image,null);
         List<WeakReference<ImageView>> waiting=pending.get(key);
-        if(waiting!=null){waiting.add(target);return;}
-        waiting=new ArrayList<>();
-        waiting.add(target);
-        pending.put(key,waiting);
-        final String identity=key;
+        if(waiting==null)waiting=load(key,book,rules);
+        waiting.add(new WeakReference<>(image));
+    }
+
+    private List<WeakReference<ImageView>> load(String identity,Book book,CatalogRules rules){
+        List<WeakReference<ImageView>> waiting=new ArrayList<>();
+        pending.put(identity,waiting);
         worker.execute(()->{
             Result result=new Result(BookCovers.load(context,book,rules));
             main.post(()->{
@@ -57,8 +83,10 @@ final class CoverLoader {
                     ImageView view=reference.get();
                     if(view!=null&&identity.equals(view.getTag()))display(view,result.bitmap);
                 }
+                fillIdleWorkers();
             });
         });
+        return waiting;
     }
     private static void display(ImageView image,Bitmap bitmap){
         image.setImageBitmap(bitmap);
@@ -69,6 +97,7 @@ final class CoverLoader {
         worker.shutdownNow();
         main.removeCallbacksAndMessages(null);
         pending.clear();
+        ahead.clear();
         cache.evictAll();
     }
 }

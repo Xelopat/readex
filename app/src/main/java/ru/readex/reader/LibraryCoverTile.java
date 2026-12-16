@@ -37,6 +37,7 @@ final class LibraryCoverTile extends LinearLayout {
     private int clothColor;
     private static final int[] CLOTH={0xff258574,0xffad5c48,0xff87649e,0xffbf892f,0xff4076a0};
     private final QueueTitle heading;
+    final BookBadges badges;
 
     static final class QueueTitle extends LinearLayout {
         private final TextView title,number;
@@ -118,6 +119,11 @@ final class LibraryCoverTile extends LinearLayout {
         jacket.addView(placeholder,new FrameLayout.LayoutParams(-1,-1));
         cover=new WidthCropCover(host);
         jacket.addView(cover,new FrameLayout.LayoutParams(-1,-1));
+        badges=new BookBadges(host,true);
+        FrameLayout.LayoutParams badgeParams=new FrameLayout.LayoutParams(-2,-2,Gravity.BOTTOM|Gravity.START);
+        badgeParams.setMarginStart(host.dp(5));
+        badgeParams.bottomMargin=host.dp(8);
+        jacket.addView(badges,badgeParams);
 
         progress=new ProgressBar(host,null,android.R.attr.progressBarStyleHorizontal);
         progress.setMax(100);
@@ -242,15 +248,16 @@ final class LibraryCoverTile extends LinearLayout {
         covers.bind(cover,book,rules);
     }
 
-    void bindCollection(String name,boolean group,String specialKey,List<Book> books,boolean selecting,int selectedCount,boolean files,CoverLoader covers,CatalogRules rules,
+    void bindCollection(String name,boolean group,String specialKey,List<Book> books,boolean selecting,int selectedCount,CoverLoader covers,CatalogRules rules,
                         Runnable open,Runnable longOpen){
         collection=true;
+        badges.reset();
         boolean special=specialKey!=null;
         selected=selecting&&selectedCount==books.size();
         setActivated(selected);
         heading.bind(name,null);
         String kind=host.getString(group?R.string.group:R.string.series);
-        String count=host.getString(files?R.string.files_count:group?R.string.books_count:R.string.volumes_count,books.size());
+        String count=host.getString(group?R.string.books_count:R.string.volumes_count,books.size());
         String summary=selectedCount>0?host.getString(R.string.collection_selected_count,count,selectedCount):count;
         byline.setMaxLines(getResources().getConfiguration().fontScale>=1.4f?2:1);
         byline.setText(selectedCount>0&&!selected?selectedCount+"/"+books.size():

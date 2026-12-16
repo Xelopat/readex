@@ -35,6 +35,7 @@ public final class ShelfTransferTest extends Instrumentation {
             });
             runOnMainSync(selection);
             selection.get();
+            sampleNotices();
             catalogHashes(getTargetContext());
             test(getTargetContext());
             result.putString("stream","PASS shelf order, copy counts, ZIP, renamed files, shortcut resolution, reading styles, reading filters, widget privacy, speech pauses, voice filtering, vocabulary, selection defaults, card signature and catalog digests");
@@ -211,6 +212,48 @@ public final class ShelfTransferTest extends Instrumentation {
         }finally{file.delete();}
     }
 
+    private static void sampleNotices() throws Exception{
+        String notice="Конец ознакомительного фрагмента.";
+        String message=notice+"\nПрочитайте книгу, купив полную легальную версию (https://www.litres.ru/book/test/)."
+            +"\nБезопасно оплатить книгу можно удобным способом.";
+        String promo="<section id=\"litres_trial_promo\"><p>"+message+"</p></section>";
+        byte[] prefix=new byte[526757];
+        Arrays.fill(prefix,(byte)'a');
+        java.io.ByteArrayOutputStream data=new java.io.ByteArrayOutputStream();
+        data.write(prefix);
+        data.write((promo+"</body><binary>").getBytes("UTF-8"));
+        check(BookSample.inspect(new java.io.ByteArrayInputStream(data.toByteArray()),"fb2"),"FB2 promo beyond 512 KiB");
+        data.reset();
+        data.write(prefix,0,36860);
+        data.write((promo+"</body>").getBytes("UTF-8"));
+        check(BookSample.inspect(new java.io.ByteArrayInputStream(data.toByteArray()),"epub"),"split EPUB marker");
+        byte[] plain=(message+"\r\n\r\nnotes\r\n\r\nПримечания\r\n1. Сноска").getBytes("windows-1251");
+        check(BookSample.inspect(new java.io.ByteArrayInputStream(plain),"txt"),"legacy TXT with endnotes");
+        String rider="Бесплатный фрагмент закончился. Купите книгу, чтобы продолжить чтение.";
+        String lean="This content is not available in the sample book. The book can be purchased on Leanpub at "
+            +"<a href=\"https://leanpub.com/test\">ссылка</a>";
+        check(sample("Глава первая\n\n"+rider,"txt"),"closing paragraph");
+        check(sample(lean+lean,"epub"),"repeated chapter replacements");
+        for(String negative:new String[]{
+                "Демо. Купить полную версию. Литрес.", "Демон, красавица и дракон",
+                "Эта книга продается на leanpub.com", "Полная версия: https://example.com/",
+                "Купить книгу, бесплатные главы, новинки", "Ознакомительный фрагмент из архива. Глава вторая.",
+                "Автор цитирует «"+notice+"» и продолжает рассказ.",notice,"— "+notice+" Купить полную версию?",
+                "Цитата:\n"+message+"\nГлава 2. Продолжение", "Пример:\n"+rider+"\nДалее автор поясняет.",
+                "Он прочитал: «"+rider+"»", "<binary>"+promo, promo+"<p>А теперь продолжим</p></body>",
+                "<section id=\"litres_trial_promo\">Пример</section></body>",lean}){
+            check(!sample(negative,"fb2")&&!sample(negative,"txt")&&!sample(negative,"epub"),"false sample: "+negative);
+        }
+        check(!BookSample.pdfNotice("Сравним фразы: "+notice+" Приобрести полную версию книги можно здесь.",0),"PDF quote");
+        String link="Полная версия: https://alpinabook.ru/catalog/book-test/";
+        check(BookSample.pdfNotice(link,0)&&!BookSample.pdfNotice(link,1)&&
+            !BookSample.pdfNotice(link+" Далее приведён текст статьи.",0),"PDF link only at end");
+    }
+
+    private static boolean sample(String text,String format) throws Exception{
+        return BookSample.inspect(new java.io.ByteArrayInputStream(text.getBytes("UTF-8")),format);
+    }
+
     private static void cardSignature(Context context){
         QuoteCard card=new QuoteCard(context,"A test quote","Source");
         int w=IllustratedCard.W,h=IllustratedCard.H;
@@ -229,6 +272,13 @@ public final class ShelfTransferTest extends Instrumentation {
                     if(background==0xff1a273d?ratio>=4.5f:ratio<=1/4.5f)readable++;
                 }
                 check(readable>900,"contrasting wordmark in the bottom right");
+                if(background!=0xff808080){
+                    // Inside the feathered area, just past the last letter.
+                    int tint=photo.getPixel(w-35,h-57);
+                    check(Math.abs(Color.red(tint)-Color.red(background))<=2&&
+                        Math.abs(Color.green(tint)-Color.green(background))<=2&&
+                        Math.abs(Color.blue(tint)-Color.blue(background))<=2,"signature follows the photo colour");
+                }
             }
         }finally{photo.recycle();}
     }

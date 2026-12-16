@@ -80,11 +80,13 @@ public class ReaderActivity extends Surface {
     private ReadingPageTurn pageTurn;
     private static final int PANEL_COLOR=0xff20272e;
     private static final int BOOKMARK_SELECTION_ACTION=0x52444558;
-    private int pageTone=PAPER,coverColor=PANEL_COLOR,statusInset;
+    private int pageTone=PAPER,coverColor=PANEL_COLOR,statusInset,navigationInset;
     private boolean menuExpanded,readerLaunched,readerReady,readerCanScroll,hideStatusBar,hideNavigationBar,leaving;
     private SelectionToolbar selectionToolbar;
     private ActionMode readingSelection;
     private boolean readerForeground;
+    private boolean sampleWarningPending;
+    private Thread sampleCheck;
     private String readingBackupRevision;
     private ActionMode selectionOnTouchDown;
     private float selectionStartX,selectionStartY;
@@ -171,6 +173,7 @@ public class ReaderActivity extends Surface {
                 Uri uri=r.getUrl();
                 if(r.isForMainFrame() && "https".equals(uri.getScheme()) && HOST.equals(uri.getHost())){
                     if("/reader-ready".equals(uri.getPath())){
+                        if(!readerReady)checkFirstSampleOpen();
                         readingStatus.opened(book.identity,"1".equals(uri.getQueryParameter("known")));
                         readerCanScroll="1".equals(uri.getQueryParameter("scrollable"));
                         android.util.Log.d("pochitay","Reader ready in "+(SystemClock.uptimeMillis()-openedAt)+" ms"+
@@ -263,7 +266,7 @@ public class ReaderActivity extends Surface {
             }
             @Override public void onPageFinished(WebView view,String url){
                 if(url.startsWith(ROOT+"/reader.html")){
-                    syncStatusInset();
+                    syncReadingInsets();
                     paintCoverTheme();
                     syncReadingOptions();
                 }
@@ -336,10 +339,56 @@ public class ReaderActivity extends Surface {
             }
         });
     }
+    private void checkFirstSampleOpen(){
+        Boolean known=BookBadges.cached(this,book,readingStatus);
+        BookBadges.opened(this,book);
+        if(known!=null){
+            if(known){sampleWarningPending=true;showSampleWarning();}
+            return;
+        }
+        // ACTION_VIEW and shortcuts can bypass library binding entirely.
+        Context context=getApplicationContext();
+        Book source=book;
+        sampleCheck=new Thread(()->{
+            try{
+                if(BookSample.detect(context,source,CatalogRules.load(context)))runOnUiThread(()->{
+                    sampleWarningPending=true;
+                    showSampleWarning();
+                });
+            }catch(Exception unavailable){ /* Never block reading on the sample check. */ }
+        },"book-sample");
+        sampleCheck.start();
+    }
+    private void showSampleWarning(){
+        if(!sampleWarningPending||!readerForeground||leaving||isFinishing()||isDestroyed()||
+                openingBook.getVisibility()==View.VISIBLE)return;
+        sampleWarningPending=false;
+        FrameLayout root=(FrameLayout)readerSurface;
+        TextView warning=new TextView(this);
+        warning.setText(R.string.demo_warning);
+        warning.setTextSize(15);
+        warning.setTypeface(appearance.typeface,Typeface.BOLD);
+        warning.setGravity(android.view.Gravity.CENTER);
+        warning.setTextColor(Color.WHITE);
+        warning.setPadding(dp(16),dp(10),dp(16),dp(10));
+        android.graphics.drawable.GradientDrawable pill=new android.graphics.drawable.GradientDrawable();
+        pill.setColor(0xffb52c32);
+        pill.setCornerRadius(dp(14));
+        warning.setBackground(pill);
+        warning.setElevation(dp(4));
+        warning.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
+        FrameLayout.LayoutParams params=new FrameLayout.LayoutParams(-2,-2,
+            android.view.Gravity.BOTTOM|android.view.Gravity.CENTER_HORIZONTAL);
+        params.setMargins(dp(16),0,dp(16),navigationInset+dp(32));
+        root.addView(warning,params);
+        warning.postDelayed(()->warning.animate().alpha(0).setDuration(150)
+            .withEndAction(()->root.removeView(warning)).start(),2350);
+    }
     private void revealBookFrame(){
         if(isDestroyed()||isFinishing()||openingBook.getVisibility()!=View.VISIBLE)return;
         openingBook.removeCallbacks(openingTimeout);
         openingBook.setVisibility(View.GONE);
+        showSampleWarning();
         web.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_AUTO);
         web.postInvalidateOnAnimation();
         requestFrameCheck();
@@ -361,11 +410,11 @@ public class ReaderActivity extends Surface {
             !isFinishing()&&!isDestroyed()&&openingBook.getVisibility()!=View.VISIBLE;
     }
     private void copyReaderFrame(long generation,boolean confirm){
-        if(!canCheckFrame(generation)||web.getWidth()<=0||web.getHeight()<=statusInset)return;
+        if(!canCheckFrame(generation)||web.getWidth()<=0||web.getHeight()<=statusInset+navigationInset)return;
         int[] location=new int[2];
         web.getLocationInWindow(location);
         Rect bounds=new Rect(location[0],location[1]+statusInset,
-            location[0]+web.getWidth(),location[1]+web.getHeight());
+            location[0]+web.getWidth(),location[1]+web.getHeight()-navigationInset);
         Bitmap sample=Bitmap.createBitmap(32,64,Bitmap.Config.ARGB_8888);
         try{
             PixelCopy.request(getWindow(),bounds,sample,result->{
@@ -477,28 +526,34 @@ public class ReaderActivity extends Surface {
     private void configureReaderInsets(View root,boolean recreated,String orientation){
         root.setBackgroundColor(pageTone);
         getWindow().setStatusBarColor(Color.TRANSPARENT);
-        getWindow().setNavigationBarColor(pageTone);
-        if(Build.VERSION.SDK_INT>=29)getWindow().setStatusBarContrastEnforced(false);
+        getWindow().setNavigationBarColor(Color.TRANSPARENT);
+        if(Build.VERSION.SDK_INT>=29){
+            getWindow().setStatusBarContrastEnforced(false);
+            getWindow().setNavigationBarContrastEnforced(false);
+        }
         applySystemBars();
         paintStatusIcons();
         root.setOnApplyWindowInsetsListener((view,insets)->{
-            int top;
+            int top,bottom;
             if(Build.VERSION.SDK_INT>=30){
                 int cutout=WindowInsets.Type.displayCutout();
                 Insets padding=insets.getInsetsIgnoringVisibility(hideNavigationBar?cutout:cutout|WindowInsets.Type.navigationBars());
-                view.setPadding(padding.left,0,padding.right,padding.bottom);
+                view.setPadding(padding.left,0,padding.right,0);
+                bottom=padding.bottom;
                 top=insets.getInsetsIgnoringVisibility(hideStatusBar?cutout:cutout|WindowInsets.Type.statusBars()).top;
             }else{
                 android.view.DisplayCutout cutout=Build.VERSION.SDK_INT>=28?insets.getDisplayCutout():null;
                 view.setPadding(hideNavigationBar?(cutout==null?0:cutout.getSafeInsetLeft()):insets.getStableInsetLeft(),0,
-                    hideNavigationBar?(cutout==null?0:cutout.getSafeInsetRight()):insets.getStableInsetRight(),
-                    hideNavigationBar?(cutout==null?0:cutout.getSafeInsetBottom()):insets.getStableInsetBottom());
+                    hideNavigationBar?(cutout==null?0:cutout.getSafeInsetRight()):insets.getStableInsetRight(),0);
+                bottom=hideNavigationBar?(cutout==null?0:cutout.getSafeInsetBottom()):insets.getStableInsetBottom();
                 top=hideStatusBar?(cutout==null?0:cutout.getSafeInsetTop()):insets.getStableInsetTop();
             }
-            if(top!=statusInset){
+            // Paper extends under the bars. Only text and controls need safe insets.
+            if(top!=statusInset||bottom!=navigationInset){
                 statusInset=top;
+                navigationInset=bottom;
                 pageTurn.clear();
-                if(readerLaunched)syncStatusInset();
+                if(readerLaunched)syncReadingInsets();
             }
             startReader(recreated,orientation);
             return insets;
@@ -517,8 +572,8 @@ public class ReaderActivity extends Surface {
         readerLaunched=true;
         loadReader(recreated,orientation);
     }
-    private void syncStatusInset(){
-        web.evaluateJavascript("globalThis.setReadingInset?.("+statusInset+")",null);
+    private void syncReadingInsets(){
+        web.evaluateJavascript("globalThis.setReadingInset?.("+statusInset+","+navigationInset+")",null);
     }
     private void loadReader(boolean recreated,String orientation){
         styleKey=ReadingStyles.key(book,"");
@@ -542,7 +597,7 @@ public class ReaderActivity extends Surface {
             Uri.encode(new JSONArray(nextTitles==null?Collections.emptyList():nextTitles).toString())+"&"+
             (readingStatus.isRead(book.identity)?"1":"0")+"&"+preparedKey+"&"+revision+"&"+
             (getIntent().getBooleanExtra("hasBookTitle",false)?"1":"0")+"&"+
-            (ReadingDates.complete(readingStatus.dates(book.identity))?"1":"0")+"&"+Uri.encode(queued==null?"":queued));
+            (ReadingDates.complete(readingStatus.dates(book.identity))?"1":"0")+"&"+Uri.encode(queued==null?"":queued)+"&"+navigationInset);
     }
     private String fileRevision(){
         if(book.isDocument())return "";
@@ -649,7 +704,7 @@ public class ReaderActivity extends Surface {
             if(first==null||last==null)return;
             float top=Float.parseFloat(first),bottom=Float.parseFloat(last);
             if(Math.abs(direction)==1&&Math.abs(edge)==1&&Float.isFinite(top)&&Float.isFinite(bottom))
-                pageTurn.start(direction,edge,top,bottom);
+                pageTurn.start(direction,edge,top,bottom,"1".equals(uri.getQueryParameter("full")));
         }catch(NumberFormatException ignored){}
     }
     private void finishPageTurn(Uri uri){
@@ -694,7 +749,7 @@ public class ReaderActivity extends Surface {
         int bar=menuExpanded&&coverColor!=PANEL_COLOR?ReadingAppearance.mix(pageTone,coverColor,.12f):pageTone;
         boolean light=darkIcons(bar),lightNavigation=darkIcons(pageTone);
         readerSurface.setBackgroundColor(pageTone);
-        getWindow().setNavigationBarColor(pageTone);
+        getWindow().setNavigationBarColor(Color.TRANSPARENT);
         if(Build.VERSION.SDK_INT>=30){
             WindowInsetsController insets=getWindow().getInsetsController();
             int mask=WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS|WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS;
@@ -935,6 +990,7 @@ public class ReaderActivity extends Surface {
         super.onResume();
         refreshAppearance();
         readerForeground=true;
+        showSampleWarning();
         syncReadingClock();
         openingSettings=false;
         if(brightness!=null)brightness.restore();
@@ -995,6 +1051,7 @@ public class ReaderActivity extends Surface {
         }
     }
     @Override protected void onDestroy(){
+        if(sampleCheck!=null)sampleCheck.interrupt();
         frameCheckGeneration++;
         frameChecks.removeCallbacksAndMessages(this);
         openingBook.removeCallbacks(openingTimeout);

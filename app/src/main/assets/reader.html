@@ -3,7 +3,9 @@
 <meta http-equiv="Content-Security-Policy" content="default-src 'self' blob: data:; script-src 'self'; style-src 'self' 'unsafe-inline'; object-src 'none'; base-uri 'none'; form-action 'none';">
 <title>Tapex</title><link rel="stylesheet" href="./reader.css"><style id="interface-font"></style></head>
 <body class="reading">
-<main id="stage" data-i18n-aria-label="book_text"><p id="loading" role="status" data-i18n="opening_book"></p></main>
+<div id="turn-viewport" inert aria-hidden="true"><div id="turn-sheet"></div></div>
+<div id="turn-shade" aria-hidden="true"></div>
+<div id="leaf"><main id="stage" data-i18n-aria-label="book_text"><p id="loading" role="status" data-i18n="opening_book"></p></main></div>
 <div id="passage-selection" hidden>
 <button type="button" class="selection-handle" data-selection-edge="start" data-i18n-aria-label="selection_start"></button>
 <button type="button" class="selection-handle" data-selection-edge="end" data-i18n-aria-label="selection_end"></button>

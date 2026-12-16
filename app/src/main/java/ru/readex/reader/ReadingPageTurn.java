@@ -17,9 +17,11 @@ final class ReadingPageTurn extends View {
     private final WebView web;
     private final Paint paint=new Paint(Paint.ANTI_ALIAS_FLAG|Paint.FILTER_BITMAP_FLAG);
     private final Runnable expire=this::clear;
-    private Bitmap previous, incoming;
+    private Bitmap previous;
+    private LinearGradient shadow;
+    private float shadowWidth;
     private ValueAnimator animation;
-    private int sequence,active,edge,topInset;
+    private int sequence,active,edge,topInset,textBottom;
     private float progress;
 
     ReadingPageTurn(ReaderActivity activity,FrameLayout root,WebView web){
@@ -30,10 +32,11 @@ final class ReadingPageTurn extends View {
         root.addView(this,new FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT,0));
     }
 
-    void start(int direction,int edge,float top,float bottom){
+    void start(int direction,int edge,float top,float bottom,boolean full){
         if(active!=0||web.getWidth()<=0||web.getHeight()<=0)return;
         topInset=Math.round(web.getHeight()*Math.max(0f,Math.min(1f,top)));
-        int height=Math.round(web.getHeight()*Math.max(0f,Math.min(1f,bottom)))-topInset;
+        textBottom=Math.round(web.getHeight()*Math.max(0f,Math.min(1f,bottom)))-topInset;
+        int height=full?web.getHeight():textBottom;
         int token=++sequence;
         previous=height>0?snapshot(height):null;
         if(previous==null){
@@ -41,6 +44,8 @@ final class ReadingPageTurn extends View {
             return;
         }
         this.edge=edge;
+        shadowWidth=edge*16*getResources().getDisplayMetrics().density;
+        shadow=new LinearGradient(0,0,shadowWidth,0,0x55000000,0x00000000,Shader.TileMode.CLAMP);
         active=token;
         progress=0;
         FrameLayout.LayoutParams layout=(FrameLayout.LayoutParams)getLayoutParams();
@@ -59,7 +64,6 @@ final class ReadingPageTurn extends View {
         web.postVisualStateCallback(token,new WebView.VisualStateCallback(){
             @Override public void onComplete(long requestId){
                 if(active!=token||previous==null)return;
-                incoming=snapshot(previous.getHeight());
                 animation=ValueAnimator.ofFloat(0f,1f);
                 animation.setDuration(235);
                 animation.setInterpolator(new DecelerateInterpolator(1.35f));
@@ -89,28 +93,37 @@ final class ReadingPageTurn extends View {
         super.onDraw(canvas);
         if(previous==null)return;
         float width=previous.getWidth(),height=previous.getHeight();
-        float position=edge*(1f-progress)*width;
+        float position=-edge*progress*width;
+        float boundary=edge>0?width+position:position;
+        // The text slides off. The progress bar stays aligned with the live
+        // one underneath, with the same moving boundary across both.
         canvas.save();
-        if(animation!=null){
-            if(edge>0)canvas.clipRect(0,0,position,height);
-            else canvas.clipRect(width+position,0,width,height);
-        }
-        canvas.drawBitmap(previous,0,0,paint);
+        canvas.clipRect(0,0,width,textBottom);
+        canvas.drawBitmap(previous,position,0,paint);
         canvas.restore();
-        if(incoming==null)return;
-        float boundary=edge>0?position:width+position;
-        float shadow=edge>0?boundary-9:boundary+9;
-        paint.setShader(new LinearGradient(shadow,0,boundary,0,0x00000000,0x64000000,Shader.TileMode.CLAMP));
-        canvas.drawRect(Math.min(shadow,boundary),0,Math.max(shadow,boundary),height,paint);
+        if(textBottom<height){
+            canvas.save();
+            canvas.clipRect(edge>0?0:boundary,textBottom,edge>0?boundary:width,height);
+            canvas.drawBitmap(previous,0,0,paint);
+            canvas.restore();
+        }
+        if(progress<=0f)return;
+        paint.setColor(Math.round(76*(1f-progress))<<24);
+        canvas.drawRect(edge>0?boundary:0,0,edge>0?width:boundary,height,paint);
+        paint.setColor(0xff000000);
+        canvas.save();
+        canvas.translate(boundary,0);
+        paint.setShader(shadow);
+        canvas.drawRect(Math.min(shadowWidth,0),0,Math.max(shadowWidth,0),height,paint);
         paint.setShader(null);
-        canvas.drawBitmap(incoming,position,0,paint);
+        canvas.restore();
     }
 
     void clear(){
         removeCallbacks(expire);
         active=0;
         if(animation!=null){animation.removeAllListeners();animation.cancel();animation=null;}
-        previous=null;incoming=null;
+        previous=null;
         setVisibility(GONE);
     }
 }

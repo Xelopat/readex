@@ -25,8 +25,9 @@ export function visibleLineAnchor(doc,top,bottom,direction){
             letter.setStart(node,offset)
             letter.setEnd(node,offset+1)
             const rect=letter.getBoundingClientRect()
-            // Font metrics can extend beyond the visible glyphs at the viewport edge.
-            const tolerance=Math.max(.5,rect.height*.22)
+            // Allow rounding of the chapter offset, but never count a clipped
+            // line as read just because most of its height is visible.
+            const tolerance=.5
             if(rect.width&&rect.top>=top-tolerance&&rect.bottom<=bottom+tolerance&&y>=rect.top&&y<rect.bottom){
                 letter.collapse(true)
                 return letter
@@ -34,6 +35,26 @@ export function visibleLineAnchor(doc,top,bottom,direction){
         }
     }
     return null
+}
+
+// The edge line belongs to the page being left. For a forward turn, put
+// it at the bottom and advance. For a backward turn, put it at the top
+// and go back. A partially visible line thus stays on the destination.
+export async function turnPastVisibleLine(renderer,anchor,boundary){
+    if(boundary.alignment==null){
+        if(!await renderer.alignPageAt(anchor,-boundary.direction,true))return false
+        // Cache before turning: the destination may be a different chapter.
+        boundary.alignment=renderer.pageAlignment
+    }else{
+        if(boundary.alignment!==renderer.pageAlignment){
+            renderer.setPageAlignment(boundary.alignment)
+            renderer.render()
+        }
+        await renderer.scrollToAnchor(anchor)
+    }
+    if(boundary.direction>0)await renderer.next()
+    else await renderer.prev()
+    return true
 }
 
 export function fastScrollReturn(surface,snapshot,remember,{threshold=()=>2,now=()=>performance.now()}={}){

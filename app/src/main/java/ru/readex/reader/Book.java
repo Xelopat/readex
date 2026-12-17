@@ -108,7 +108,7 @@ class Book {
             case "application/vnd.amazon.ebook":return "azw";
             case "application/x-mobi8-ebook":return "azw3";
             case "image/vnd.djvu":case "image/x-djvu":return "djvu";
-            case "application/vnd.comicbook+zip":case "application/x-cbz":return "cbz";
+            case "application/cbz":case "application/vnd.comicbook+zip":case "application/x-cbz":return "cbz";
             case "application/vnd.comicbook-rar":case "application/x-cbr":return "cbr";
             case "application/vnd.ms-htmlhelp":return "chm";
             case "application/vnd.rar":case "application/x-rar-compressed":return "rar";

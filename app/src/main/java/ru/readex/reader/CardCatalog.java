@@ -29,7 +29,17 @@ import javax.net.ssl.HttpsURLConnection;
 final class CardCatalog {
     enum Album {
         COZY("book-cozy","quote-backgrounds.json",R.string.card_cozy,R.drawable.card_cozy),
-        NATURE("nature","quote-backgrounds-nature.json",R.string.card_nature,R.drawable.card_nature);
+        NATURE("nature","quote-backgrounds-nature.json",R.string.card_nature,R.drawable.card_nature),
+        NIGHT("night","quote-backgrounds-night.json",R.string.card_night,R.drawable.card_night),
+        MINIMAL("minimal","quote-backgrounds-minimal.json",R.string.card_minimal,R.drawable.card_minimal),
+        SUNSETS("sunsets","quote-backgrounds-sunsets.json",R.string.card_sunsets,R.drawable.card_sunsets),
+        ROMANCE("romance","quote-backgrounds-romance.json",R.string.card_romance,R.drawable.card_romance),
+        SEA("sea","quote-backgrounds-sea.json",R.string.card_sea,R.drawable.card_sea),
+        MELANCHOLY("melancholy","quote-backgrounds-melancholy.json",R.string.card_melancholy,R.drawable.card_melancholy),
+        BOTANICAL("botanical","quote-backgrounds-botanical.json",R.string.card_botanical,R.drawable.card_botanical),
+        ANIMALS("animals","quote-backgrounds-animals.json",R.string.card_animals,R.drawable.card_animals),
+        CITY("city","quote-backgrounds-city.json",R.string.card_city,R.drawable.card_city),
+        FANTASY("fantasy","quote-backgrounds-fantasy.json",R.string.card_fantasy,R.drawable.card_fantasy);
 
         final String id,asset;
         final int title,icon;

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import {linkReadingContent,readBinding,relinkReading} from '../../app/src/main/assets/reading-backup.js'
+import {linkReadingContent,readBinding,relinkReading,prepareMetadataEdit} from '../../app/src/main/assets/reading-backup.js'
 
 const oldId='11111111-2222-3333-4444-555555555555'
 const newId='11111111-2222-3333-4444-666666666666'
@@ -19,6 +19,35 @@ class Storage extends Map {
     setItem(key,value){this.set(key,String(value))}
     removeItem(key){this.delete(key)}
 }
+
+test('verified metadata edits preserve the position, elapsed time and notes through multiple saves',()=>{
+    for(const entry of ['','book.fb2']){
+        const key=oldKey+(entry?':'+entry:'')
+        const storage=new Storage()
+        linkReadingContent(storage,key,oldHash)
+        write(storage,key,anchor)
+        write(storage,'bookmarks:'+key,[note])
+        write(storage,'elapsed:'+key,2300)
+        const last='c'.repeat(64)
+        assert.ok(prepareMetadataEdit(storage,oldId,entry,oldHash,newHash))
+        assert.ok(prepareMetadataEdit(storage,oldId,entry,newHash,last))
+        linkReadingContent(storage,key,last)
+        assert.deepEqual(read(storage,key),anchor)
+        assert.deepEqual(read(storage,'bookmarks:'+key),[note])
+        assert.equal(read(storage,'elapsed:'+key),2300)
+        assert.equal(storage.getItem('reading-source:'+oldHash),null)
+        assert.equal(storage.getItem('metadata-change:'+key),null)
+    }
+})
+
+test('an aborted metadata save never authorizes an unrelated file at the same path',()=>{
+    const storage=new Storage()
+    linkReadingContent(storage,oldKey,oldHash)
+    write(storage,oldKey,anchor)
+    prepareMetadataEdit(storage,oldId,'',oldHash,newHash)
+    linkReadingContent(storage,oldKey,'d'.repeat(64))
+    assert.equal(storage.getItem(oldKey),null)
+})
 
 test('a renamed file resumes the original anchor and merges annotations without duplicates',()=>{
     const storage=new Storage()

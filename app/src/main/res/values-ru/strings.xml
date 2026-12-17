@@ -39,13 +39,37 @@
     <string name="net_settings_hint">Включите каталоги для общего поиска. Нажмите на название, чтобы открыть библиотеку отдельно.</string>
     <string name="net_hint">Название или автор</string>
     <string name="net_source_count">Библиотек для поиска — %1$d</string>
-    <string name="net_wait">Ответили библиотеки · %1$d из %2$d</string>
-    <string name="net_matches">Найдено · %1$d</string>
+    <string name="net_wait">Проверено библиотек: %1$d из %2$d</string>
+    <string name="net_matches">Книг найдено: %1$d</string>
     <string name="net_none">Ничего не найдено. Попробуйте другое название или имя автора.</string>
     <string name="net_check_sources">Пока ничего не найдено. Проверьте библиотеки ниже.</string>
     <string name="net_no_sources">Включите библиотеки для поиска в настройках справа.</string>
     <string name="net_browse_only">Поиск недоступен · Открыть каталог</string>
-    <string name="net_retry_source">Нет ответа · Повторить поиск</string>
+    <string name="net_retry_source">%1$s. Повторить</string>
+    <string name="net_timeout">Время ожидания истекло</string>
+    <string name="net_overloaded">Сервер перегружен</string>
+    <string name="net_rate_limit">Слишком много запросов</string>
+    <string name="net_denied">Доступ запрещён</string>
+    <string name="net_not_found">Каталог не найден</string>
+    <string name="net_unavailable">Библиотека недоступна</string>
+    <string name="net_http_short">Ошибка сервера %1$d</string>
+    <string name="net_tls_short">Ошибка защищённого соединения</string>
+    <string name="net_invalid_response">Не удалось прочитать каталог</string>
+    <string name="cover_online">Найти в сети</string>
+    <string name="cover_searching">Ищем обложку…</string>
+    <string name="cover_missing">Подходящей обложки не нашлось</string>
+    <string name="cover_sources_off">Включите Fantasy Worlds или CoolLib в сетевых библиотеках</string>
+    <string name="cover_results">Обложки</string>
+    <string name="cover_replace">Заменить</string>
+    <string name="edit_multiple">Сохранить изменения в файлах выбранных книг (%1$d)?</string>
+    <string name="edit_writing">Сохраняем изменения…</string>
+    <string name="edit_cannot_write">Не удалось изменить файл</string>
+    <string name="edit_local_option">Файлов без изменений — %1$d. Формат, защита или доступ к файлу могут мешать записи. Сохранить эти правки только в Tapex?</string>
+    <string name="edit_local">Только в Tapex</string>
+    <string name="edit_in_file">«Сохранить» изменит сам файл книги.</string>
+    <string name="edit_local_hint">Прямая запись недоступна. Правки можно сохранить в Tapex.</string>
+    <string name="edit_volume_series">Укажите серию для этого тома</string>
+    <string name="cover_lookup_confirm">Найти</string>
     <string name="net_source">Из сетевой библиотеки</string>
     <string name="net_newest">Недавно добавленные</string>
     <string name="net_back">Назад</string>
@@ -219,7 +243,7 @@
     <string name="year_time">Время чтения</string>
     <string name="year_days">Дней с книгой</string>
     <string name="year_books">Книг прочитано</string>
-    <string name="year_brand">Tapex Reader</string>
+    <string name="year_brand">tapex</string>
     <string name="year_hours">%1$d ч %2$02d мин</string>
     <string name="year_minutes">%1$d мин</string>
     <string name="year_short">Меньше минуты</string>
@@ -236,6 +260,16 @@
     <string name="year_window">Кот у окна</string>
     <string name="card_cozy">Книжный уют</string>
     <string name="card_nature">Природа</string>
+    <string name="card_night">Ночь и звёзды</string>
+    <string name="card_minimal">Минимализм</string>
+    <string name="card_sunsets">Закаты и рассветы</string>
+    <string name="card_romance">Любовь и романтика</string>
+    <string name="card_sea">Море и океан</string>
+    <string name="card_melancholy">Меланхолия</string>
+    <string name="card_botanical">Цветы и ботаника</string>
+    <string name="card_animals">Животные</string>
+    <string name="card_city">Город</string>
+    <string name="card_fantasy">Фэнтези и магия</string>
     <string name="card_pack_get">Скачать (%1$d) — %2$s</string>
     <string name="card_photos">Свои фото</string>
     <string name="card_pack_loading">Загрузка %1$d из %2$d</string>
@@ -272,9 +306,17 @@
     <string name="auto_backup_change">Сменить папку</string>
     <string name="auto_backup_disable">Отключить автокопии</string>
     <string name="auto_backup_unavailable">Не удалось изменить настройки автокопий. Попробуй ещё раз.</string>
+    <string name="net_wiki">Викитека</string>
+    <string name="net_wiki_hint">Русскоязычные произведения в EPUB</string>
+    <string name="net_tolstoy_hint">Полное собрание сочинений Льва Толстого</string>
+    <string name="net_more_books">Показать ещё книги</string>
+    <string name="net_fantasy_hint">Фантастика и фэнтези</string>
+    <string name="net_coollib_hint">ЛитРПГ, фантастика, манга и другие жанры</string>
     <string-array name="app_release_notes">
-        <item>В галерее появился набор «Природа» с 12 фонами для цитат и итогов года. Подпись Tapex Reader стала чуть прозрачнее.</item>
-        <item>Под значком папки появился общий поиск по Lib.ru, Project Gutenberg, OPDS и Calibre. Чтобы выбрать библиотеки, нажмите шестерёнку рядом с поиском.</item>
+        <item>Свайпы в больших FB2 меньше нагружают процессор. При перемотке виден текст других томов.</item>
+        <item>Можно сменить издание книги или объединить копии с выбором места чтения.</item>
+        <item>В галерее появился набор «Природа» с 12 фонами для цитат и итогов года. На карточках теперь компактная подпись «tapex».</item>
+        <item>Источники поиска можно настроить через шестерёнку.</item>
         <item>Новый вид словаря и открыток с цитатами. Поиск в Викисловаре только по кнопке.</item>
         <item>При перелистывании после прокрутки последняя полная строка больше не повторяется. Короткий свайп и движение обратно отменяют переход.</item>
         <item>В наборе «Книжный уют» у каждого из 12 фонов своя палитра.</item>
@@ -285,8 +327,6 @@
         <item>В настройках чтения можно сохранять профили оформления и настраивать текст и фон отдельно для каждой книги.</item>
         <item>Оглавление показывает текущую главу. После перехода меню скрывается.</item>
         <item>Полка подстраивается под размер шрифта. У книг без обложки появились название и автор.</item>
-        <item>Перед отправкой и переносом видно, сколько книг и файлов выбрано.</item>
-        <item>При восстановлении из ZIP одна цитата в двух копиях книги больше не дублируется.</item>
     </string-array>
     <string name="launcher_icon">Значок приложения</string>
     <string name="launcher_icon_bookshelf">Корешки</string>
@@ -706,4 +746,28 @@
     <string name="text_selection_help">Перетаскивай действия между разделами. В книге панель можно сдвинуть за точки слева. Если кнопки не помещаются, листай их вбок.</string>
     <string name="text_selection_empty">%1$s · Перетащите сюда</string>
     <string name="text_selection_swap">Поменять местами</string>
+    <string name="edition_change">Сменить издание</string>
+    <string name="edition_source">Какую копию заменить?</string>
+    <string name="edition_find">Название, автор или файл</string>
+    <string name="edition_choose">Выберите другое издание</string>
+    <string name="edition_primary">Какой файл оставить основным?</string>
+    <string name="edition_merge">Объединить копии</string>
+    <string name="edition_compare">Сверяем файлы и закладки…</string>
+    <string name="edition_apply">Переносим данные…</string>
+    <string name="edition_error">Не удалось сверить книги. Проверьте доступ к файлам и откройте их в Tapex перед повторной попыткой.</string>
+    <string name="edition_unsupported">Выберите другой текстовый файл книги.</string>
+    <string name="edition_target">Основной файл</string>
+    <string name="edition_other">В архив</string>
+    <string name="edition_notes">Закладок и заметок — %1$d</string>
+    <string name="edition_total">После объединения — %1$d</string>
+    <string name="edition_missing">Без точной привязки — %1$d. Текст заметок и цитат сохранится. Закладки без текста останутся в прежней книге.</string>
+    <string name="edition_position">Где продолжить чтение?</string>
+    <string name="edition_found">Место чтения найдено в новом издании</string>
+    <string name="edition_not_found">Однозначно найти прежнюю строку не удалось. Место чтения в новом издании останется прежним.</string>
+    <string name="edition_start">С начала</string>
+    <string name="edition_saved">Сохранённое место</string>
+    <string name="edition_archive">Группы и очередь перейдут к основному файлу. Остальные файлы останутся на устройстве в архиве Tapex.</string>
+    <string name="edition_switch">Сменить</string>
+    <string name="edition_confirm">Объединить</string>
+    <string name="edition_empty">Подходящих книг в библиотеке нет. Можно выбрать файл на устройстве.</string>
 </resources>

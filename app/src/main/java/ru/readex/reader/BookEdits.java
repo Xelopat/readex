@@ -51,8 +51,22 @@ final class BookEdits {
     }
 
     boolean hasAny(Collection<String> identities){
-        for(String identity:identities)if(preferences.contains(identity))return true;
+        for(String identity:identities){
+            JSONObject data=fields(identity);
+            if(data.has("title")||data.has("author")||data.has("series"))return true;
+        }
         return false;
+    }
+
+    // A cross-author grouping key belongs to Tapex. All bibliographic fields
+    // that reached the file must be read back from it after a rescan.
+    void persisted(String identity,String key,boolean seriesOnly){
+        JSONObject data=seriesOnly?fields(identity):new JSONObject();
+        data.remove("series");data.remove("volume");data.remove("seriesKey");
+        try{if(!key.isEmpty())data.put("seriesKey",key);}
+        catch(JSONException impossible){throw new AssertionError(impossible);}
+        if(data.length()==0)preferences.edit().remove(identity).apply();
+        else preferences.edit().putString(identity,data.toString()).apply();
     }
 
     void save(Collection<String> identities,String title,String author,String series,double volume,String seriesKey){

@@ -253,15 +253,15 @@ abstract class IllustratedCard extends View {
 
     private Bitmap signatureMask(){
         Paint label=new Paint(Paint.ANTI_ALIAS_FLAG);
-        label.setTextSize(34);
+        label.setTextSize(32);
         String name=getContext().getString(R.string.year_brand);
-        int start=54;
+        int start=46;
         label.setTypeface(LABEL);
         int width=start+4+(int)Math.ceil(label.measureText(name));
         Bitmap mask=Bitmap.createBitmap(width,54,Bitmap.Config.ALPHA_8);
         Canvas canvas=new Canvas(mask);
         Drawable books=getContext().getDrawable(R.drawable.pochitay_bookshelf_foreground).mutate();
-        books.setBounds(-20,-12,58,66);
+        books.setBounds(-17,-7,51,61);
         books.draw(canvas);
         float baseline=27-(label.ascent()+label.descent())/2;
         canvas.drawText(name,start,baseline,label);

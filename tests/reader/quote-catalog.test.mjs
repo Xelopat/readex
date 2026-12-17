@@ -3,9 +3,19 @@ import assert from 'node:assert/strict'
 import { readFileSync, readdirSync } from 'node:fs'
 import { createHash } from 'node:crypto'
 
-for (const [category, asset] of [
-    ['book-cozy', 'quote-backgrounds.json'],
-    ['nature', 'quote-backgrounds-nature.json'],
+for (const [category, asset, count] of [
+    ['book-cozy', 'quote-backgrounds.json', 12],
+    ['nature', 'quote-backgrounds-nature.json', 12],
+    ['night', 'quote-backgrounds-night.json', 10],
+    ['minimal', 'quote-backgrounds-minimal.json', 10],
+    ['sunsets', 'quote-backgrounds-sunsets.json', 8],
+    ['romance', 'quote-backgrounds-romance.json', 8],
+    ['sea', 'quote-backgrounds-sea.json', 8],
+    ['melancholy', 'quote-backgrounds-melancholy.json', 8],
+    ['botanical', 'quote-backgrounds-botanical.json', 6],
+    ['animals', 'quote-backgrounds-animals.json', 8],
+    ['city', 'quote-backgrounds-city.json', 6],
+    ['fantasy', 'quote-backgrounds-fantasy.json', 6],
 ]) {
     const base = new URL('../../server/quote-backgrounds/' + category + '/', import.meta.url)
     const packed = new URL('../../app/src/main/assets/' + asset, import.meta.url)
@@ -16,7 +26,7 @@ for (const [category, asset] of [
         assert.deepEqual(JSON.parse(readFileSync(packed)), catalog)
         assert.equal(catalog.category, category)
         assert.equal(catalog.baseUrl, 'https://tapex.xelopat.ru/quote-backgrounds/' + category + '/')
-        assert.equal(catalog.backgrounds.length, 12)
+        assert.equal(catalog.backgrounds.length, count)
         const webps = readdirSync(base).filter(name => name.endsWith('.webp'))
         assert.deepEqual(catalog.backgrounds.map(item => item.file).sort(), webps.sort())
         const assets = readdirSync(new URL('.', packed), { recursive: true })
@@ -58,6 +68,7 @@ for (const [category, asset] of [
             assert.ok(item.leftPx >= 0 && item.leftPx + item.widthPx <= catalog.width)
             assert.ok(item.topPercent >= 0 && item.bottomPercent <= 100)
             assert.ok(item.bottomPercent - item.topPercent >= 55)
+            assert.ok(item.bottomPercent - item.topPercent <= 60)
         }
     })
 }

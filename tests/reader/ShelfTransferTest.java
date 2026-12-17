@@ -38,17 +38,99 @@ public final class ShelfTransferTest extends Instrumentation {
             });
             runOnMainSync(selection);
             selection.get();
+            BookFileEditTest.run(getTargetContext());
+            editions(getTargetContext());
             sampleNotices();
             networkCatalogs(getTargetContext());
+            searchAndComics(getTargetContext());
             combinedSearch();
             catalogHashes(getTargetContext());
             test(getTargetContext());
-            result.putString("stream","PASS shelf order, copy counts, ZIP, renamed files, shortcut resolution, reading styles, reading filters, widget privacy, speech pauses, voice filtering, vocabulary, selection defaults, card signature, OPDS, Calibre and catalog digests");
+            result.putString("stream","PASS shelf order, copy counts, edition matching, duplicate merge, file edits, ZIP, renamed files, shortcut resolution, reading styles, reading filters, widget privacy, speech pauses, voice filtering, vocabulary, selection defaults, card signature, OPDS, Calibre, Fantasy Worlds, CoolLib, wrapped CBZ and catalog digests");
             finish(-1,result);
         }catch(Throwable failure){
             result.putString("stream",android.util.Log.getStackTraceString(failure));
             finish(0,result);
         }
+    }
+    private void editions(Context context)throws Exception{
+        File root=Files.createTempDirectory(context.getCacheDir().toPath(),"edition").toFile();
+        String passage="У подножия горы начиналась длинная тропа, по которой герой шагал к морю.";
+        String line="Дверь открылась.";
+        String fb="<?xml version='1.0' encoding='utf-8'?><FictionBook xmlns='http://www.gribuser.ru/xml/fictionbook/2.0'><description><title-info><book-title>Тест</book-title></title-info></description><body><section><p>"+line+"</p><p>"+passage+"</p><p>"+line+"</p></section></body></FictionBook>";
+        java.util.concurrent.ExecutorService worker=java.util.concurrent.Executors.newSingleThreadExecutor();
+        try{
+            Book old=new Book("one.txt",new File(root,"one.txt").getPath());
+            Book newer=new Book("two.fb2",new File(root,"two.fb2").getPath());
+            Book third=new Book("three.fb2",new File(root,"three.fb2").getPath());
+            Book copy=new Book("copy.fb2",new File(root,"copy.fb2").getPath());
+            Files.write(new File(old.location).toPath(),passage.getBytes(UTF_8));
+            Files.write(new File(newer.location).toPath(),fb.getBytes(UTF_8));
+            Files.write(new File(third.location).toPath(),fb.replace("Тест","Тест 2").getBytes(UTF_8));
+            Files.write(new File(copy.location).toPath(),fb.getBytes(UTF_8));
+            JSONObject anchor=new JSONObject().put("index",0).put("offset",0);
+            org.json.JSONArray notes=new org.json.JSONArray();
+            for(String quote:Arrays.asList(passage,line))notes.put(new JSONObject().put("position",anchor).put("quote",quote));
+            JSONObject seed=new JSONObject().put("bookmarks:position:"+old.readerId(),notes);
+            java.util.concurrent.CompletableFuture<String> init=new java.util.concurrent.CompletableFuture<>();
+            runOnMainSync(()->ReadingBackup.importState(context,seed,init::complete));
+            check("true".equals(init.get(23,java.util.concurrent.TimeUnit.SECONDS)),"seed");
+            JSONObject preview=review(context,worker,newer,old,false,0);
+            check(preview.getInt("total")==2&&preview.getInt("missed")==1,"only the unique quote can be located "+preview);
+            JSONObject snapshot=editionSnapshot(context);
+            JSONObject located=snapshot.getJSONArray("bookmarks:position:"+newer.readerId()).getJSONObject(0);
+            check(located.has("highlightCfi"),"matched FB2 highlight");
+            JSONObject position=new JSONObject().put("position:"+newer.readerId(),located.getJSONObject("position"));
+            java.util.concurrent.CompletableFuture<String> saved=new java.util.concurrent.CompletableFuture<>();
+            runOnMainSync(()->ReadingBackup.importState(context,position,saved::complete));
+            check("true".equals(saved.get(23,java.util.concurrent.TimeUnit.SECONDS)),"set position");
+            JSONObject change=review(context,worker,third,newer,false,1);
+            check(change.getJSONArray("books").getJSONObject(1).getBoolean("position"),"find new reading position");
+            JSONObject merge=review(context,worker,copy,newer,true,1);
+            check(merge.getBoolean("exact"),"same file");
+            JSONObject end=editionSnapshot(context);
+            check(end.has("position:"+copy.readerId())&&end.has("position:"+third.readerId()),"reading positions");
+            check(end.getJSONArray("bookmarks:position:"+copy.readerId()).length()==2,"merged bookmarks");
+            check(!end.has("bookmarks:position:"+newer.readerId()),"single owner");
+            check(end.has("bookmarks:position:"+old.readerId()),"preserve original edition");
+            EditionSession[] stale=new EditionSession[1];
+            java.util.concurrent.CompletableFuture<JSONObject> ready=new java.util.concurrent.CompletableFuture<>();
+            runOnMainSync(()->stale[0]=new EditionSession(context,worker,Arrays.asList(newer,copy),true,ready::complete));
+            check(ready.get(40,java.util.concurrent.TimeUnit.SECONDS)!=null,"preview duplicate");
+            Files.write(new File(newer.location).toPath(),fb.replace("Тест","Тост").getBytes(UTF_8));
+            java.util.concurrent.CompletableFuture<Boolean> rejected=new java.util.concurrent.CompletableFuture<>();
+            runOnMainSync(()->stale[0].commit(1,rejected::complete));
+            check(!rejected.get(30,java.util.concurrent.TimeUnit.SECONDS),"reject changed book");
+            check(editionSnapshot(context).getJSONArray("bookmarks:position:"+copy.readerId()).length()==2,"no changes on rejection");
+            LibraryShelves shelves=new LibraryShelves(context);
+            shelves.addTo("QA editions",Collections.singletonList(old.identity));
+            shelves.toggle(LibraryShelves.QUEUE,Collections.singletonList(old.identity),false);
+            shelves.consolidate(Collections.singletonList(old.identity),newer.identity);
+            LibraryShelves stored=new LibraryShelves(context);
+            check(stored.archive.contains(old.identity)&&stored.groups.get("QA editions").contains(newer.identity)
+                &&stored.order(LibraryShelves.QUEUE).containsKey(newer.identity),"shelves");
+            stored.forget(Arrays.asList(old.identity,newer.identity));
+        }finally{
+            worker.shutdownNow();
+            for(File f:root.listFiles())f.delete();
+            root.delete();
+        }
+    }
+    private JSONObject editionSnapshot(Context context)throws Exception{
+        java.util.concurrent.CompletableFuture<String> result=new java.util.concurrent.CompletableFuture<>();
+        runOnMainSync(()->ReadingBackup.exportState(context,result::complete));
+        return new JSONObject(result.get(23,java.util.concurrent.TimeUnit.SECONDS));
+    }
+    private JSONObject review(Context context,java.util.concurrent.Executor worker,Book target,Book source,boolean exact,int choice)throws Exception{
+        EditionSession[] session=new EditionSession[1];
+        java.util.concurrent.CompletableFuture<JSONObject> result=new java.util.concurrent.CompletableFuture<>();
+        runOnMainSync(()->session[0]=new EditionSession(context,worker,Arrays.asList(target,source),exact,result::complete));
+        JSONObject info=result.get(40,java.util.concurrent.TimeUnit.SECONDS);
+        check(info!=null,"review "+target.name);
+        java.util.concurrent.CompletableFuture<Boolean> saved=new java.util.concurrent.CompletableFuture<>();
+        runOnMainSync(()->session[0].commit(choice,saved::complete));
+        check(saved.get(30,java.util.concurrent.TimeUnit.SECONDS),"commit "+target.name+" "+info);
+        return info;
     }
     private void combinedSearch() throws Exception {
         // Two independent feeds on loopback. A disabled feed must not receive the query.
@@ -99,6 +181,68 @@ public final class ShelfTransferTest extends Instrumentation {
         }
     }
 
+    private static byte[] comicZip(String name,byte[] content) throws Exception {
+        java.io.ByteArrayOutputStream data=new java.io.ByteArrayOutputStream();
+        try(java.util.zip.ZipOutputStream out=new java.util.zip.ZipOutputStream(data)){
+            out.putNextEntry(new java.util.zip.ZipEntry(name));
+            out.write(content);
+            out.closeEntry();
+        }
+        return data.toByteArray();
+    }
+
+    private static void searchAndComics(Context context) throws Exception {
+        CatalogSearch.Source fantasy=new CatalogSearch.Source("Fantasy Worlds",CatalogSearch.Source.FANTASY+"/",false);
+        CatalogSearch.Source cool=new CatalogSearch.Source("CoolLib",CatalogSearch.Source.COOLLIB,false);
+        check(fantasy.builtin()&&cool.builtin(),"catalog defaults");
+        check(Opds.query(cool.directTemplate(),"A & Б").toString().equals(
+                "https://coollib.net/opds/search?searchType=books&searchTerm=A%20%26%20%D0%91"),"skip search folders");
+        check(Opds.query(fantasy.directTemplate(),"A & Б").toString().equals(
+                "https://fantasy-worlds.org/opdssearch?q=A%20%26%20%D0%91"),"fantasy template");
+        URL root=new URL(cool.url);
+        String feed="<feed><entry><title>Глушановский Алексей</title><link type='application/atom+xml' href='/opds/author/28081'/></entry></feed>";
+        URL author=CatalogBooks.coolAuthor(Opds.parse(root,feed.getBytes(UTF_8)),"Глушановский");
+        check(author!=null&&author.getPath().equals("/opds/author/28081"),"CoolLib author lookup");
+        check(CatalogBooks.coolAuthor(Opds.parse(root,feed.replace("href='/","href='https://example.org/").getBytes(UTF_8)),
+                "Глушановский")==null,"reject off-site author");
+        String chapters="<feed><link rel='next' href='?pageNumber=1'/><entry><title>Глава 2</title>"+
+                "<link type='application/atom+xml' rel='related' href='/opds/author/2'/>"+
+                "<link type='application/cbz' rel='http://opds-spec.org/acquisition/open-access' href='/b/9/download'/>"+
+                "</entry><entry><title>Format unavailable</title><link type='application/atom+xml' rel='related' href='/a'/>"+
+                "<link type='text/html' rel='alternate' href='/b/10'/></entry></feed>";
+        Opds.Page page=CatalogBooks.books(null,Opds.parse(root,chapters.getBytes(UTF_8)),"Глава",false);
+        check(page.rows.size()==1&&page.next!=null,"only downloadable works");
+        Opds.Entry chapter=page.rows.get(0);
+        check(chapter.books.size()==1&&chapter.books.get(0).format.equals("cbz"),"CBZ with extensionless URL");
+        Bitmap bitmap=Bitmap.createBitmap(64,96,Bitmap.Config.ARGB_8888);
+        bitmap.eraseColor(Color.rgb(204,114,50));
+        java.io.ByteArrayOutputStream data=new java.io.ByteArrayOutputStream();
+        bitmap.compress(Bitmap.CompressFormat.PNG,100,data);bitmap.recycle();
+        byte[] comic=comicZip("pages/01.png",data.toByteArray());
+        byte[] outer=comicZip("vol/part.CBZ",comic);
+        Book imported=BookImport.receive(context,new ByteArrayInputStream(outer),outer.length,chapter,"cbz",Collections.emptyList());
+        try{
+            check(imported.name.endsWith(".cbz")&&Arrays.equals(comic,Files.readAllBytes(new File(imported.location).toPath())),
+                    "keep inner comic, not wrapper");
+            for(String type:new String[]{"cbz","zip"}){
+                byte[] source=type.equals("zip")?outer:comic;
+                check(BookImport.receive(context,new ByteArrayInputStream(source),source.length,chapter,type,
+                        Collections.singletonList(imported))==imported,"same SHA for wrapped and plain CBZ");
+            }
+        }finally{new File(imported.location).delete();}
+        byte[] corrupt=outer.clone();
+        for(int i=corrupt.length-46;i>=0;i--){
+            if(corrupt[i]==80&&corrupt[i+1]==75&&corrupt[i+2]==1&&corrupt[i+3]==2){corrupt[i+16]^=1;break;}
+        }
+        for(byte[] invalid:new byte[][]{corrupt,comicZip("bad.cbz",new byte[]{1,2,3}),comicZip("bad.cbz",outer),
+                comicZip("note.txt",new byte[]{1}),comicZip("1.jpg",new byte[]{1,2})}){
+            try{
+                BookImport.receive(context,new ByteArrayInputStream(invalid),invalid.length,chapter,"cbz",Collections.emptyList());
+                throw new AssertionError("invalid comic accepted");
+            }catch(CatalogClient.Problem expected){}
+        }
+    }
+
     private static void networkCatalogs(Context context) throws Exception {
         URL root=Opds.url("192.168.1.25",true);
         check(root.toString().equals("http://192.168.1.25:8080/opds"),"Calibre defaults");
@@ -118,6 +262,40 @@ public final class ShelfTransferTest extends Instrumentation {
         check(Opds.query(page.search,"A & Б").getFile().equals("/opds/search/A%20%26%20%D0%91?library_id=Books"),"search escaping");
         Opds.Entry entry=page.rows.get(1);
         check(entry.author.equals("Author")&&entry.books.size()==1&&entry.books.get(0).format.equals("epub"),"only supported acquisition links");
+        check(CatalogBooks.books(null,page,"River",false).rows.size()==1&&page.rows.get(0)==entry,
+                "catalog navigation must not count as a book");
+        String sample="<feed><entry><title>1. АЛЕКСАНДР ПУШКИН</title><link type='application/atom+xml' href='PUSHKIN/'/></entry>"+
+                "<entry><title>Капитанская дочка (224k)</title><link type='application/epub' href='PUSHKIN/kapitan.epub' rel='acquisition'/></entry>"+
+                "<entry><title>Repeat</title><link type='application/epub' href='PUSHKIN/kapitan.epub' rel='acquisition'/></entry>"+
+                "<entry><title>Empty</title><content type='text'>( 0 )</content><link type='application/atom+xml' href='empty/'/></entry>";
+        page=Opds.parse(new URL(Opds.MOSHKOV+"GrepSearch?Search=test"),sample.getBytes(UTF_8));
+        check(page.rows.size()==3,"remove zero count section");
+        CatalogBooks.books(null,page,"Капитанская дочка",true);
+        check(page.rows.size()==1&&page.rows.get(0).author.equals("Александр Пушкин")&&
+                page.rows.get(0).title.equals("Капитанская дочка"),"Lib.ru author and deduplication");
+        String detail="<feed><entry><title>Emma</title><link type='application/atom+xml' href='/ebooks/158.opds'/></entry>"+
+                "<entry><title>Subjects</title><link type='application/atom+xml' href='/subjects.opds'/></entry></feed>";
+        page=Opds.parse(new URL(Opds.GUTENBERG),detail.getBytes(UTF_8));
+        CatalogBooks.books(null,page,"Emma",false);
+        check(page.rows.size()==1&&page.rows.get(0).detail,"keep Gutenberg detail, drop folders");
+        JSONObject wiki=new JSONObject("{\"query\":{\"pages\":{"+
+                "\"1\":{\"title\":\"Онегин\",\"ns\":0,\"pageprops\":{\"disambiguation\":\"\"}},"+
+                "\"2\":{\"title\":\"Евгений Онегин (Пушкин)/Глава 1\",\"ns\":0},"+
+                "\"3\":{\"title\":\"Евгений Онегин (Пушкин)\",\"ns\":0}}}}");
+        page=CatalogBooks.wikiPage(wiki,"Онегин");
+        check(page.rows.size()==1&&page.rows.get(0).title.equals("Евгений Онегин")&&
+                page.rows.get(0).author.equals("Пушкин")&&page.rows.get(0).books.get(0).format.equals("epub")&&
+                Uri.decode(page.rows.get(0).books.get(0).url.getQuery()).endsWith("Евгений Онегин (Пушкин)"),"wiki export");
+        page=CatalogBooks.tolstoy(context.getAssets(),"");
+        check(page.rows.size()==91,"90 volumes plus index");
+        for(Opds.Entry volume:page.rows){
+            check(!volume.books.isEmpty(),"no empty volumes");
+            for(Opds.Edition ed:volume.books)check(ed.url.toString().startsWith("https://tolstoy.ru/upload/iblock/")&&
+                    Arrays.asList("fb2","epub","pdf").contains(ed.format),"valid publisher files");
+        }
+        check(CatalogBooks.tolstoy(context.getAssets(),"Толстой Война и мир").rows.size()>=4&&
+                CatalogBooks.tolstoy(context.getAssets(),"Пушкин").rows.isEmpty(),"local author/title search");
+        check(CatalogBooks.rank("Мертвые души","Гоголь","мертвые души")==0,"ё and е");
         String lib="<feed><entry><title>Книга (24k)</title><content type='text'>( &nbsp;6 )</content>"+
                 "<link rel='http://opds-spec.org/acquisition/open-access' href='a.fb2.zip' type='application/fb2+zip'/></entry>";
         entry=Opds.parse(new URL(Opds.MOSHKOV),lib.getBytes(UTF_8)).rows.get(0);
@@ -287,11 +465,19 @@ public final class ShelfTransferTest extends Instrumentation {
     }
     private static void catalogHashes(Context context) throws Exception{
         List<CardCatalog.Entry> album=CardCatalog.entries(context);
-        check(album.size()==24,"two downloadable albums");
+        check(album.size()==102,"twelve downloadable albums");
         for(CardCatalog.Album set:CardCatalog.Album.values()){
             int count=0;
             for(CardCatalog.Entry item:album)if(item.album==set)count++;
-            check(count==12,"background count for "+set.id);
+            int expected;
+            switch(set){
+                case COZY: case NATURE: expected=12; break;
+                case NIGHT: case MINIMAL: expected=10; break;
+                case SUNSETS: case ROMANCE: case SEA: case MELANCHOLY: case ANIMALS: expected=8; break;
+                case BOTANICAL: case CITY: case FANTASY: expected=6; break;
+                default: throw new AssertionError("Missing album count for "+set.id);
+            }
+            check(count==expected,"background count for "+set.id);
         }
         for(CardCatalog.Entry item:album){
             check(item.source.hash.matches("[a-f0-9]{64}"),"pinned background digest");
@@ -362,6 +548,7 @@ public final class ShelfTransferTest extends Instrumentation {
     }
 
     private static void cardSignature(Context context){
+        check("tapex".equals(context.getString(R.string.year_brand)),"lowercase card signature");
         QuoteCard quote=new QuoteCard(context,"A test quote","Source");
         YearCard year=new YearCard(context);
         year.render(2026,"42 h","77",12,false);

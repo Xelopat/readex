@@ -39,13 +39,37 @@
     <string name="net_settings_hint">Choose which catalogs to search together. Tap a name to browse it separately.</string>
     <string name="net_hint">Title or author</string>
     <string name="net_source_count">Libraries to search · %1$d</string>
-    <string name="net_wait">Libraries checked · %1$d of %2$d</string>
-    <string name="net_matches">Results · %1$d</string>
+    <string name="net_wait">Libraries checked: %1$d of %2$d</string>
+    <string name="net_matches">Books found: %1$d</string>
     <string name="net_none">No results. Try a different title or author.</string>
     <string name="net_check_sources">No results yet. Check the libraries below.</string>
     <string name="net_no_sources">Choose libraries using the settings button on the right.</string>
     <string name="net_browse_only">Search unavailable · Browse catalog</string>
-    <string name="net_retry_source">Unavailable · Try again</string>
+    <string name="net_retry_source">%1$s. Try again</string>
+    <string name="net_timeout">Request timed out</string>
+    <string name="net_overloaded">Server overloaded</string>
+    <string name="net_rate_limit">Too many requests</string>
+    <string name="net_denied">Access denied</string>
+    <string name="net_not_found">Catalog not found</string>
+    <string name="net_unavailable">Library unavailable</string>
+    <string name="net_http_short">Server error %1$d</string>
+    <string name="net_tls_short">Secure connection failed</string>
+    <string name="net_invalid_response">Cannot read catalog</string>
+    <string name="cover_online">Find online</string>
+    <string name="cover_searching">Finding cover…</string>
+    <string name="cover_missing">No matching cover found</string>
+    <string name="cover_sources_off">Enable Fantasy Worlds or CoolLib in network libraries</string>
+    <string name="cover_results">Covers</string>
+    <string name="cover_replace">Replace</string>
+    <string name="edit_multiple">Save changes to the selected book files (%1$d)?</string>
+    <string name="edit_writing">Saving changes…</string>
+    <string name="edit_cannot_write">Could not edit the file</string>
+    <string name="edit_local_option">Files left unchanged — %1$d. The format, protection or access permissions may prevent writing. Save these edits in Tapex only?</string>
+    <string name="edit_local">Tapex only</string>
+    <string name="edit_in_file">Saving changes the book file itself.</string>
+    <string name="edit_local_hint">Direct writing is unavailable. You can save changes in Tapex.</string>
+    <string name="edit_volume_series">Enter a series for this volume</string>
+    <string name="cover_lookup_confirm">Find</string>
     <string name="net_source">From an online library</string>
     <string name="net_newest">Recently added</string>
     <string name="net_back">Back</string>
@@ -219,7 +243,7 @@
     <string name="year_time">Reading time</string>
     <string name="year_days">Days reading</string>
     <string name="year_books">Books finished</string>
-    <string name="year_brand">Tapex Reader</string>
+    <string name="year_brand">tapex</string>
     <string name="year_hours">%1$d h %2$02d min</string>
     <string name="year_minutes">%1$d min</string>
     <string name="year_short">Under a minute</string>
@@ -236,6 +260,16 @@
     <string name="year_window">Cat at the window</string>
     <string name="card_cozy">Cozy reading</string>
     <string name="card_nature">Nature</string>
+    <string name="card_night">Night and stars</string>
+    <string name="card_minimal">Minimalism</string>
+    <string name="card_sunsets">Sunsets and sunrises</string>
+    <string name="card_romance">Love and romance</string>
+    <string name="card_sea">Sea and ocean</string>
+    <string name="card_melancholy">Melancholy</string>
+    <string name="card_botanical">Flowers and botany</string>
+    <string name="card_animals">Animals</string>
+    <string name="card_city">City</string>
+    <string name="card_fantasy">Fantasy and magic</string>
     <string name="card_pack_get">Download (%1$d) — %2$s</string>
     <string name="card_photos">My photos</string>
     <string name="card_pack_loading">Downloading %1$d of %2$d</string>
@@ -272,9 +306,17 @@
     <string name="auto_backup_change">Change folder</string>
     <string name="auto_backup_disable">Turn off automatic backups</string>
     <string name="auto_backup_unavailable">Could not change automatic backup settings. Please try again.</string>
+    <string name="net_wiki">Russian Wikisource</string>
+    <string name="net_wiki_hint">Russian works in EPUB</string>
+    <string name="net_tolstoy_hint">The collected works of Leo Tolstoy in Russian</string>
+    <string name="net_more_books">Show more books</string>
+    <string name="net_fantasy_hint">Science fiction and fantasy</string>
+    <string name="net_coollib_hint">LitRPG, science fiction, manga and more</string>
     <string-array name="app_release_notes">
-        <item>Download the Nature collection with 12 new illustrations for quotes and Year in Review. The Tapex Reader signature is now lighter.</item>
-        <item>Search Lib.ru, Project Gutenberg, OPDS and Calibre together from the folder icon. Tap the gear beside the search field to choose libraries.</item>
+        <item>Page turns in large FB2 books use less CPU. The slider previews text across volumes.</item>
+        <item>Switch editions or merge duplicate books and choose where to resume.</item>
+        <item>Download the Nature collection with 12 new illustrations for quotes and Year in Review. The cards now have a smaller lowercase tapex signature.</item>
+        <item>Use the gear to select search sources.</item>
         <item>Updated word list and quote cards. Wiktionary searches only when you tap the button.</item>
         <item>Turning a page after scrolling no longer repeats the last full line. A short swipe or pulling back cancels the turn.</item>
         <item>The Cozy reading collection contains 12 backgrounds, each with its own palette.</item>
@@ -285,8 +327,6 @@
         <item>Save reading styles and customize the text and background for individual books.</item>
         <item>The contents highlight the current chapter. Choosing a chapter hides the menu.</item>
         <item>Shelves adapt to your font size. Missing covers show the title and author.</item>
-        <item>Review book and file counts before sharing or backing up.</item>
-        <item>Restoring two copies of a book from ZIP no longer duplicates the same quote.</item>
     </string-array>
     <string name="launcher_icon">App icon</string>
     <string name="launcher_icon_bookshelf">Spines</string>
@@ -706,4 +746,28 @@
     <string name="text_selection_help">Drag actions between sections. In a book, drag the dots to move the toolbar. Swipe sideways to see more buttons.</string>
     <string name="text_selection_empty">%1$s · Drop here</string>
     <string name="text_selection_swap">Swap positions</string>
+    <string name="edition_change">Switch edition</string>
+    <string name="edition_source">Which copy should be replaced?</string>
+    <string name="edition_find">Title, author or file</string>
+    <string name="edition_choose">Choose another edition</string>
+    <string name="edition_primary">Which file should remain in the library?</string>
+    <string name="edition_merge">Merge copies</string>
+    <string name="edition_compare">Checking books and bookmarks…</string>
+    <string name="edition_apply">Transferring reading data…</string>
+    <string name="edition_error">Could not verify the books. Check file access and open each book in Tapex before trying again.</string>
+    <string name="edition_unsupported">Select a different text-based book.</string>
+    <string name="edition_target">Keep in library</string>
+    <string name="edition_other">Move to archive</string>
+    <string name="edition_notes">Bookmarks and notes — %1$d</string>
+    <string name="edition_total">After merging — %1$d</string>
+    <string name="edition_missing">Unmatched — %1$d. Note and quote text will be kept. Unmatched bookmarks without text stay in the original book.</string>
+    <string name="edition_position">Where to continue reading?</string>
+    <string name="edition_found">Reading position found in the new edition</string>
+    <string name="edition_not_found">Could not match the previous passage uniquely. The new edition will keep its own position.</string>
+    <string name="edition_start">From the beginning</string>
+    <string name="edition_saved">Saved position</string>
+    <string name="edition_archive">Groups and queue membership will move to the main book. Other files stay on the device in the Tapex archive.</string>
+    <string name="edition_switch">Switch</string>
+    <string name="edition_confirm">Merge</string>
+    <string name="edition_empty">No matching books in the library. You can choose a file from your device.</string>
 </resources>

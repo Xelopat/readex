@@ -13,17 +13,42 @@ import static java.nio.charset.StandardCharsets.UTF_8;
 final class CatalogClient {
     static final class Problem extends IOException {
         final int message,status;
+        final boolean waitRequested;
         Problem(int message){this(message,0);}
-        Problem(int message,int status){this.message=message;this.status=status;}
+        Problem(int message,int status){this(message,status,false);}
+        Problem(int message,int status,boolean waitRequested){
+            this.message=message;this.status=status;this.waitRequested=waitRequested;
+        }
+    }
+    static int reason(Exception failure){
+        if(failure instanceof Problem)return ((Problem)failure).message;
+        if(failure instanceof javax.net.ssl.SSLException)return R.string.net_tls;
+        if(failure instanceof SocketTimeoutException)return R.string.net_timeout;
+        if(failure instanceof MalformedURLException)return R.string.net_address_error;
+        if(failure instanceof org.json.JSONException)return R.string.net_bad_feed;
+        return R.string.net_offline;
+    }
+
+    private static boolean transientFailure(IOException failure){
+        if(failure instanceof Problem){
+            Problem p=(Problem)failure;
+            if(p.waitRequested)return false;
+            return p.message==R.string.net_overloaded||p.status==408||p.status==500||
+                    p.status==502||p.status==503||p.status==504;
+        }
+        return failure instanceof SocketTimeoutException||failure instanceof SocketException||
+                failure instanceof UnknownHostException||failure instanceof EOFException;
     }
     private static final String AGENT="TapexReader/0.18 (https://tapex.xelopat.ru/)";
     private static final int TIMEOUT=16000;
     private final URL root;
+    private final boolean restrictOrigin;
     String username="",password="";
     private volatile Closeable active;
     private volatile boolean cancelled;
 
-    CatalogClient(URL root){this.root=root;}
+    CatalogClient(URL root){this(root,false);}
+    CatalogClient(URL root,boolean restrictOrigin){this.root=root;this.restrictOrigin=restrictOrigin;}
 
     void cancel(){
         cancelled=true;
@@ -45,10 +70,11 @@ final class CatalogClient {
         return get(url,(at,data,size)->{
             byte[] bytes=document(data);
             try{return Opds.parse(at,bytes);}
+            catch(Problem known){throw known;}
             catch(Exception invalid){throw new Problem(R.string.net_bad_feed);}
         });
     }
-    private byte[] document(InputStream in) throws IOException {
+    static byte[] document(InputStream in) throws IOException {
         ByteArrayOutputStream out=new ByteArrayOutputStream();
         BookContent.read(in,out,6*1024*1024);
         return out.toByteArray();
@@ -57,17 +83,34 @@ final class CatalogClient {
     interface Read<T> {T read(URL at,InputStream data,long size) throws Exception;}
 
     <T> T get(URL address,Read<T> read) throws Exception {
+        // Only idempotent catalog reads. Never replay a book import or ignore Retry-After.
+        try{return get(address,read,TIMEOUT);}
+        catch(IOException failure){
+            if(cancelled||Thread.currentThread().isInterrupted()||!transientFailure(failure))throw failure;
+            Thread.sleep(reason(failure)==R.string.net_overloaded?2000:900);
+            if(cancelled||Thread.currentThread().isInterrupted())throw new InterruptedIOException();
+        }
+        return get(address,read,TIMEOUT);
+    }
+
+    <T> T download(URL address,Read<T> read) throws Exception {
+        // A provider may have to package a large CBZ before sending the first byte.
+        return get(address,read,60000);
+    }
+
+    private <T> T get(URL address,Read<T> read,int readTimeout) throws Exception {
         URL url=address;
         String auth=null;
         for(int hop=0;hop<10;hop++){
             if(!Opds.valid(url))throw new Problem(R.string.net_address_error);
-            if(cancelled)throw new InterruptedIOException();
+            if(cancelled||Thread.currentThread().isInterrupted())throw new InterruptedIOException();
+            if(restrictOrigin&&!sameOrigin(url))throw new Problem(R.string.net_address_error);
             boolean local="http".equals(url.getProtocol());
             if(local&&!sameOrigin(url))throw new Problem(R.string.net_local_only);
             String path=url.toURI().toASCIIString().substring(url.getProtocol().length()+3+url.getAuthority().length());
             path=path.split("#",2)[0];
             if(!path.startsWith("/"))path="/"+path;
-            try(Response response=local?local(url,path,auth):secure(url,auth)){
+            try(Response response=local?local(url,path,auth):secure(url,auth,readTimeout)){
                 int code=response.code;
                 if(code==401&&sameOrigin(url)){
                     if(auth!=null||username.isEmpty())throw new Problem(R.string.net_auth);
@@ -78,7 +121,12 @@ final class CatalogClient {
                     url=Opds.resolve(url,response.header("location"));
                     auth=null;continue;
                 }
-                if(code!=200)throw new Problem(R.string.net_status,code);
+                if(code!=200){
+                    int reason=code==408||code==504?R.string.net_timeout:
+                        code==503?R.string.net_overloaded:code==429?R.string.net_rate_limit:
+                        code==403?R.string.net_denied:code==404||code==410?R.string.net_not_found:R.string.net_status;
+                    throw new Problem(reason,code,!response.header("retry-after").isEmpty());
+                }
                 String mime=response.header("content-type").toLowerCase(Locale.ROOT);
                 if(mime.startsWith("text/html")||mime.startsWith("application/xhtml"))throw new Problem(R.string.net_html);
                 long length=-1;
@@ -97,10 +145,10 @@ final class CatalogClient {
         abstract String header(String name);
         abstract InputStream body() throws IOException;
     }
-    private Response secure(URL url,String auth) throws IOException {
+    private Response secure(URL url,String auth,int readTimeout) throws IOException {
         HttpURLConnection conn=(HttpURLConnection)url.openConnection();
         active=conn::disconnect;
-        conn.setConnectTimeout(TIMEOUT);conn.setReadTimeout(TIMEOUT);
+        conn.setConnectTimeout(TIMEOUT);conn.setReadTimeout(readTimeout);
         conn.setInstanceFollowRedirects(false);
         conn.setRequestProperty("User-Agent",AGENT);
         conn.setRequestProperty("Accept-Encoding","gzip");

@@ -45,8 +45,11 @@ final class CardGallery extends BaseAdapter {
         LinearLayout body=new LinearLayout(host);
         body.setOrientation(LinearLayout.VERTICAL);
         body.setPadding(gap*2,gap*2,gap*2,0);
+        HorizontalScrollView strip=new HorizontalScrollView(host);
+        strip.setFillViewport(true);
+        body.addView(strip,-1,-2);
         LinearLayout nav=new LinearLayout(host);
-        body.addView(nav,-1,-2);
+        strip.addView(nav,-2,-2);
         for(int i=0;i<tabs.length;i++){
             int index=i;
             states[i]=new AlbumState();
@@ -57,9 +60,12 @@ final class CardGallery extends BaseAdapter {
             tab.setScaleType(i==BUILTIN?ImageView.ScaleType.FIT_CENTER:ImageView.ScaleType.CENTER);
             tab.setContentDescription(i==BUILTIN?"Tapex":host.getString(i==PHOTOS?R.string.card_photos:ALBUMS[i-1].title));
             tab.setTooltipText(tab.getContentDescription());
-            tab.setOnClickListener(v->selectPage(index));
+            tab.setOnClickListener(v->{
+                v.requestRectangleOnScreen(new Rect(0,0,v.getWidth(),v.getHeight()));
+                selectPage(index);
+            });
             tabs[i]=tab;
-            nav.addView(tab,new LinearLayout.LayoutParams(0,host.dp(48),1));
+            nav.addView(tab,new LinearLayout.LayoutParams(host.dp(48),host.dp(48),1));
         }
         title=new TextView(host);
         title.setTextSize(18);

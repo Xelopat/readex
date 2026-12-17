@@ -1,9 +1,11 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
+import {scrollGuard} from '../../app/src/main/assets/scroll-guard.js'
 import {bindPageSwipe} from '../../app/src/main/assets/page-swipe.js'
 
-function setup(width=360){
+function setup(width=360,connect){
     const target=new EventTarget(),events=[]
+    connect?.(target)
     let enabled=true
     const swiped=bindPageSwipe(target,{
         enabled:()=>enabled,width:()=>width,
@@ -21,7 +23,7 @@ function setup(width=360){
         target.dispatchEvent(event)
         return event.defaultPrevented
     }
-    return {send,events,swiped,disable:()=>{enabled=false}}
+    return {target,send,events,swiped,disable:()=>{enabled=false}}
 }
 
 test('the page tracks displacement in both directions before release, even in a moving iframe',()=>{
@@ -105,4 +107,39 @@ test('vertical scrolling, rest and touch down never prepare a page; horizontal m
     send('move',257)
     send('end',256)
     assert.deepEqual(events,[['begin',1],20,43,44,['end',false]])
+})
+
+test('one axis wins even if a gesture changes direction at 8 to 10 px',()=>{
+    for(const inFrame of [true,false])for(const vertical of [true,false]){
+        let inputs=0
+        const connect=surface=>{
+            surface.scrollTop=100
+            surface.clientHeight=700
+            scrollGuard(surface,()=>true,()=>inputs++)
+        }
+        const {target,send,events}=setup(360,inFrame?connect:null)
+        if(!inFrame)connect(target)
+        send('start',210,140)
+        send('move',vertical?208:201,vertical?131:138)
+        send('move',vertical?85:201,vertical?122:45)
+        send('end',60,40)
+        assert.equal(inputs>0,vertical)
+        assert.equal(target.scrollTop!==100,vertical)
+        assert.equal(events.length>0,!vertical)
+    }
+})
+
+test('vertical motion during a pending turn is not carried into the new page',()=>{
+    let busy=true
+    const {target,send}=setup(360,surface=>{
+        surface.scrollTop=500
+        surface.clientHeight=600
+        scrollGuard(surface,()=>true,()=>{},()=>busy)
+    })
+    send('start',125,220)
+    assert.equal(send('move',125,135),true)
+    assert.equal(target.scrollTop,500)
+    busy=false
+    send('move',125,115)
+    assert.equal(target.scrollTop,520)
 })

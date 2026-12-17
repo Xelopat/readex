@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import {adjacentPage,previewQueue,slidePage} from '../../app/src/main/assets/page-preview.js'
+import {adjacentPage,previewQueue,slidePage,coveredTurn} from '../../app/src/main/assets/page-preview.js'
 
 function liveStage(){
     const active=new Set()
@@ -104,4 +104,57 @@ test('a stalled preview cannot block a turn or cover the live page later',async 
     finish()
     await result
     assert.deepEqual(events,['commit','close'])
+})
+
+function swipeWithCover(){
+    const log=[]
+    const turn=coveredTurn({
+        start:()=>log.push('start'),show:()=>log.push('show'),restore:()=>log.push('restore'),
+        commit:()=>log.push('commit'),release:ok=>log.push(ok),done:()=>log.push('done'),
+        fallback:()=>({move:x=>log.push(x),release:ok=>log.push(['fallback',ok]),close:()=>log.push('done')})
+    })
+    return {log,turn}
+}
+
+test('the native cover moves without per-frame bridge calls and commits just once',()=>{
+    for(const early of [false,true]){
+        const {turn,log}=swipeWithCover()
+        turn.move(30)
+        if(early)turn.release(true)
+        assert.deepEqual(log,['start'])
+        assert.ok(turn.cover(true))
+        for(let i=30;i<260;i++)turn.move(i)
+        turn.release(true)
+        turn.close()
+        turn.close()
+        assert.deepEqual(log,['start','show','commit','restore',true,'done'])
+    }
+})
+test('swiping back restores the original text only after the cover comes back',()=>{
+    const {turn,log}=swipeWithCover()
+    turn.cover(true)
+    turn.move(120)
+    turn.release(false)
+    assert.deepEqual(log,['start','show',false])
+    turn.close()
+    assert.deepEqual(log,['start','show',false,'restore','done'])
+})
+test('interruption dismisses the preview and ignores late Android callbacks',()=>{
+    for(const early of [true,false]){
+        const {turn,log}=swipeWithCover()
+        if(!early)turn.cover(true)
+        turn.close()
+        assert.equal(turn.cover(true),false)
+        turn.release(true)
+        assert.deepEqual(log,early?['start','done']:['start','show','restore','done'])
+    }
+})
+test('a missed native cover hands the last position and release to the web turn',()=>{
+    const {turn,log}=swipeWithCover()
+    turn.move(10)
+    turn.move(115)
+    turn.release(true)
+    assert.equal(turn.cover(false),false)
+    assert.equal(turn.cover(true),false)
+    assert.deepEqual(log,['start',115,['fallback',true]])
 })

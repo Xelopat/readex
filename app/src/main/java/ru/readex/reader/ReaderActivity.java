@@ -254,6 +254,14 @@ public class ReaderActivity extends Surface {
                     if("/reader-recent".equals(uri.getPath())&&r.hasGesture()&&readerReady)chooseRecentBook();
                     if("/reader-orientation".equals(uri.getPath())&&r.hasGesture())chooseOrientation(uri.getQueryParameter("mode"));
                     if("/reader-turn".equals(uri.getPath()))beginPageTurn(uri);
+                    if("/reader-swipe".equals(uri.getPath())&&readerReady){
+                        try{
+                            int id=Integer.parseInt(uri.getQueryParameter("id"));
+                            String edge=uri.getQueryParameter("edge");
+                            if(edge!=null)pageTurn.swipe(id,Integer.parseInt(edge));
+                            else pageTurn.release(id,"1".equals(uri.getQueryParameter("commit")));
+                        }catch(NumberFormatException ignored){}
+                    }
                     if("/reader-turn-interrupt".equals(uri.getPath()))pageTurn.clear();
                     if("/reader-turn-ready".equals(uri.getPath()))finishPageTurn(uri);
                     if("/open-external".equals(uri.getPath())&&r.hasGesture())openExternal(uri.getQueryParameter("url"));
@@ -853,6 +861,7 @@ public class ReaderActivity extends Surface {
         }
         if(readAloud!=null&&(action==MotionEvent.ACTION_DOWN||action==MotionEvent.ACTION_UP||action==MotionEvent.ACTION_CANCEL))
             readAloud.touch(action==MotionEvent.ACTION_DOWN);
+        if(pageTurn!=null)pageTurn.touch(event);
         if(selectionToolbar!=null)selectionToolbar.touch(event);
         ActionMode selection=selectionTap(event);
         if(selection!=null){

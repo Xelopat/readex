@@ -33,7 +33,7 @@ final class BookCovers {
     static Bitmap pickedImage(Context context,Uri uri) throws IOException {
         try(InputStream input=context.getContentResolver().openInputStream(uri)){
             if(input==null)throw new FileNotFoundException();
-            Bitmap image=decode(BookMetadata.readBytes(input,IMAGE_LIMIT+1));
+            Bitmap image=decodeForEdit(BookMetadata.readBytes(input,IMAGE_LIMIT+1));
             if(image==null)throw new IOException("Invalid cover");
             return image;
         }
@@ -189,7 +189,7 @@ final class BookCovers {
         return zip.stream().filter(BookCovers::isImage).filter(e->
             e.getName().matches("(?i)(?:.*/)?(?:cover|front[-_ ]?cover|thumbnail)\\.[a-z0-9]+")).findFirst().orElse(null);
     }
-    private static ZipEntry entry(ZipFile zip,String parent,String href){
+    static ZipEntry entry(ZipFile zip,String parent,String href){
         if(href==null||href.contains(":")||href.startsWith("//"))return null;
         int slash=parent.lastIndexOf('/');
         String base=slash<0?"":parent.substring(0,slash+1);
@@ -199,7 +199,7 @@ final class BookCovers {
         ZipEntry result=zip.getEntry(Paths.get(absolute).normalize().toString().substring(1));
         return result!=null&&!result.isDirectory()?result:null;
     }
-    private static boolean isImage(ZipEntry entry){
+    static boolean isImage(ZipEntry entry){
         return !entry.isDirectory()&&!entry.getName().startsWith("__MACOSX/")&&
             entry.getName().matches("(?i).+\\.(jpg|jpeg|png|gif|webp|bmp|avif)");
     }
@@ -280,7 +280,13 @@ final class BookCovers {
         if(entry==null||entry.getSize()>IMAGE_LIMIT)return null;
         try(InputStream in=zip.getInputStream(entry)){return decode(BookMetadata.readBytes(in,IMAGE_LIMIT+1));}
     }
-    private static Bitmap decode(byte[] image){
+    static Bitmap decode(byte[] image){
+        return decode(image,300);
+    }
+    static Bitmap decodeForEdit(byte[] image){
+        return decode(image,1600);
+    }
+    private static Bitmap decode(byte[] image,int max){
         if(image.length==0||image.length>IMAGE_LIMIT)return null;
         BitmapFactory.Options options=new BitmapFactory.Options();
         options.inJustDecodeBounds=true;
@@ -289,7 +295,7 @@ final class BookCovers {
         if(width<=0||height<=0||Math.max(width,height)>32768)return null;
         options.inJustDecodeBounds=false;
         options.inSampleSize=1;
-        while(Math.max(width,height)/options.inSampleSize>300)options.inSampleSize*=2;
+        while(Math.max(width,height)/options.inSampleSize>max)options.inSampleSize*=2;
         return BitmapFactory.decodeByteArray(image,0,image.length,options);
     }
 }

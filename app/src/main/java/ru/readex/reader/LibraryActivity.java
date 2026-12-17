@@ -139,6 +139,9 @@ public class LibraryActivity extends Surface {
     private BookEdits bookEdits;
     private ReadingSession readingSession;
     private Book missingReading;
+    private static final int PICK_EDITION=82;
+    private Book editionSource;
+    private EditionSession editionSession;
     private boolean pickingReplacement;
     private ReadingStatus readingStatus;
     private WinterDecor winter;
@@ -469,6 +472,7 @@ public class LibraryActivity extends Surface {
             pickingReplacement=state.getBoolean("picking-replacement");
             try{
                 if(state.containsKey("missing-reading"))missingReading=Book.read(new JSONArray(state.getString("missing-reading")));
+                if(state.containsKey("edition-source"))editionSource=Book.read(new JSONArray(state.getString("edition-source")));
             }catch(JSONException ignored){}
             if(missingReading!=null&&!pickingReplacement)offerReadingRecovery();
             if(state.containsKey("exclusion-extensions"))
@@ -487,6 +491,7 @@ public class LibraryActivity extends Surface {
         state.putString("library-shelf-title",shelfTitle);
         state.putStringArrayList("library-selection",new ArrayList<>(selection));
         if(missingReading!=null)state.putString("missing-reading",missingReading.json().toString());
+        if(editionSource!=null)state.putString("edition-source",editionSource.json().toString());
         state.putBoolean("picking-replacement",pickingReplacement);
         LibraryAnchor anchor=captureAnchor();
         if(anchor!=null)state.putBundle("library-anchor",anchor.save());
@@ -989,6 +994,20 @@ public class LibraryActivity extends Surface {
         PopupMenu menu=new PopupMenu(menuContext(),anchor);
         menuAction(menu,getString(R.string.reading_dates),()->ReadingDatesDialog.show(this,readingStatus.dates(book.identity)));
         menuAction(menu,getString(R.string.edit),()->editBook(book,identities));
+        if(!archiveScope&&EditionSession.text(book))
+            menuAction(menu,getString(R.string.edition_change),()->{
+                if(copies.size()==1){chooseEdition(book);return;}
+                String[] paths=new String[copies.size()];
+                for(int i=0;i<copies.size();i++)paths[i]=displayPath(copies.get(i))+"\n"+editionPlace(copies.get(i));
+                dialog().setTitle(R.string.edition_source).setItems(paths,(d,i)->chooseEdition(copies.get(i)))
+                    .setNegativeButton(R.string.cancel,null).show();
+            });
+        if(!archiveScope&&showCopies&&!book.fingerprint.isEmpty()&&EditionSession.mergeable(book)){
+            List<Book> duplicates=new ArrayList<>();
+            for(Book candidate:sourceBooks.values())if(book.fingerprint.equals(candidate.fingerprint)&&
+                !shelves.archive.contains(candidate.identity)&&visibleSource(candidate))duplicates.add(bookEdits.apply(candidate));
+            if(duplicates.size()>1)menuAction(menu,getString(R.string.edition_merge),()->choosePrimary(duplicates));
+        }
         menuAction(menu,getString(R.string.add_to_group),()->chooseGroup(identities));
         menuAction(menu,getString(R.string.pin_book),()->pinBook(book));
         menuAction(menu,archiveScope?getString(R.string.restore_from_archive):getString(R.string.archive_action),()->archiveBooks(identities));
@@ -1344,6 +1363,194 @@ public class LibraryActivity extends Surface {
         badges.bind(this,book,rowFiles.get(book.identity).size(),
             selecting()||deleting?null:()->showBookCopies(book),sampleWorker,rules,readingStatus);
     }
+    private void chooseEdition(Book source){
+        List<Book> options=new ArrayList<>();
+        for(Book file:sourceBooks.values()){
+            if(!file.identity.equals(source.identity)&&!shelves.archive.contains(file.identity)&&
+                visibleSource(file)&&EditionSession.text(file))options.add(bookEdits.apply(file));
+        }
+        String title=CatalogRules.normalize(CoverSearch.clean(source.displayTitle()));
+        options.sort(Comparator.comparingInt((Book b)->title.equals(CatalogRules.normalize(CoverSearch.clean(b.displayTitle())))?0:
+            !source.author.isEmpty()&&source.author.equalsIgnoreCase(b.author)?1:2).thenComparing(Book::displayTitle));
+        LinearLayout form=new LinearLayout(this);
+        form.setOrientation(LinearLayout.VERTICAL);
+        EditText search=dialogInput(getString(R.string.edition_find));
+        form.addView(search);
+        ListView list=new ListView(this);
+        list.setDivider(null);
+        TextView empty=label(getString(R.string.edition_empty),15,MUTED);
+        empty.setPadding(dp(20),dp(14),dp(20),dp(14));
+        form.addView(empty);
+        form.addView(list,new LinearLayout.LayoutParams(-1,Math.min(dp(360),getResources().getDisplayMetrics().heightPixels/3)));
+        list.setEmptyView(empty);
+        List<Book> shown=new ArrayList<>(options);
+        BaseAdapter rows=new BaseAdapter(){
+            public int getCount(){return shown.size();}
+            public Object getItem(int i){return shown.get(i);}
+            public long getItemId(int i){return i;}
+            public View getView(int i,View recycled,ViewGroup parent){
+                Book b=shown.get(i);
+                LinearLayout row;
+                if(recycled==null){
+                    row=new LinearLayout(LibraryActivity.this);
+                    row.setOrientation(LinearLayout.VERTICAL);
+                    row.setPadding(dp(22),dp(10),dp(22),dp(10));
+                    row.addView(label("",16,INK));
+                    row.addView(label("",13,MUTED));
+                }else row=(LinearLayout)recycled;
+                ((TextView)row.getChildAt(0)).setText(b.displayTitle());
+                ((TextView)row.getChildAt(1)).setText((b.author.isEmpty()?"":b.author+"\n")+displayPath(b));
+                return row;
+            }
+        };
+        list.setAdapter(rows);
+        search.addTextChangedListener(new TextWatcher(){
+            public void beforeTextChanged(CharSequence s,int a,int count,int after){}
+            public void onTextChanged(CharSequence s,int a,int before,int count){}
+            public void afterTextChanged(Editable s){
+                String query=CatalogRules.normalize(s.toString());
+                shown.clear();
+                for(Book b:options)if(b.searchText(LibraryActivity.this).contains(query))shown.add(b);
+                rows.notifyDataSetChanged();
+                list.setSelection(0);
+            }
+        });
+        AlertDialog picker=dialog().setTitle(R.string.edition_choose).setView(form)
+            .setNeutralButton(R.string.open_file,(d,w)->{if(pickFile(PICK_EDITION))editionSource=source;})
+            .setNegativeButton(R.string.cancel,null).create();
+        list.setOnItemClickListener((parent,v,i,id)->{
+            Book target=shown.get(i);
+            picker.dismiss();
+            reviewEdition(source,target);
+        });
+        picker.getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN);
+        picker.show();
+    }
+
+    private void reviewEdition(Book source,Book target){
+        if(!EditionSession.text(target)||source.identity.equals(target.identity)){
+            Toast.makeText(this,R.string.edition_unsupported,Toast.LENGTH_LONG).show();
+            return;
+        }
+        compareEditions(Arrays.asList(target,source),false);
+    }
+    private String editionPlace(Book file){
+        int progress=readingStatus.progress(file.identity);
+        return readingStatus.isRead(file.identity)?getString(R.string.finished):
+            progress>=0?progress+"%":getString(readingStatus.dates(file.identity).isEmpty()?R.string.edition_start:R.string.edition_saved);
+    }
+    private void choosePrimary(List<Book> files){
+        String[] paths=new String[files.size()];
+        for(int i=0;i<files.size();i++){
+            Book file=files.get(i);
+            paths[i]=displayPath(file)+(readingStatus.progress(file.identity)<0?"":"\n"+editionPlace(file));
+        }
+        dialog().setTitle(R.string.edition_primary).setItems(paths,(d,i)->{
+            List<Book> sorted=new ArrayList<>(files);
+            sorted.add(0,sorted.remove(i));
+            compareEditions(sorted,true);
+        }).setNegativeButton(R.string.cancel,null).show();
+    }
+    private void editionError(){
+        Toast.makeText(this,R.string.edition_error,Toast.LENGTH_LONG).show();
+    }
+    private void compareEditions(List<Book> files,boolean copies){
+        if(editionSession!=null)editionSession.close();
+        AlertDialog busy=dialog().setMessage(R.string.edition_compare)
+            .setNegativeButton(R.string.cancel,(d,w)->editionSession.close())
+            .setOnCancelListener(d->editionSession.close()).show();
+        editionSession=new EditionSession(this,worker,files,copies,info->{
+            if(isDestroyed()||isFinishing())return;
+            busy.dismiss();
+            if(info==null){editionError();return;}
+            showEditionReview(files,info,editionSession);
+        });
+    }
+    private void showEditionReview(List<Book> files,JSONObject info,EditionSession session){
+        boolean exact=info.optBoolean("exact");
+        JSONArray books=info.optJSONArray("books");
+        LinearLayout panel=new LinearLayout(this);
+        panel.setOrientation(LinearLayout.VERTICAL);
+        panel.setPadding(dp(22),dp(4),dp(22),dp(6));
+        RadioGroup positions=new RadioGroup(this);
+        int selected=0;
+        for(int i=0;i<files.size();i++){
+            Book file=files.get(i);
+            JSONObject state=books.optJSONObject(i);
+            TextView heading=label(getString(i==0?R.string.edition_target:R.string.edition_other),13,GREEN);
+            heading.setPadding(0,dp(12),0,dp(2));
+            panel.addView(heading);
+            if(!exact||i==0){
+                TextView name=label(file.displayTitle(),16,INK);
+                themedText(name,INK,Typeface.BOLD);
+                panel.addView(name);
+            }
+            panel.addView(label(displayPath(file),14,MUTED));
+            panel.addView(label(getString(R.string.edition_notes,state.optInt("count")),14,INK));
+            JSONArray examples=state.optJSONArray("examples");
+            for(int n=0;n<examples.length();n++){
+                String excerpt=examples.optString(n).trim();
+                if(excerpt.isEmpty())continue;
+                TextView line=label(excerpt,13,MUTED);
+                line.setSingleLine(true);line.setEllipsize(TextUtils.TruncateAt.END);
+                panel.addView(line);
+            }
+            if(i==0||state.optBoolean("position")){
+                RadioButton option=new RadioButton(this);
+                option.setId(View.generateViewId());
+                option.setTag(i);
+                option.setText((!exact?getString(i==0?R.string.edition_target:R.string.edition_other)+"  ":displayPath(file)+"\n")+
+                    (state.optBoolean("position")?editionPlace(file):getString(R.string.edition_start)));
+                option.setTextSize(15);
+                option.setMinHeight(dp(48));
+                option.setPadding(dp(6),dp(4),0,dp(4));
+                themedText(option,INK,Typeface.NORMAL);
+                positions.addView(option);
+                if(state.optBoolean("position")&&(!books.optJSONObject(selected).optBoolean("position")||
+                        readingStatus.progress(file.identity)>readingStatus.progress(files.get(selected).identity)))selected=i;
+            }
+        }
+        TextView total=label(getString(R.string.edition_total,info.optInt("total")),15,INK);
+        total.setPadding(0,dp(14),0,dp(6));
+        panel.addView(total);
+        if(info.optInt("missed")>0)panel.addView(label(getString(R.string.edition_missing,info.optInt("missed")),14,MUTED));
+        if(!exact&&books.optJSONObject(1).optBoolean("hadPosition"))
+            panel.addView(label(getString(books.optJSONObject(1).optBoolean("position")?
+                R.string.edition_found:R.string.edition_not_found),14,INK));
+        if(positions.getChildCount()>1){
+            addFieldLabel(panel,getString(R.string.edition_position));
+            panel.addView(positions);
+        }
+        positions.check(positions.findViewWithTag(selected).getId());
+        TextView archive=label(getString(R.string.edition_archive),14,MUTED);
+        archive.setPadding(0,dp(12),0,0);
+        panel.addView(archive);
+        ScrollView scroll=new ScrollView(this);
+        scroll.addView(panel);
+        AlertDialog review=dialog().setTitle(exact?R.string.edition_merge:R.string.edition_change).setView(scroll)
+            .setNegativeButton(R.string.cancel,null)
+            .setPositiveButton(exact?R.string.edition_confirm:R.string.edition_switch,null).show();
+        review.setOnDismissListener(d->session.close());
+        review.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v->{
+            int choice=(Integer)positions.findViewById(positions.getCheckedRadioButtonId()).getTag();
+            review.setOnDismissListener(null);
+            review.dismiss();
+            AlertDialog busy=dialog().setMessage(R.string.edition_apply).setCancelable(false).show();
+            session.commit(choice,ok->{
+                if(isDestroyed()||isFinishing())return;
+                busy.dismiss();
+                if(!ok){editionError();return;}
+                Book target=files.get(0);
+                List<String> old=new ArrayList<>();
+                for(int i=1;i<files.size();i++)old.add(files.get(i).identity);
+                shelves.consolidate(old,target.identity);
+                if(choice!=0)readingStatus.copyStatus(files.get(choice).identity,target.identity);
+                selection.clear();
+                filter();
+                open(target);
+            });
+        });
+    }
     private void showBookCopies(Book book){
         List<Book> group=rowFiles.get(book.identity);
         if(group==null||group.size()<2)return;
@@ -1366,10 +1573,13 @@ public class LibraryActivity extends Surface {
                 return path;
             }
         };
-        dialog().setTitle(R.string.copy_choose)
+        AlertDialog.Builder chooser=dialog().setTitle(R.string.copy_choose)
             .setAdapter(choices,(dialog,i)->copyActions(files.get(i)))
-            .setNeutralButton(getString(R.string.show_separately),(dialog,w)->setShowCopies(true))
-            .setNegativeButton(getString(R.string.close),null).show();
+            .setNeutralButton(getString(R.string.show_separately),(dialog,w)->setShowCopies(true));
+        if(!archiveScope&&EditionSession.mergeable(book))
+            chooser.setPositiveButton(R.string.edition_confirm,(d,w)->choosePrimary(files));
+        else chooser.setNegativeButton(R.string.close,null);
+        chooser.show();
     }
     private void copyActions(Book file){
         String[] actions={getString(R.string.open_copy),getString(archiveScope?R.string.restore_from_archive:R.string.archive_copy),
@@ -2350,7 +2560,99 @@ public class LibraryActivity extends Surface {
         validateInput(field,dialog,text->!text.trim().isEmpty());
     }
     private void saveSeries(Set<String> identities,String series,String key){
-        bookEdits.saveSeries(identities,series,key);
+        saveBookFiles(identities,null,null,series,0,key,null,false);
+    }
+
+    private void saveBookFiles(Set<String> identities,String title,String author,String series,double volume,
+                                String key,Bitmap image,boolean artworkChanged){
+        List<Book> targets=new ArrayList<>();
+        for(String id:identities){
+            Book book=sourceBooks.get(id);
+            if(book!=null)targets.add(book);
+        }
+        if(targets.isEmpty())return;
+        if(targets.size()>1){
+            dialog().setTitle(R.string.edit_book).setMessage(getString(R.string.edit_multiple,targets.size()))
+                .setPositiveButton(R.string.save,(d,w)->writeBooks(targets,title,author,series,volume,key,image,artworkChanged))
+                .setNegativeButton(R.string.cancel,null).show();
+        }else writeBooks(targets,title,author,series,volume,key,image,artworkChanged);
+    }
+
+    private void writeBooks(List<Book> targets,String title,String author,String series,double volume,
+                             String key,Bitmap image,boolean artworkChanged){
+        AlertDialog busy=dialog().setMessage(R.string.edit_writing).setCancelable(false).show();
+        CatalogRules active=rules;
+        worker.execute(()->{
+            Map<String,Book> written=new HashMap<>();
+            Set<String> failed=new LinkedHashSet<>();
+            List<String> failedIds=new ArrayList<>();
+            for(Book source:targets){
+                if(Thread.currentThread().isInterrupted())break;
+                try{
+                    boolean groupOnly=title==null;
+                    double index=groupOnly&&!series.isEmpty()?bookEdits.apply(source).volume:volume;
+                    Bitmap art=image;
+                    if(!groupOnly&&!artworkChanged&&BookCovers.hasCustom(this,source.readerId()))
+                        art=BookCovers.load(this,source,active);
+                    boolean seriesChanged=!series.equals(source.series)||index!=source.volume;
+                    BookXml edit=new BookXml(groupOnly||title.equals(source.title)||source.title.isEmpty()&&title.equals(source.displayTitle())?null:title,
+                        groupOnly||author.equals(source.author)?null:author,seriesChanged?series:null,index,art);
+                    if(edit.title!=null||edit.author!=null||edit.series!=null||art!=null){
+                        try(BookFileEditor.Draft draft=BookFileEditor.prepare(this,source,edit,active)){
+                            CountDownLatch ready=new CountDownLatch(1);
+                            boolean[] accepted={false};
+                            main.post(()->ReadingBackup.prepareMetadataEdit(getApplicationContext(),draft,value->{
+                                accepted[0]="true".equals(value);ready.countDown();
+                            }));
+                            if(!ready.await(20,TimeUnit.SECONDS)||!accepted[0])throw new java.io.IOException("No reading binding");
+                            draft.commit();
+                            written.put(source.identity,draft.updated);
+                        }
+                    }
+                    bookEdits.persisted(source.identity,key,groupOnly);
+                    if(!groupOnly)BookCovers.setCustom(this,Collections.singletonList(source.readerId()),null);
+                }catch(InterruptedException stopped){
+                    Thread.currentThread().interrupt();break;
+                }catch(Exception unsafe){
+                    android.util.Log.w("TapexEdit","File edit skipped ("+source.type()+"): "+unsafe.getClass().getSimpleName());
+                    failed.add(source.identity);failedIds.add(source.readerId());
+                }
+            }
+            runOnUiThread(()->{
+                if(isDestroyed())return;
+                busy.dismiss();
+                if(!written.isEmpty()){
+                    List<Book> updated=new ArrayList<>(catalog.size());
+                    for(Book source:catalog)updated.add(written.getOrDefault(source.identity,source));
+                    catalog=updated;
+                    opened.replaceAll((id,old)->written.containsKey(id)?written.get(id).withOpenedAt(old.openedAt):old);
+                    saveOpened();
+                    openedCopies=Collections.emptyMap();
+                    refreshOpenedCopies();
+                    worker.execute(()->{
+                        try{BookIndex.save(this,updated);}
+                        catch(java.io.IOException ignored){main.post(()->{if(!isDestroyed())scan(true);});}
+                    });
+                }
+                finishBookEdit();
+                if(!failed.isEmpty()){
+                    dialog().setTitle(R.string.edit_cannot_write)
+                        .setMessage(getString(R.string.edit_local_option,failed.size()))
+                        .setNegativeButton(R.string.cancel,null)
+                        .setPositiveButton(R.string.edit_local,(d,w)->{
+                            if(title==null)bookEdits.saveSeries(failed,series,key);
+                            else bookEdits.save(failed,title,author,series,volume,key);
+                            if(artworkChanged)saveCover(failedIds,image);
+                            finishBookEdit();
+                        }).show();
+                }
+            });
+        });
+    }
+
+    private void finishBookEdit(){
+        ContinueWidget.refresh(this);
+        covers.close();covers=new CoverLoader(this);
         selection.clear();filter();
     }
     private void editBook(Book book){
@@ -2369,8 +2671,9 @@ public class LibraryActivity extends Surface {
         EditText author=bookField(form,getString(R.string.author),book.author);
         AutoCompleteTextView series=seriesField(form,book.series,book.seriesKeyOverride);
         EditText volume=bookField(form,getString(R.string.volume_number_label),book.volume>0?Double.toString(book.volume):"");
+        artwork.online.setOnClickListener(v->artwork.search(title,author,series,volume));
         volume.setInputType(android.text.InputType.TYPE_CLASS_NUMBER|android.text.InputType.TYPE_NUMBER_FLAG_DECIMAL);
-        form.addView(label(getString(R.string.ungroup_series_hint),13,MUTED));
+        form.addView(label(getString(BookFileEditor.supported(book)?R.string.edit_in_file:R.string.edit_local_hint),13,MUTED));
         ScrollView scroll=new ScrollView(this);
         scroll.addView(form);
         AlertDialog.Builder editor=dialog().setTitle(getString(R.string.edit_book)).setView(scroll)
@@ -2382,7 +2685,10 @@ public class LibraryActivity extends Surface {
         });
         AlertDialog dialog=editor.create();
         coverEdit=artwork;
-        dialog.setOnDismissListener(d->{if(coverEdit==artwork)coverEdit=null;});
+        dialog.setOnDismissListener(d->{
+            artwork.stopSearch();
+            if(coverEdit==artwork)coverEdit=null;
+        });
         dialog.getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN);
         dialog.show();
         artwork.save=dialog.getButton(AlertDialog.BUTTON_POSITIVE);
@@ -2392,18 +2698,15 @@ public class LibraryActivity extends Surface {
             if(name.isEmpty()){title.setError(getString(R.string.enter_title));return;}
             String number=volume.getText().toString().trim().replace(',','.');
             double value=0;
+            if(seriesName.isEmpty()&&!number.isEmpty()&&book.series.isEmpty()){series.setError(getString(R.string.edit_volume_series));return;}
             if(!seriesName.isEmpty()&&!number.isEmpty()){
                 try{value=Double.parseDouble(number);}
                 catch(NumberFormatException e){volume.setError(getString(R.string.enter_volume_number));return;}
                 if(!Double.isFinite(value)||value<0){volume.setError(getString(R.string.enter_volume_number));return;}
             }
             String writer=author.getText().toString().trim(),key=selectedSeries(series,seriesName);
-            if(!name.equals(book.displayTitle())||!writer.equals(book.author)||!seriesName.equals(book.series)||
-                    value!=book.volume||!key.equals(book.seriesKeyOverride))
-                bookEdits.save(identities,name,writer,seriesName,value,key);
-            ContinueWidget.refresh(this);
-            if(artwork.changed)saveCover(artwork.ids,artwork.image);
-            selection.clear();filter();dialog.dismiss();
+            dialog.dismiss();
+            saveBookFiles(identities,name,writer,seriesName,value,key,artwork.image,artwork.changed);
         });
     }
 
@@ -2412,7 +2715,7 @@ public class LibraryActivity extends Surface {
         final List<String> ids=new ArrayList<>();
         final ImageView picture;
         final TextView placeholder;
-        final Button reset;
+        final Button reset,online;
         Button save;
         int request;
         boolean changed;
@@ -2440,10 +2743,138 @@ public class LibraryActivity extends Surface {
             actions.setOrientation(LinearLayout.VERTICAL);
             actions.setPadding(dp(12),0,0,0);
             settingsAction(actions,getString(R.string.pick_cover),v->pickCover());
+            online=settingsAction(actions,getString(R.string.cover_online),null);
             reset=settingsAction(actions,getString(R.string.reset_cover),v->preview(null,true));
             reset.setVisibility(ids.stream().anyMatch(id->BookCovers.hasCustom(LibraryActivity.this,id))?View.VISIBLE:View.GONE);
             row.addView(actions,new LinearLayout.LayoutParams(0,-2,1));
             form.addView(row,new LinearLayout.LayoutParams(-1,-2));
+        }
+
+        AlertDialog picker;
+        void stopSearch(){
+            if(picker!=null)picker.dismiss();
+        }
+
+        void search(EditText title,EditText author,EditText series,EditText volume){
+            String name=title.getText().toString().trim();
+            if(name.isEmpty()){title.setError(getString(R.string.enter_title));return;}
+            List<CatalogSearch.Source> sources=CoverSearch.sources(LibraryActivity.this);
+            if(sources.isEmpty()){
+                Toast.makeText(LibraryActivity.this,R.string.cover_sources_off,Toast.LENGTH_LONG).show();
+                return;
+            }
+            LinearLayout body=new LinearLayout(LibraryActivity.this);
+            body.setOrientation(LinearLayout.VERTICAL);body.setPadding(dp(20),dp(6),dp(20),dp(4));
+            LinearLayout line=new LinearLayout(LibraryActivity.this);
+            line.setGravity(Gravity.CENTER_VERTICAL);
+            EditText field=dialogInput(getString(R.string.book_title));
+            field.setSingleLine(true);field.setText(CoverSearch.clean(name));
+            field.setImeOptions(android.view.inputmethod.EditorInfo.IME_ACTION_SEARCH);
+            line.addView(field,new LinearLayout.LayoutParams(0,dp(48),1));
+            String writer=author.getText().toString().trim(),cycle=series.getText().toString().trim(),number=volume.getText().toString().trim();
+            body.addView(line);
+            ProgressBar busy=new ProgressBar(LibraryActivity.this,null,android.R.attr.progressBarStyleHorizontal);
+            busy.setIndeterminate(true);
+            body.addView(busy,new LinearLayout.LayoutParams(-1,dp(5)));
+            ImageView preview=new ImageView(LibraryActivity.this);
+            preview.setScaleType(ImageView.ScaleType.FIT_CENTER);
+            body.addView(preview,new LinearLayout.LayoutParams(-1,Math.min(dp(225),getResources().getDisplayMetrics().heightPixels/4)));
+            TextView detail=label("",14,MUTED);detail.setGravity(Gravity.CENTER);detail.setMaxLines(3);
+            detail.setPadding(0,dp(6),0,dp(6));body.addView(detail);
+            HorizontalScrollView strip=new HorizontalScrollView(LibraryActivity.this);
+            LinearLayout choices=new LinearLayout(LibraryActivity.this);strip.addView(choices);
+            body.addView(strip);
+            ScrollView scroll=new ScrollView(LibraryActivity.this);scroll.addView(body);
+            AlertDialog window=dialog().setTitle(R.string.cover_results).setView(scroll)
+                .setPositiveButton(R.string.cover_replace,null).setNegativeButton(R.string.cancel,null).create();
+            picker=window;
+            ExecutorService pool=Executors.newFixedThreadPool(2);
+            class Results {
+                final List<Future<?>> jobs=new ArrayList<>();
+                final List<CoverSearch.Choice> items=new ArrayList<>();
+                int generation,pending,problem;
+                CoverSearch.Choice current;
+                boolean selected;
+                void cancel(){
+                    generation++;
+                    for(Future<?> job:jobs)job.cancel(true);
+                    jobs.clear();
+                }
+                void show(CoverSearch.Choice item){
+                    current=item;
+                    preview.setImageBitmap(item.image);
+                    preview.setContentDescription(item.title);
+                    detail.setText(item.title+"\n"+(item.author.isEmpty()?"":item.author+" — ")+item.source);
+                    for(int i=0;i<choices.getChildCount();i++){
+                        View option=choices.getChildAt(i);
+                        option.setBackgroundColor(option.getTag()==item?appearance.accent:Color.TRANSPARENT);
+                    }
+                    window.getButton(AlertDialog.BUTTON_POSITIVE).setEnabled(true);
+                }
+                void add(CoverSearch.Choice item){
+                    if(items.stream().anyMatch(old->old.digest.equals(item.digest)))return;
+                    items.add(item);
+                    items.sort(Comparator.comparingInt((CoverSearch.Choice c)->c.score).reversed());
+                    if(items.size()>5)items.remove(items.get(5)==current?4:5);
+                    choices.removeAllViews();
+                    for(CoverSearch.Choice c:items){
+                        ImageView option=new ImageView(LibraryActivity.this);
+                        option.setTag(c);option.setImageBitmap(c.image);option.setContentDescription(c.title+" "+c.source);
+                        option.setScaleType(ImageView.ScaleType.CENTER_CROP);
+                        option.setPadding(dp(2),dp(2),dp(2),dp(2));
+                        option.setOnClickListener(v->{selected=true;show(c);});
+                        LinearLayout.LayoutParams size=new LinearLayout.LayoutParams(dp(54),dp(78));size.setMarginEnd(dp(6));
+                        choices.addView(option,size);
+                    }
+                    strip.setVisibility(items.size()>1?View.VISIBLE:View.GONE);
+                    preview.setVisibility(View.VISIBLE);
+                    show(selected?current:items.get(0));
+                }
+                void start(){
+                    String q=field.getText().toString().trim();
+                    if(q.isEmpty()){field.setError(getString(R.string.enter_title));return;}
+                    cancel();items.clear();current=null;selected=false;problem=0;
+                    int id=generation;
+                    pending=sources.size();
+                    getSystemService(android.view.inputmethod.InputMethodManager.class).hideSoftInputFromWindow(field.getWindowToken(),0);
+                    strip.setVisibility(View.GONE);preview.setVisibility(View.GONE);
+                    busy.setVisibility(View.VISIBLE);detail.setText(R.string.cover_searching);
+                    window.getButton(AlertDialog.BUTTON_POSITIVE).setEnabled(false);
+                    for(CatalogSearch.Source src:sources)jobs.add(pool.submit(()->{
+                        int error=0;
+                        try{
+                            CoverSearch.find(src,q,writer,cycle,number,c->runOnUiThread(()->{
+                                if(generation==id&&window.isShowing())add(c);
+                            }));
+                        }catch(Exception e){error=CatalogClient.reason(e);}
+                        int failure=error;
+                        runOnUiThread(()->{
+                            if(generation!=id||!window.isShowing())return;
+                            if(failure!=0)problem=failure==R.string.net_status?R.string.net_unavailable:failure;
+                            if(--pending!=0)return;
+                            busy.setVisibility(View.INVISIBLE);
+                            if(items.isEmpty())detail.setText(problem==0?R.string.cover_missing:problem);
+                        });
+                    }));
+                }
+            }
+            Results results=new Results();
+            line.addView(button(getString(R.string.cover_lookup_confirm),false,v->results.start()));
+            field.setOnEditorActionListener((v,action,event)->{
+                if(action!=android.view.inputmethod.EditorInfo.IME_ACTION_SEARCH)return false;
+                results.start();return true;
+            });
+            window.setOnDismissListener(d->{results.cancel();pool.shutdownNow();picker=null;});
+            window.getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN|
+                    WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
+            window.show();
+            window.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v->{
+                if(results.current==null||coverEdit!=this)return;
+                ++request;changed=true;image=results.current.image;
+                picture.setImageBitmap(image);placeholder.setVisibility(View.GONE);reset.setVisibility(View.VISIBLE);
+                save.setEnabled(true);window.dismiss();
+            });
+            results.start();
         }
 
         void preview(Uri uri,boolean edit){
@@ -2978,6 +3409,12 @@ public class LibraryActivity extends Surface {
     @Override public void onRequestPermissionsResult(int code,String[] p,int[] result){super.onRequestPermissionsResult(code,p,result);if(code==ACCESS && hasAccess()) setDeviceScan(true);}
     @Override protected void onActivityResult(int code,int result,Intent data){
         super.onActivityResult(code,result,data);
+        if(code==PICK_EDITION){
+            Book source=editionSource;
+            editionSource=null;
+            if(source!=null&&result==RESULT_OK&&data!=null)accept(data,source,true);
+            return;
+        }
         if(code==PICK_COVER){
             if(coverEdit!=null&&result==RESULT_OK&&data!=null&&data.getData()!=null&&"content".equals(data.getData().getScheme()))
                 coverEdit.preview(data.getData(),true);
@@ -3022,17 +3459,21 @@ public class LibraryActivity extends Surface {
     }
 
     private void accept(Intent data,Book previous) {
+        accept(data,previous,false);
+    }
+
+    private void accept(Intent data,Book previous,boolean edition) {
         ++openRequest;
         hideOpeningBook();
         Uri uri=data.getData();
         if(uri==null||(!"content".equals(uri.getScheme())&&!"file".equals(uri.getScheme()))){
-            if(previous!=null)offerReadingRecovery();
+            if(previous!=null&&!edition)offerReadingRecovery();
             return;
         }
         Book book=Book.selected(this,uri,data.getType());
         if(book==null||!Book.FORMATS.contains(Book.extension(book.name))){
             Toast.makeText(this,getString(R.string.unsupported_format),Toast.LENGTH_LONG).show();
-            if(previous!=null)offerReadingRecovery();
+            if(previous!=null&&!edition)offerReadingRecovery();
             return;
         }
         boolean persisted=!book.isDocument();
@@ -3041,10 +3482,13 @@ public class LibraryActivity extends Surface {
             try {getContentResolver().takePersistableUriPermission(uri,permissions);persisted=true;}
             catch(SecurityException ignored){persisted=canReadDocument(book);}
         }
-        accept(book,persisted,previous);
+        accept(book,persisted,previous,edition);
     }
 
     private void accept(Book book,boolean canReopen,Book previous){
+        accept(book,canReopen,previous,false);
+    }
+    private void accept(Book book,boolean canReopen,Book previous,boolean edition){
         openingBook.setVisibility(View.VISIBLE);
         Book existing=sourceBooks.get(book.identity);
         long added=existing==null?System.currentTimeMillis():existing.recentDate();
@@ -3065,7 +3509,11 @@ public class LibraryActivity extends Surface {
             discovery.save();
             runOnUiThread(()->{
                 if(isDestroyed()||isFinishing()||request!=openRequest)return;
-                if(previous==null)open(enriched,remember);
+                if(edition){
+                    hideOpeningBook();
+                    if(!remember){editionError();return;}
+                    reviewEdition(previous,bookEdits.apply(sourceBooks.getOrDefault(enriched.identity,enriched)));
+                }else if(previous==null)open(enriched,remember);
                 else if(missingShortcut!=null){
                     if(!remember)replacementFailed();
                     else checkShortcut(missingShortcut,previous,Collections.singletonList(enriched),true);
@@ -3315,7 +3763,7 @@ public class LibraryActivity extends Surface {
         ArrayList<Book> recent=new ArrayList<>();
         ArrayList<String> books=new ArrayList<>(),paths=new ArrayList<>();
         for(Book item:opened.values()){
-            if(item.identity.equals(current.identity))continue;
+            if(item.identity.equals(current.identity)||shelves.archive.contains(item.identity))continue;
             recent.add(bookEdits.apply(item));
             if(recent.size()==5)break;
         }
@@ -3397,7 +3845,10 @@ public class LibraryActivity extends Surface {
         openingBook.setVisibility(View.GONE);
     }
     @Override public void onBackPressed(){leaveLibrary();}
-    @Override protected void onDestroy(){main.removeCallbacks(applySearch);sampleWorker.shutdownNow();shareWorker.shutdownNow();worker.shutdownNow();covers.close();super.onDestroy();}
+    @Override protected void onDestroy(){
+        if(editionSession!=null)editionSession.close();
+        main.removeCallbacks(applySearch);sampleWorker.shutdownNow();shareWorker.shutdownNow();worker.shutdownNow();covers.close();super.onDestroy();
+    }
     private static class LibraryRow{
         final Book book;
         final String title,group,series,parentKey;

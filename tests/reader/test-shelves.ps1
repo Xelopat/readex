@@ -16,7 +16,7 @@ $android="$sdk/platforms/android-36/android.jar"
 $work='build/shelf-test'
 New-Item -ItemType Directory -Force -Path "$work/classes" | Out-Null
 '<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="ru.readex.shelftest"><uses-sdk android:minSdkVersion="26" android:targetSdkVersion="36"/><application android:hasCode="true"/><instrumentation android:name="ru.readex.reader.ShelfTransferTest" android:targetPackage="ru.readex.reader"/></manifest>' | Set-Content -Encoding Ascii "$work/AndroidManifest.xml"
-javac --release 11 -encoding UTF-8 -cp "$android;build/sdk-open-spen/classes.jar" -d "$work/classes" tests/reader/ShelfTransferTest.java
+javac --release 11 -encoding UTF-8 -cp "$android;build/sdk-open-spen/classes.jar" -d "$work/classes" tests/reader/ShelfTransferTest.java tests/reader/BookFileEditTest.java
 if($LASTEXITCODE){throw 'compile failed'}
 jar cf "$work/classes.jar" -C "$work/classes" .
 Confirm-AndroidTool

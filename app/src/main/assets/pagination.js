@@ -1,4 +1,5 @@
 import {t} from './i18n.js'
+import {lineLayout,locateLinePage,measureHints} from './flow-pages.js'
 import {countReadingWords} from './reading-pace.js'
 export class PageNumbers {
     constructor(sections, fixed, words) {
@@ -78,12 +79,13 @@ export function readPageLayout(key,numbers,scroll){
     if(!validLayout(entry,numbers,scroll))return null
     numbers.counts=entry.counts
     numbers.words=entry.words
+    if(Array.isArray(entry.hints))numbers.hints=entry.hints
     return entry
 }
 
 export function savePageLayout(key,numbers,heights,chapterPages){
     if(!key)return
-    const entry={key,counts:numbers.counts,words:numbers.words,heights,marks:[...chapterPages]}
+    const entry={key,counts:numbers.counts,words:numbers.words,heights,hints:numbers.hints,marks:[...chapterPages]}
     if(!validLayout(entry,numbers,!!heights))return
     const layouts=[entry,...storedLayouts().filter(layout=>layout?.key!==key)].slice(0,maxLayouts)
     try{
@@ -116,7 +118,7 @@ const timeout = (promise, ms) => {
 }
 
 export async function measurePages({ numbers, createBook, style, width, height, insets, prepare, changed, signal,
-        sectionHeights, chapterTargets=new Map() }) {
+        sectionHeights, chapterTargets=new Map(), flowPages=false }) {
     const host = document.createElement('div')
     host.className = 'measurement'
     host.inert = true
@@ -147,13 +149,14 @@ export async function measurePages({ numbers, createBook, style, width, height, 
             if (numbers.counts[index] === 0 || !needsWords && !needsCount && !needsHeight &&
                 !targets.some(a => typeof a === 'function')) continue
             const measured=renderer?await measurePaginatedChapter(renderer,index,targets,needsWords):
-                await measureScrollChapter(host,book.sections[index],style,width,height,prepare,targets,needsWords)
+                await measureScrollChapter(host,book.sections[index],style,width,height,prepare,targets,needsWords,flowPages)
             if (signal.aborted) break
             const {sectionHeight,chapterPages}=measured
             stable&&=measured.stable
             if (needsCount) numbers.update(index, measured.count??Math.max(1, Math.ceil(sectionHeight / height)))
             if (needsWords) numbers.words[index] = measured.words
             if(needsHeight)sectionHeights[index]=sectionHeight
+            if(measured.hints)(numbers.hints??=[])[index]=measured.hints
             changed(index, needsCount ? sectionHeight : undefined, chapterPages)
         }
         return stable&&!signal.aborted
@@ -188,7 +191,7 @@ function measureChapterAnchors(targets, doc, locate) {
     })
 }
 
-async function measureScrollChapter(host, section, style, width, height, prepare, targets, needsWords) {
+async function measureScrollChapter(host, section, style, width, height, prepare, targets, needsWords, flowPages) {
     const frame = document.createElement('iframe')
     frame.setAttribute('sandbox', 'allow-same-origin')
     Object.assign(frame.style, { width: Math.min(maxTextWidth,width) + 'px', height: '1px', border: '0' })
@@ -207,12 +210,14 @@ async function measureScrollChapter(host, section, style, width, height, prepare
         await timeout(doc.fonts.ready, 1500).catch(() => {})
         await nextFrame()
         const sectionHeight = Math.max(60, doc.body.getBoundingClientRect().height)
+        const cuts=flowPages?lineLayout(doc,sectionHeight,height).cuts:null
         const chapterPages = measureChapterAnchors(targets, doc, anchor=>{
             const top=typeof anchor==='number'?anchor*sectionHeight:anchor?.getBoundingClientRect?.().top
-            return Number.isFinite(top)?Math.max(0,top)/height:null
+            return Number.isFinite(top)?(cuts?locateLinePage(cuts,top):Math.max(0,top)/height):null
         })
         const body=doc.body
-        return {sectionHeight,chapterPages,stable:layoutSettled(doc),
+        return {sectionHeight,count:cuts?cuts.length-1:undefined,hints:cuts?measureHints(doc,cuts):undefined,
+            chapterPages,stable:layoutSettled(doc),
             words:needsWords?countReadingWords(body.innerText||body.textContent||''):0}
     } finally {
         frame.remove()

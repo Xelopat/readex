@@ -99,6 +99,19 @@ final class LibraryShelves {
             orders.computeIfAbsent(key,k->new HashMap<>()).putIfAbsent(id,rank);
         }
     }
+    void consolidate(Collection<String> previous,String replacement){
+        for(String id:previous){
+            if(id.equals(replacement))continue;
+            for(Set<String> group:groups.values())if(group.remove(id))group.add(replacement);
+            for(Map<String,Integer> ranks:orders.values()){
+                Integer rank=ranks.remove(id);
+                if(rank!=null)ranks.merge(replacement,rank,Math::min);
+            }
+            archive.add(id);
+        }
+        archive.remove(replacement);
+        save();
+    }
     void relink(String previous,String replacement){
         if(previous.equals(replacement))return;
         if(archive.remove(previous))archive.add(replacement);

@@ -36,6 +36,7 @@ final class NetworkLibrary implements View.OnAttachStateChangeListener {
     private final Runnable onClose;
     private boolean managing,global;
     private int expected,received;
+    private String pendingSearch="";
     private String term="";
     private CatalogResults.Position position=new CatalogResults.Position();
     private Source source;
@@ -48,7 +49,8 @@ final class NetworkLibrary implements View.OnAttachStateChangeListener {
         final String name;
         final Opds.Page page;
         final CatalogResults.Position position=new CatalogResults.Position();
-        Place(String name,Opds.Page page){this.name=name;this.page=page;}
+        final String query;
+        Place(String name,Opds.Page page,String query){this.name=name;this.page=page;this.query=query;}
     }
 
     NetworkLibrary(LibraryActivity host,LinearLayout form,ScrollView scroll,TextView title,
@@ -66,10 +68,18 @@ final class NetworkLibrary implements View.OnAttachStateChangeListener {
                 sources.add(new Source(item.getString("name"),item.getString("url"),item.optBoolean("calibre")));
             }
         }catch(JSONException ignored){}
+        sources.removeIf(Source::builtin);
+        sources.add(new Source("Fantasy Worlds",Source.FANTASY,false));
+        sources.add(new Source("CoolLib",Source.COOLLIB,false));
         sources.add(new Source(s(R.string.net_moshkov),Opds.MOSHKOV,false));
+        sources.add(new Source(s(R.string.net_wiki),CatalogBooks.WIKI,false));
+        Source tolstoy=new Source("Tolstoy.ru",CatalogBooks.TOLSTOY,false);
+        tolstoy.assets=host.getAssets();
+        sources.add(tolstoy);
         sources.add(new Source("Project Gutenberg",Opds.GUTENBERG,false));
         Set<String> disabled=saved.getStringSet("disabled",Collections.emptySet());
-        for(Source source:sources)source.enabled=!disabled.contains(source.url);
+        for(Source source:sources)source.enabled=!disabled.contains(source.url)&&
+                !(source.directSearch()&&disabled.contains(source.url+"/"));
         form.addOnAttachStateChangeListener(this);
     }
 
@@ -77,6 +87,7 @@ final class NetworkLibrary implements View.OnAttachStateChangeListener {
     @Override public void onViewDetachedFromWindow(View view){dispose();}
 
     private void save(){
+        if(!term.isEmpty())pendingSearch=term;
         clearResults();
         JSONArray list=new JSONArray();
         Set<String> disabled=new HashSet<>();
@@ -164,15 +175,23 @@ final class NetworkLibrary implements View.OnAttachStateChangeListener {
 
     void home(){
         history.clear();source=null;client=null;overlay=editing=false;
-        if(!managing){showSearch();return;}
+        if(!managing){
+            String again=pendingSearch;pendingSearch="";
+            if(!again.isEmpty()&&sources.stream().anyMatch(it->it.enabled))searchAll(again);
+            else showSearch();
+            return;
+        }
         reset(s(R.string.net_library));
         note(s(R.string.net_settings_hint),a.muted);
         for(Source item:sources){
             boolean lib=item.url.equals(Opds.MOSHKOV),gut=item.url.equals(Opds.GUTENBERG);
-            int glyph=lib?R.drawable.library_volumes:gut?R.drawable.library_classics:
+            int glyph=item.index()?R.drawable.library_classics:lib?R.drawable.library_volumes:gut?R.drawable.library_classics:
                     item.calibre?R.drawable.library_server:R.drawable.library_network;
             int tint=lib?(a.dark?0xffa3d8c6:0xff2b715e):gut?(a.dark?0xffffc292:0xff975825):a.accent;
-            String hint=lib?s(R.string.net_moshkov_hint):gut?s(R.string.net_gutenberg_hint):android.net.Uri.parse(item.url).getAuthority();
+            String hint=item.url.equals(Source.FANTASY)?s(R.string.net_fantasy_hint):
+                    item.url.equals(Source.COOLLIB)?s(R.string.net_coollib_hint):
+                    item.url.equals(CatalogBooks.WIKI)?s(R.string.net_wiki_hint):
+                    item.url.equals(CatalogBooks.TOLSTOY)?s(R.string.net_tolstoy_hint):lib?s(R.string.net_moshkov_hint):gut?s(R.string.net_gutenberg_hint):android.net.Uri.parse(item.url).getAuthority();
             row(glyph,tint,item.name,hint,0,()->connect(item),item);
         }
         View divider=new View(host);divider.setBackgroundColor(a.line);
@@ -207,7 +226,7 @@ final class NetworkLibrary implements View.OnAttachStateChangeListener {
             URL endpoint;
             try{endpoint=Opds.url(url.getText().toString(),calibre);}
             catch(Exception invalid){url.setError(s(R.string.net_address_error));return;}
-            String address=endpoint.toString();
+            String address=Source.canonical(endpoint.toString());
             String label=name.getText().toString().trim();
             if(label.isEmpty())label=calibre?"Calibre":endpoint.getHost();
             if(address.equals(Opds.MOSHKOV)||address.equals(Opds.GUTENBERG)||
@@ -254,13 +273,27 @@ final class NetworkLibrary implements View.OnAttachStateChangeListener {
         search.start(sources,query,this::receive);
     }
 
+    private String searchHint(CatalogSearch.Result result){
+        int error=result.error;
+        if(error==R.string.net_auth)return s(R.string.net_login);
+        if(error==R.string.net_browse_only)return s(error);
+        String message;
+        if(error==R.string.net_status)message=host.getString(R.string.net_http_short,result.status);
+        else if(error==R.string.net_offline)message=s(R.string.net_unavailable);
+        else if(error==R.string.net_tls)message=s(R.string.net_tls_short);
+        else if(error==R.string.net_bad_feed||error==R.string.net_html)message=s(R.string.net_invalid_response);
+        else if(error==R.string.net_address_error||error==R.string.net_auth_unsupported||error==R.string.net_local_only)return s(error);
+        else message=s(error);
+        return host.getString(R.string.net_retry_source,message);
+    }
+
     private void receive(CatalogSearch.Result result){
         received++;
         Source src=result.source;
         if(result.page!=null)addPage(src,result.page);
         else{
             boolean browse=result.error==R.string.net_browse_only;
-            String hint=browse?s(R.string.net_browse_only):result.error==R.string.net_auth?s(R.string.net_login):s(R.string.net_retry_source);
+            String hint=searchHint(result);
             actions.put(src,new Item(src.name,hint,false,true,()->{
                 if(browse){connect(src);return;}
                 if(!select(src))return;
@@ -277,18 +310,27 @@ final class NetworkLibrary implements View.OnAttachStateChangeListener {
 
     private void addPage(Source src,Opds.Page page){
         addEntries(matches,src,page,true);
-        if(page.next!=null)actions.put(src,new Item(s(R.string.net_next),src.name,false,true,()->{
-            if(select(src))load(src.name,page.next,null);
+        if(page.next!=null)actions.put(src,new Item(s(R.string.net_more_books),src.name,false,true,()->{
+            if(!select(src))return;
+            String query=term;
+            run(src.name,s(R.string.net_loading),c->CatalogBooks.books(c,c.page(page.next,null),query,
+                    src.url.equals(Opds.MOSHKOV)),next->{
+                actions.remove(src);
+                if(next.next!=null&&next.next.toString().equals(page.next.toString()))next.next=null;
+                addPage(src,next);home();
+            });
         }));
     }
 
     private void updateSearch(){
-        List<Item> rows=new ArrayList<>(matches);rows.addAll(actions.values());
+        List<Item> rows=new ArrayList<>(matches);
+        if(!results.hasScrolled())rows.sort(Comparator.comparingInt(i->i.rank));
+        rows.addAll(actions.values());
         String status;
         if(term.isEmpty()){
             List<String> names=new ArrayList<>();
             for(Source item:sources)if(item.enabled)names.add(item.name);
-            status=names.isEmpty()?s(R.string.net_no_sources):names.size()<=3?String.join("  ·  ",names):
+            status=names.isEmpty()?s(R.string.net_no_sources):names.size()<=4?String.join(", ",names):
                     host.getString(R.string.net_source_count,names.size());
         }else if(received<expected)status=host.getString(R.string.net_wait,received,expected);
         else if(matches.isEmpty())status=s(actions.isEmpty()?R.string.net_none:R.string.net_check_sources);
@@ -305,23 +347,37 @@ final class NetworkLibrary implements View.OnAttachStateChangeListener {
     }
     private void connect(Source item){
         if(!select(item))return;
+        if(item.index()){
+            if(item.url.equals(CatalogBooks.WIKI)){
+                push(item.name,new Opds.Page());
+                results.focus();
+            }else run(item.name,s(R.string.net_loading),c->item.find(c,""),page->push(item.name,page));
+            return;
+        }
         run(item.name,s(R.string.net_loading),c->c.page(Opds.url(item.url,false),null),page->{
             if(page.search!=null)item.template=page.search;
             push(item.name,page);
         });
     }
-    private void load(String name,URL url,String query){
-        run(name,s(R.string.net_loading),c->c.page(url,query),page->{
-            if(query==null&&page.rows.size()==1&&page.next==null){
-                Opds.Entry item=page.rows.get(0);
-                if(!item.books.isEmpty()&&name.equals(item.title)){choose(item);return;}
+    private void load(String name,URL url,boolean detail){load(name,url,detail,"");}
+    private void load(String name,URL url,boolean detail,String query){
+        run(name,s(R.string.net_loading),c->query.isEmpty()?c.page(url,null):
+                CatalogBooks.books(c,c.page(url,null),query,source.url.equals(Opds.MOSHKOV)),page->{
+            if(detail)page.rows.removeIf(row->row.books.isEmpty());
+            if(page.rows.isEmpty()&&page.next==null){
+                Toast.makeText(host,R.string.net_empty,Toast.LENGTH_SHORT).show();render();return;
             }
-            push(name,page);
+            if(page.rows.size()==1&&page.next==null){
+                Opds.Entry item=page.rows.get(0);
+                if(!item.books.isEmpty()&&(detail||name.equals(item.title))){choose(item);return;}
+            }
+            push(name,page,query);
         });
     }
-    private void push(String name,Opds.Page page){
+    private void push(String name,Opds.Page page){push(name,page,"");}
+    private void push(String name,Opds.Page page,String query){
         if(page.search==null)page.search=history.isEmpty()?source.template:history.peek().page.search;
-        history.push(new Place(name,page));
+        history.push(new Place(name,page,query));
         int rows=0;
         for(Place item:history)rows+=item.page.rows.size();
         while(history.size()>24||rows>3500&&history.size()>1)rows-=history.removeLast().page.rows.size();
@@ -330,19 +386,22 @@ final class NetworkLibrary implements View.OnAttachStateChangeListener {
 
     private void addEntries(List<Item> rows,Source src,Opds.Page page,boolean combined){
         for(Opds.Entry entry:page.rows){
-            boolean book=!entry.books.isEmpty();
+            boolean book=entry.isWork();
+            if(combined&&!book)continue;
             String hint=entry.byline;
             String display=entry.title;
             if(!book&&src.calibre&&display.startsWith("По полю ")){
                 display=display.substring(8);hint="";
                 if(display.equals("Самый новый"))display=s(R.string.net_newest);
             }
-            if(combined)hint=src.name+(hint.isEmpty()?"":"  ·  "+hint);
+            if(combined)hint=(hint.isEmpty()?"":hint+"  —  ")+src.name;
             String heading=display;
-            rows.add(new Item(display,hint,book,false,()->{
+            Item result=new Item(display,hint,book,false,()->{
                 if(combined&&!select(src))return;
-                if(book)choose(entry);else load(heading,entry.section,null);
-            }));
+                if(!entry.books.isEmpty())choose(entry);else load(heading,entry.section,entry.detail);
+            });
+            if(combined)result.rank=CatalogBooks.rank(display,entry.author,CatalogBooks.key(term));
+            rows.add(result);
         }
     }
 
@@ -353,9 +412,15 @@ final class NetworkLibrary implements View.OnAttachStateChangeListener {
         reset(place.name);scroll.setVisibility(View.GONE);
         List<Item> rows=new ArrayList<>();
         addEntries(rows,source,page,false);
-        if(page.next!=null)rows.add(new Item(s(R.string.net_next),"",false,true,()->load(place.name,page.next,null)));
-        results.show(place.position,"",page.search==null?null:q->load("«"+q+"»",page.search,q),false,true);
-        results.update(rows,rows.isEmpty()?s(R.string.net_empty):"",false);
+        if(page.next!=null)rows.add(new Item(s(R.string.net_next),"",false,true,()->load(place.name,page.next,false,place.query)));
+        boolean wikiStart=source.url.equals(CatalogBooks.WIKI)&&history.size()==1;
+        results.show(place.position,place.query,page.search==null&&!source.index()&&!source.directSearch()?null:q->{
+            String heading="«"+q+"»";
+            run(heading,s(R.string.net_loading),c->source.index()||source.directSearch()?source.find(c,q):
+                    CatalogBooks.books(c,c.page(page.search,q),q,source.url.equals(Opds.MOSHKOV)),
+                    found->push(heading,found,q));
+        },false,!wikiStart);
+        results.update(rows,wikiStart?s(R.string.net_wiki_hint):rows.isEmpty()?s(R.string.net_none):"",false);
     }
 
     private void choose(Opds.Entry entry){
@@ -368,7 +433,7 @@ final class NetworkLibrary implements View.OnAttachStateChangeListener {
             String hint=edition.label.isEmpty()?edition.url.getHost():edition.label;
             row(R.drawable.library_download,a.accent,edition.type(),hint,R.drawable.library_disclosure,()->{
                 List<Book> existing=known.get();
-                run(entry.title,s(R.string.net_downloading),c->c.get(edition.url,(at,in,size)->
+                run(entry.title,s(R.string.net_downloading),c->c.download(edition.url,(at,in,size)->
                     BookImport.receive(host,in,size,entry,edition.format,existing)),open);
             },null);
         }
@@ -398,8 +463,7 @@ final class NetworkLibrary implements View.OnAttachStateChangeListener {
                     if(!current(id))return;
                     task=null;reset(heading);
                     Runnable retry=()->run(heading,message,request,success);
-                    int reason=e instanceof CatalogClient.Problem?((CatalogClient.Problem)e).message:
-                            e instanceof javax.net.ssl.SSLException?R.string.net_tls:R.string.net_offline;
+                    int reason=CatalogClient.reason(e);
                     if(reason==R.string.net_auth){
                         note(s(connection.username.isEmpty()?R.string.net_auth:R.string.net_wrong_password),a.muted);
                         EditText user=field(s(R.string.net_username),connection.username,InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);

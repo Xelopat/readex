@@ -31,9 +31,60 @@ export function previewQueue(load){
     }
 }
 
+// A recognised swipe has a single owner. Until Android confirms the
+// cover is in place the live text stays visible, even on a quick release.
+export function coveredTurn({start,show,restore,commit,release,done,fallback}){
+    let state='waiting',accepted,distance=0,other
+    const timer=setTimeout(()=>cover(false),240)
+    function close(){
+        clearTimeout(timer)
+        if(state==='closed')return
+        const previous=state
+        state='closed'
+        if(other)other.close()
+        else{
+            if(previous==='covered')restore()
+            done()
+        }
+    }
+    function finish(){
+        if(state!=='covered'||accepted==null)return
+        if(accepted){
+            state='committed'
+            try{commit()}finally{restore();release(true)}
+        }else release(false)
+    }
+    function cover(ok){
+        if(state!=='waiting')return false
+        clearTimeout(timer)
+        if(!ok){
+            state='fallback'
+            other=fallback()
+            other.move(distance)
+            if(accepted!=null)other.release(accepted)
+            return false
+        }
+        state='covered'
+        show()
+        finish()
+        return true
+    }
+    start()
+    return {cover,close,
+        move(x){distance=x;other?.move(x)},
+        release(ok){
+            if(accepted!=null||state==='closed')return
+            accepted=ok
+            if(other)other.release(ok)
+            else finish()
+        }
+    }
+}
+
 export function slidePage({leaf,sheet,shade},width,edge,ready,commit,done){
     let distance=0,released=false,visible=false,closed=false,animation,light,timeout,expired=false
-    const shift=x=>'translate3d('+(-edge*x)+'px,0,0)'
+    const density=globalThis.devicePixelRatio||1
+    const shift=x=>'translate3d('+(-edge*Math.round(x*density)/density)+'px,0,0)'
     const dim=x=>.30*(1-x/width)
     const paint=()=>{
         leaf.style.transform=shift(distance)

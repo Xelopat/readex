@@ -584,10 +584,12 @@ export class Paginator extends HTMLElement {
         this.addEventListener('relocate', ({ detail }) => {
             if (detail.reason === 'selection') setSelectionTo(this.#anchor, 0)
             else if (detail.reason === 'navigation') {
-                if (this.#anchor === 1) setSelectionTo(detail.range, 1)
-                else if (typeof this.#anchor === 'number')
-                    setSelectionTo(detail.range, -1)
-                else setSelectionTo(this.#anchor, -1)
+                // Numeric jumps already have a reading anchor. Creating a caret
+                // here forces WebView to update selection across every column.
+                if (typeof this.#anchor === 'number') {
+                    const selection = detail.range.startContainer.ownerDocument.getSelection()
+                    if (selection?.rangeCount) selection.removeAllRanges()
+                } else setSelectionTo(this.#anchor, -1)
             }
         })
         const checkPointerSelection = debounce((range, sel) => {
@@ -967,6 +969,21 @@ export class Paginator extends HTMLElement {
             this.setPageAlignment(pixels)
             const rect = this.#anchorRect(anchor)
             return rect && this.#pageOfRect(rect)
+        }
+        // A large FB2 volume is reflowed on every spacer change. First try
+        // the measured distance, verifying the line before accepting it.
+        // Keep the full search for irregular paragraphs and illustrations.
+        if (precise && this.textPages >= 80) {
+            const gap = height - firstRect.bottom
+            const guess = Math.round(gap + firstRect.height * (direction > 0 ? .5 : -.55))
+            const column = guess > 0 && guess < height ? measure(guess) : page
+            const line = guess > 0 && guess < height ? this.#anchorRect(anchor) : firstRect
+            if (line && (direction > 0 ? column === page + 1 && line.top >= 0 && line.top < line.height * .55
+                : column === page && height >= line.bottom && height - line.bottom < line.height * .8)) {
+                this.#anchor = anchor
+                this.#view.expand()
+                return true
+            }
         }
         // Move the visual line to a column boundary without modifying the book's text or CFI addresses.
         let low = 1, high = Math.floor(height - 1)

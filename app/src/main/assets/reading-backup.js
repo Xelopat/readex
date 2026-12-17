@@ -77,12 +77,31 @@ function relocateNotes(storage,changes,source,key){
     changes.set(from,null)
 }
 
+// Stage before the atomic rename. Only the exact verified replacement can
+// consume the marker, including after a crash or several edits before opening.
+export function prepareMetadataEdit(storage,id,entry,before,after){
+    const key='position:'+id+(entry?':'+entry:'')
+    if(!positionKey.test(key)||![before,after].every(h=>/^[a-f0-9]{64}$/.test(h)))return false
+    const marker='metadata-change:'+key
+    const bound=storage.getItem('reading-content:'+key)
+    if(!bound||before===after)return true
+    if(bound===before||storage.getItem(marker)===bound+':'+before)
+        storage.setItem(marker,bound+':'+after)
+    return true
+}
+
 export function linkReadingContent(storage,key,digest){
     if(!/^position:/.test(key)||!positionKey.test(key)||!/^[a-f0-9]{64}$/.test(digest))return
     const binding='reading-content:'+key
     const previousDigest=storage.getItem(binding)
     const changes=new Map()
-    const changed=previousDigest&&previousDigest!==digest
+    const marker='metadata-change:'+key
+    const pending=storage.getItem(marker)
+    const edited=pending&&pending===previousDigest+':'+digest
+    if(pending)changes.set(marker,null)
+    if(edited&&storage.getItem('reading-source:'+previousDigest)===key)
+        changes.set('reading-source:'+previousDigest,null)
+    const changed=previousDigest&&previousDigest!==digest&&!edited
     if(changed){
         const detached='position:'+previousDigest.replace(/^(.{8})(.{4})(.{4})(.{4})(.{12}).*$/,'$1-$2-$3-$4-$5')
         for(const prefix of ['', 'bookmarks:', 'elapsed:']){
@@ -214,7 +233,7 @@ export function readLibraryNotes(storage){
     return records
 }
 
-function mergeBookmarks(incoming,existing,preferLocal){
+export function mergeBookmarks(incoming,existing,preferLocal){
     const signature=bookmark=>bookmark.transferId||bookmark.noteId||JSON.stringify([bookmark.position.index,
         bookmark.position.cfi||bookmark.position.offset,bookmark.note,bookmark.quote,bookmark.highlightCfi])
     const remaining=new Map()
@@ -315,7 +334,7 @@ export function importReadingBackup(storage,records,revision,preferLocal=false,b
     return count
 }
 
-function writeChanges(storage,changes){
+export function writeChanges(storage,changes){
     const previous=new Map()
     try{
         for(const [key,value] of changes){

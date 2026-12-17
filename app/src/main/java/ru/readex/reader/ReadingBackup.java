@@ -53,6 +53,11 @@ final class ReadingBackup extends WebViewClient {
         new ReadingBackup(context,"globalThis.readBinding("+JSONObject.quote(id)+")",complete);
     }
 
+    static void prepareMetadataEdit(Context context,BookFileEditor.Draft draft,ValueCallback<String> complete){
+        new ReadingBackup(context,"globalThis.prepareMetadataEdit("+JSONObject.quote(draft.original.readerId())+","+
+            JSONObject.quote(draft.member)+","+JSONObject.quote(draft.before)+","+JSONObject.quote(draft.after)+")",complete);
+    }
+
     static void relink(Context context,String previous,String replacement,String entry,String digest,boolean exact,
                        ValueCallback<String> complete){
         String revision=UUID.randomUUID().toString();
@@ -87,6 +92,7 @@ final class ReadingBackup extends WebViewClient {
     private static String parse(JSONObject records){return "JSON.parse("+JSONObject.quote(records.toString())+")";}
 
     static String lastRestore(){return lastRestore;}
+    static void editionCommitted(String revision){lastRestore=revision;}
 
     private ReadingBackup(Context context,String operation,ValueCallback<String> complete){
         this(context,operation,complete,false);

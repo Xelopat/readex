@@ -2,13 +2,13 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import {bindPageSlider} from '../../app/src/main/assets/page-slider.js'
 
-function setup(start=106,max=101){
+function setup(start=106,max=101,strip){
     const track=new EventTarget(),slider=new EventTarget(),events=[]
     track.setPointerCapture=()=>{}
     Object.assign(slider,{parentElement:track,max,value:7,getBoundingClientRect:()=>({left:0,width:212})})
     const fine=[]
     const abort=bindPageSlider(slider,p=>events.push(p),()=>events.push('finish'),()=>events.push('cancel'),
-        page=>fine.push(page))
+        page=>fine.push(page),strip)
     const send=(type,x,y)=>track.dispatchEvent(Object.assign(new Event(type),{
         pointerId:1,isPrimary:true,button:0,clientX:x,clientY:y
     }))
@@ -118,4 +118,62 @@ test('precise movement respects both ends and does not slow down short books',t=
     send('pointerup',126,700)
     assert.deepEqual(fine,[])
     assert.deepEqual(events,[7,'finish'])
+})
+
+test('dense tracks keep the last preview when the finger rolls on lift',t=>{
+    t.mock.timers.enable({apis:['setTimeout']})
+    const {events,send}=setup(10,5479)
+    send('pointermove',106,700)
+    send('pointerup',108,700)
+    assert.deepEqual(events,[2740,'finish'])
+    const thumb=setup(8,5479)
+    thumb.send('pointerup',9,702)
+    assert.deepEqual(thumb.events,['finish'])
+})
+function precise(t){
+    t.mock.timers.enable({apis:['setTimeout']})
+    const strip=new EventTarget()
+    strip.setPointerCapture=()=>{}
+    const bindings=setup(10,5479,strip)
+    bindings.send('pointerup',106,700)
+    const adjust=(type,x,y=650)=>strip.dispatchEvent(Object.assign(new Event(type),{
+        pointerId:2,isPrimary:true,button:0,clientX:x,clientY:y
+    }))
+    return {...bindings,adjust,strip}
+}
+test('tap a neighbour, drag one page in either direction and keep the strip briefly',t=>{
+    const {adjust,events,strip,fine}=precise(t)
+    strip.textContent='2741'
+    adjust('pointerdown',100)
+    adjust('pointerup',100)
+    adjust('pointerdown',100)
+    adjust('pointermove',108)
+    adjust('pointermove',92)
+    adjust('pointerup',90)
+    adjust('lostpointercapture',90)
+    assert.deepEqual(events,[2740,'finish',2741,'finish',2742,2740,'finish'])
+    t.mock.timers.tick(4900)
+    assert.equal(fine.at(-1),2740)
+    t.mock.timers.tick(100)
+    assert.equal(fine.at(-1),null)
+})
+test('after moving far the local scale regains single page resolution on pause',t=>{
+    const {adjust,slider,events}=precise(t)
+    adjust('pointerdown',60)
+    adjust('pointermove',170)
+    const far=Number(slider.value)
+    assert.ok(far>2760)
+    t.mock.timers.tick(240)
+    adjust('pointermove',162)
+    assert.equal(Number(slider.value),far-1)
+    adjust('pointercancel',162)
+    t.mock.timers.tick(5000)
+    assert.equal(events.at(-1),'cancel')
+})
+test('a vertical swipe on the local strip does not confirm a page',t=>{
+    const {adjust,events}=precise(t)
+    adjust('pointerdown',100)
+    adjust('pointermove',103,598)
+    adjust('pointerup',104,580)
+    assert.deepEqual(events,[2740,'finish','cancel'])
 })

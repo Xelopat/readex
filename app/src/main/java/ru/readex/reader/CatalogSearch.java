@@ -11,13 +11,24 @@ import java.util.function.Consumer;
 /** Owned by one open sheet. Each feed has independent credentials and cancellation. */
 final class CatalogSearch {
     static final class Source {
+        static final String FANTASY="https://fantasy-worlds.org/opds";
+        static final String COOLLIB="https://coollib.net/opds";
         final String name,url;
         final boolean calibre;
         boolean enabled=true;
         volatile URL template;
         private String user="",password="";
-        Source(String name,String url,boolean calibre){this.name=name;this.url=url;this.calibre=calibre;}
-        boolean builtin(){return url.equals(Opds.MOSHKOV)||url.equals(Opds.GUTENBERG);}
+        static String canonical(String url){
+            for(String root:new String[]{FANTASY,COOLLIB})
+                if(url.equals(root)||url.equals(root+"/"))return root;
+            return url;
+        }
+        Source(String name,String url,boolean calibre){this.name=name;this.url=canonical(url);this.calibre=calibre;}
+        boolean directSearch(){return url.equals(FANTASY)||url.equals(COOLLIB);}
+        android.content.res.AssetManager assets;
+        boolean builtin(){return directSearch()||url.equals(Opds.MOSHKOV)||url.equals(Opds.GUTENBERG)||
+                url.equals(CatalogBooks.WIKI)||url.equals(CatalogBooks.TOLSTOY);}
+        boolean index(){return url.equals(CatalogBooks.WIKI)||url.equals(CatalogBooks.TOLSTOY);}
         CatalogClient connection() throws MalformedURLException{
             CatalogClient client=new CatalogClient(Opds.url(url,false));
             client.username=user;client.password=password;
@@ -28,9 +39,19 @@ final class CatalogSearch {
         }
         void signOut(){user=password="";}
 
+        // Both catalogs also advertise generic search links on subpages.
+        // CoolLib's generic link returns two navigation folders, never works.
+        URL directTemplate() throws MalformedURLException{
+            if(url.equals(FANTASY))return new URL("https://fantasy-worlds.org/opdssearch?q={searchTerms}");
+            if(url.equals(COOLLIB))return new URL(COOLLIB+"/search?searchType=books&searchTerm={searchTerms}");
+            throw new MalformedURLException();
+        }
+
         Opds.Page find(CatalogClient client,String query) throws Exception {
+            if(url.equals(CatalogBooks.WIKI))return CatalogBooks.wiki(client,query);
+            if(url.equals(CatalogBooks.TOLSTOY))return CatalogBooks.tolstoy(assets,query);
             URL root=Opds.url(url,false);
-            URL search=template;
+            URL search=directSearch()?directTemplate():template;
             if(search==null){
                 if(url.equals(Opds.MOSHKOV))search=Opds.resolve(root,"GrepSearch?Search={searchTerms}");
                 else if(url.equals(Opds.GUTENBERG))search=Opds.resolve(root,"/ebooks/search.opds/?query={searchTerms}");
@@ -39,7 +60,13 @@ final class CatalogSearch {
                 template=search;
             }
             Opds.Page page=client.page(search,query);
-            if(page.search==null)page.search=search;
+            CatalogBooks.books(client,page,query,url.equals(Opds.MOSHKOV));
+            if(url.equals(COOLLIB)&&page.rows.isEmpty()&&page.next==null&&CatalogBooks.key(query).length()>=3){
+                URL authors=new URL(COOLLIB+"/search?searchType=authors&searchTerm={searchTerms}");
+                URL shelf=CatalogBooks.coolAuthor(client.page(authors,query),query);
+                if(shelf!=null)page=CatalogBooks.books(client,client.page(shelf,null),query,false);
+            }
+            if(directSearch()||page.search==null)page.search=search;
             return page;
         }
     }
@@ -47,13 +74,16 @@ final class CatalogSearch {
     static final class Result {
         final Source source;
         final Opds.Page page;
-        final int error;
+        final int error,status;
         Result(Source source,Opds.Page page,int error){
-            this.source=source;this.page=page;this.error=error;
+            this(source,page,error,0);
+        }
+        Result(Source source,Opds.Page page,int error,int status){
+            this.source=source;this.page=page;this.error=error;this.status=status;
         }
     }
 
-    private final ExecutorService pool=Executors.newFixedThreadPool(3);
+    private final ExecutorService pool=Executors.newFixedThreadPool(4);
     private final Handler main=new Handler(Looper.getMainLooper());
     private final List<Future<?>> work=new ArrayList<>();
     private final List<CatalogClient> connections=new ArrayList<>();
@@ -72,12 +102,13 @@ final class CatalogSearch {
             connections.add(client);
             work.add(pool.submit(()->{
                 Opds.Page page=null;
-                int error=0;
+                int error=0,status=0;
                 try{page=source.find(client,query);}
-                catch(CatalogClient.Problem failure){error=failure.message;}
-                catch(javax.net.ssl.SSLException invalid){error=R.string.net_tls;}
-                catch(Exception unavailable){error=R.string.net_offline;}
-                Result result=new Result(source,page,error);
+                catch(Exception failure){
+                    error=CatalogClient.reason(failure);
+                    if(failure instanceof CatalogClient.Problem)status=((CatalogClient.Problem)failure).status;
+                }
+                Result result=new Result(source,page,error,status);
                 main.post(()->{if(generation==id)receive.accept(result);});
             }));
         }

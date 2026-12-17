@@ -53,10 +53,15 @@ final class Opds {
         String title="";
         URL next,search;
         final List<Entry> rows=new ArrayList<>();
+        final List<Entry> covers=new ArrayList<>();
     }
     static final class Entry {
         String title="",author="",summary="",byline="";
         URL section;
+        boolean detail;
+        URL cover;
+        String series="",volume="";
+        boolean isWork(){return !books.isEmpty()||detail&&section!=null;}
         final List<Edition> books=new ArrayList<>();
         void author(String value){
             if(!value.isEmpty()&&author.length()<240)author+=author.isEmpty()?value:", "+value;
@@ -68,7 +73,7 @@ final class Opds {
             }
             Set<String> types=new LinkedHashSet<>();
             for(Edition edition:books)types.add(edition.type());
-            byline=author+(author.isEmpty()?"":"  ·  ")+String.join(", ",types);
+            byline=author+(author.isEmpty()?"":"  —  ")+String.join(", ",types);
         }
     }
     static final class Edition {
@@ -98,11 +103,19 @@ final class Opds {
         if(row==null){
             if(rel.equals("next"))page.next=url;
             if(rel.equals("search")&&(page.search==null||template(url)))page.search=url;
+        }else if(rel.equals("http://opds-spec.org/image")||rel.equals("https://opds-spec.org/image")){
+            row.cover=url;
         }else if(rel.matches("https?://opds-spec\\.org/acquisition(/open-access)?")||rel.equals("acquisition")){
             String ext=format(url,mime);
             if(ext!=null)row.books.add(new Edition(url,ext,label));
         }else if((feed||mime.isEmpty()&&rel.equals("subsection"))&&!rel.equals("self")&&
-                (row.section==null||rel.equals("subsection")))row.section=url;
+                !rel.equals("related")&&!rel.equals("collection")&&!rel.equals("up")&&
+                (row.section==null||rel.equals("subsection"))){
+            row.section=url;
+            row.detail=mime.equals("application/opds-publication+json")||
+                    mime.equals("application/atom+xml")&&type.replace(" ","").contains("type=entry")||
+                    url.getHost().equalsIgnoreCase("www.gutenberg.org")&&url.getPath().matches("/ebooks/\\d+\\.opds/?");
+        }
     }
 
     private static String clean(String value){
@@ -140,6 +153,9 @@ final class Opds {
         else{
             // Lib.ru emits HTML spaces in Atom and omits the closing feed on search pages.
             if("lib.ru".equalsIgnoreCase(base.getHost())){
+                // GrepSearch can append an HTML error page inside a 200 Atom response.
+                if(raw.contains("Status: 404 Not Found")&&raw.contains("server is too overloaded for searching"))
+                    throw new CatalogClient.Problem(R.string.net_overloaded);
                 raw=raw.replace("&nbsp;"," ");
                 if(raw.endsWith("</entry>"))raw+="</feed>";
                 bytes=raw.getBytes(StandardCharsets.UTF_8);
@@ -161,6 +177,8 @@ final class Opds {
         }else if(base.getHost().equalsIgnoreCase("lib.ru")){
             page.rows.removeIf(row->row.title.matches("_+")||row.books.isEmpty()&&row.section!=null&&
                     row.section.toString().equals(base.toString()));
+            String heading="";
+            String folder="";
             for(Entry row:page.rows){
                 if(!row.books.isEmpty())row.title=row.title.replaceFirst("\\s+\\(\\s*\\d+[kK]\\s*\\)$","");
                 boolean numbered=row.books.isEmpty()&&row.title.matches("\\d+\\.\\s+.+");
@@ -170,9 +188,17 @@ final class Opds {
                     row.title=numbered?android.icu.lang.UCharacter.toTitleCase(Locale.ROOT,lower,null):
                             row.title.substring(0,1)+lower.substring(1);
                 }
+                if(numbered&&row.section!=null){
+                    heading=row.title;
+                    folder=row.section.toString();
+                }else if(!folder.isEmpty()&&row.author.isEmpty()&&!row.books.isEmpty()&&
+                        row.books.get(0).url.toString().startsWith(folder))row.author(heading);
                 if(row.summary.matches("\\(\\s*\\d+\\s*\\)"))row.summary=row.summary.replace(" ","");
             }
         }
+        page.rows.removeIf(row->row.books.isEmpty()&&row.section!=null&&(
+                row.summary.matches("\\(\\s*0\\s*\\)")||row.section.toString().equals(base.toString())||
+                base.getHost().equalsIgnoreCase("lib.ru")&&row.section.toString().equals(MOSHKOV)));
         // Do this on the parser thread, after merging editions.
         for(Entry entry:page.rows)entry.prepareByline();
         return page;
@@ -197,6 +223,8 @@ final class Opds {
                     else if("title".equals(tag)){
                         if(row==null)page.title=text(xml);else row.title=text(xml);
                     }else if(row!=null&&"author".equals(tag))author=depth;
+                    else if(row!=null&&"series".equals(tag))row.series=text(xml);
+                    else if(row!=null&&"series_index".equals(tag))row.volume=text(xml);
                     else if(row!=null&&("content".equals(tag)||"summary".equals(tag))&&"text".equals(attribute(xml,"type")))
                         row.summary=text(xml);
                 }else if(row!=null&&author!=0&&depth==author+1&&"name".equals(tag))row.author(text(xml));
@@ -209,7 +237,10 @@ final class Opds {
         }while(xml.next()!=XmlPullParser.END_DOCUMENT);
     }
     private static void add(Page page,Entry row){
-        if(!row.title.isEmpty()&&(row.section!=null||!row.books.isEmpty()))page.rows.add(row);
+        if(row.title.isEmpty())return;
+        // A public cover may exist even when the catalog offers no downloadable edition.
+        if(row.cover!=null)page.covers.add(row);
+        if(row.section!=null||!row.books.isEmpty())page.rows.add(row);
     }
     private static void jsonLinks(Page page,Entry row,URL base,JSONArray links) throws JSONException {
         if(links==null)return;
@@ -234,6 +265,8 @@ final class Opds {
                     Page group=new Page();json(group,base,item);page.rows.addAll(group.rows);
                 }else if(kind.equals("navigation")){
                     Entry row=new Entry();row.title=clean(item.optString("title"));
+                    JSONObject stats=item.optJSONObject("properties");
+                    if(stats!=null&&stats.optInt("numberOfItems",-1)==0)continue;
                     row.section=resolve(base,item.optString("href"));add(page,row);
                 }else publication(page,base,item);
             }

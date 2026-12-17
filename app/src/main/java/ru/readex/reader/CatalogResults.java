@@ -18,6 +18,7 @@ final class CatalogResults extends LinearLayout {
         final String name,detail;
         final boolean book,action;
         final Runnable click;
+        int rank;
         Item(String name,String detail,boolean book,boolean action,Runnable click){
             this.name=name;this.detail=detail;this.book=book;this.action=action;this.click=click;
         }
@@ -106,6 +107,9 @@ final class CatalogResults extends LinearLayout {
         input.requestFocus();
         input.post(()->{if(input.isShown()&&input.hasFocus())
             host.getSystemService(InputMethodManager.class).showSoftInput(input,0);});
+    }
+    boolean hasScrolled(){
+        return scrolling||list.getFirstVisiblePosition()>0||list.getChildCount()>0&&list.getChildAt(0).getTop()<0;
     }
     private void remember(){
         if(position!=null&&list.getChildCount()>0){

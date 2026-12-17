@@ -8,8 +8,9 @@ import {createAutoReading,scrollMotion} from './auto-reading.js'
 import {wordsBetween,ReadingPace,ActiveReadingTime,elapsedLabel,typicalReadingSpeed,readingSpeedSamples,readingPercentile,readingTimeLabel,readingDuration,chapterSeconds} from './reading-pace.js'
 import {scrollGuard} from './scroll-guard.js'
 import {bindPageSlider} from './page-slider.js'
+import {flowBreak,lineLayout,locateLinePage,drawFlowSheet,drawSeekPage,measureHints,alignedEdge} from './flow-pages.js'
 import {bindPageSwipe} from './page-swipe.js'
-import {adjacentPage,previewQueue,slidePage} from './page-preview.js'
+import {adjacentPage,previewQueue,slidePage,coveredTurn} from './page-preview.js'
 import {defaults,appearanceCatalog,normalizeOptions,layoutSettings,readerCss,backgroundStyle,darkTheme,fontStyle} from './reader-appearance.js'
 import {searchBook} from './reader-search.js'
 import {tapPageDirection,visibleLineAnchor,turnPastVisibleLine,fastScrollReturn,noteContainer,currentChapter,collectChapterTargets,addChapterStarts,chapterTimeline,chapterMarkRatios,chapterSegments} from './reader-navigation.js'
@@ -55,6 +56,7 @@ const percentLabel=new Intl.NumberFormat(locale,{style:'percent'})
 let key='position:'+id
 let book, createBook, fixed, controller, rendering=false, renderQueued=false, position=stored(key,{index:0,offset:0})
 let finishSwipe
+let flowPages=false
 let inPages=position.layout==='pages', scrollAfterLayout=null
 let lastSave=0,saveTimer
 let numbers, measurement, located, measuringFailed=false
@@ -387,7 +389,7 @@ function trackFastScroll(surface){
         resetReadingInterval(false)
         rememberReturn(place)
     },{threshold:()=>settings.returnScrollScreens})
-    const connect=scrollGuard(surface,()=>settings.guard,()=>{noteScrollInput();tracker.input()})
+    const connect=scrollGuard(surface,()=>settings.guard,()=>{noteScrollInput();tracker.input()},()=>!!finishSwipe)
     return {...tracker,connect}
 }
 
@@ -402,9 +404,9 @@ function report(next,local=0,count,range){
     located={index:next.index,local:Math.floor(local),fraction:local-Math.floor(local),range}
     warmedPage=null
     if(count)numbers?.update(next.index,count)
+    if(sliderPreview)return
     reconcileFinished(from)
     paintPages()
-    if(sliderPreview)return
     const wait=250-(Date.now()-lastSave)
     if(wait<=0)persistReadingPosition()
     else if(!saveTimer)saveTimer=setTimeout(persistReadingPosition,wait)
@@ -539,6 +541,8 @@ function paintPages(){
     if(!numbers)return
     reconcileFinished()
     const page=sliderPreview?.page??pageNumber(),total=numbers.total
+    if(!sliderPreview&&!$('fine-pages').hidden&&Number($('fine-pages').children[2].textContent)!==page)
+        showFinePages(null)
     const badge=$('position')
     badge.style.minWidth=total?'calc('+ (2*String(total).length+2)+'ch + 16px)':''
     badge.textContent=page?(total?page+' / '+total:t('page_short',page)):total?'':measuringFailed?t('pages_unavailable'):t('counting_pages')
@@ -553,12 +557,13 @@ function paintPages(){
         page?(total?page+' / '+total:t('page_short',page)):''
     $('compact-track').max=Math.max(1,(total||1)-1)
     $('compact-track').value=total===1&&page?1:total&&page?page-1:0
-    if(!sliderPreview)persistReadingPosition()
     $('page-slider').value=page||1
     paintTrack(page||1)
     if(total!==chapterMarkTotal)paintChapterMarks()
-    if(!sliderPreview)trackReading()
-    paintReadingTime()
+    if(!sliderPreview){
+        trackReading()
+        paintReadingTime()
+    }
 }
 function paintTrack(page){
     const total=numbers?.total||1
@@ -875,11 +880,14 @@ function showFinePages(page,total){
     if(row.hidden)return
     for(const [i,label] of Array.from(row.children).entries()){
         const n=page+i-2
-        label.textContent=n>=1&&n<=total?n:''
+        label.disabled=n<1||n>total
+        label.textContent=label.disabled?'':n
+        label.ariaLabel=label.disabled?'':t('page_number',n)
     }
 }
 function previewSliderPage(page){
-    if(!numbers?.locate(page)||!controller||sliderPreview?.cancelled)return
+    const total=numbers?.total
+    if(!total||!Number.isInteger(page)||page<1||page>total||!controller||sliderPreview?.cancelled)return
     if(!sliderPreview){
         controller.capturePosition?.()
         persistReadingPosition()
@@ -889,8 +897,14 @@ function previewSliderPage(page){
         resetReadingInterval()
     }
     const preview=sliderPreview
+    preview.finished=false
     preview.page=preview.queued=page
-    paintPages()
+    preview.movedAt=performance.now()
+    // Only the thumb, number and track follow the finger. Progress, estimates
+    // and saved anchors belong to the final page.
+    $('page-slider').value=page
+    $('position').textContent=page+' / '+total
+    paintTrack(page)
     if(!preview.running)void navigateSlider(preview)
 }
 async function navigateSlider(preview){
@@ -900,10 +914,26 @@ async function navigateSlider(preview){
         if(sliderPreview!==preview||preview.reader!==controller)return
         if(preview.cancelled)break
         const page=preview.queued
-        preview.queued=null
         const target=numbers?.locate(page)
-        if(target&&page!==pageNumber()){
-            try{await preview.reader.goToPage(target)}catch(error){console.warn(error)}
+        // Lift can arrive before the last animation frame. Keep the final
+        // text visible while WebView opens the selected volume.
+        if(preview.finished&&flowPages&&target&&target.index!==located?.index&&preview.shown!==page)
+            preview.reader.previewPage(target)
+        if(!preview.finished&&target){
+            if(preview.reader.previewPage?.(target)){
+                preview.shown=page
+                preview.temporary=true
+                preview.queued=null
+                continue
+            }
+            // Only defer full loads when there is no lightweight preview.
+            if(target.index!==located?.index&&target.count>=80&&
+                    performance.now()-preview.movedAt<90)continue
+        }
+        preview.queued=null
+        if(target&&(preview.temporary||page!==pageNumber())){
+            try{await preview.reader.goToPage(target);preview.temporary=false}
+            catch(error){console.warn(error)}
         }
     }
     preview.running=false
@@ -930,8 +960,14 @@ async function restoreSliderStart(preview){
 }
 function finishSliderPreview(preview){
     if(!preview||preview!==sliderPreview||preview.cancelled)return
+    const commit=preview.temporary&&!preview.finished
     preview.finished=true
     if(preview.running)return
+    if(commit){
+        preview.queued=preview.page
+        void navigateSlider(preview)
+        return
+    }
     sliderPreview=null
     rememberJumpFrom(preview.from)
     reconcileFinished(preview.from)
@@ -1025,6 +1061,7 @@ function toggleControls(){
 }
 function setControlsVisible(visible){
     dismissPanel()
+    if(!visible)abortSliderGesture?.()
     document.body.classList.toggle('reading',!visible)
     syncReadingBars()
     resetReadingInterval()
@@ -1113,8 +1150,15 @@ function updateHoldScroll(){
 globalThis.completePageTurn=async(direction,token,swipe)=>{
     if(!swipe)finishSwipe?.()
     const before=position.index+':'+located?.local
-    const switchToPages=!inPages&&!bookFixed
+    const switchToPages=!inPages&&!bookFixed&&!flowPages
+    const oldY=position.scrollY
     try{
+        if(flowPages){
+            noteReadingInput()
+            await controller.turnFlow(direction,swipe?.window)
+            trackReading(true)
+            return
+        }
         if(switchToPages){
             const boundary=swipe?swipe.boundary:controller?.scrollBoundary?.(direction)
             inPages=true
@@ -1126,10 +1170,11 @@ globalThis.completePageTurn=async(direction,token,swipe)=>{
         scrollLockedUntil=Math.max(scrollLockedUntil,performance.now()+80)
     }
     finally{
-        const changed=switchToPages||before!==position.index+':'+located?.local
+        const changed=switchToPages||flowPages&&oldY!==position.scrollY||before!==position.index+':'+located?.local
         autoReading.turned(changed)
         if(token){
-            await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)))
+            // Android waits for postVisualStateCallback before animating.
+            await new Promise(requestAnimationFrame)
             location.href='/reader-turn-ready?token='+token+'&changed='+Number(changed)
         }
     }
@@ -1240,6 +1285,7 @@ function pageTarget(direction){
         const page=index+direction
         return page>=0&&page<fixed.count?{image:page}:null
     }
+    if(flowPages)return {window:controller.flowTarget(direction)}
     if(!inPages&&!bookFixed){
         const boundary=controller.scrollBoundary?.(direction)
         return {flow:true,boundary,at:{...position},direction}
@@ -1339,11 +1385,17 @@ function prepareTarget(direction){
         return warmedPage
     const target=pageTarget(direction)
     if(!target)return null
-    const ready=prepareSheet(target.flow?target:JSON.stringify([layout,target]),{...target,layout})
-    const job=warmedPage={layout,direction,target,ready}
+    const drawn=flowPages&&controller.drawWindow(target.window)
+    const ready=flowPages?Promise.resolve(drawn):
+        prepareSheet(target.flow?target:JSON.stringify([layout,target]),{...target,layout})
+    const job=warmedPage={layout,direction,target,ready,drawn}
     ready.then(ok=>{if(!ok&&warmedPage===job)warmedPage=null})
     return job
 }
+let swipeId=0,nativeSwipe
+globalThis.turnCover=(id,ok)=>id===swipeId&&!!nativeSwipe?.cover(ok)
+globalThis.turnFinished=id=>{if(id===swipeId)nativeSwipe?.close()}
+
 function addSwipes(target){
     // Selection must see motion before swipe handling consumes the sequence.
     if(target.nodeType===Node.DOCUMENT_NODE)watchSelection(target,passageSelection,selectionDelay)
@@ -1360,14 +1412,27 @@ function addSwipes(target){
             const preview=prepareTarget(direction)
             if(!preview)return {move(){},release(commit){if(commit&&direction>0)requestTurn(direction)}}
             const reader=controller
-            const drag=slidePage(turnLayers,width,edge,preview.ready,loaded=>{
+            const commit=loaded=>{
                 if(reader!==controller||rendering)return
                 reader.resetScrollTracking?.()
                 scrollLockedUntil=performance.now()+100
                 return globalThis.completePageTurn(direction,0,loaded?preview.target:null)
-            },()=>{
-                finishSwipe=null
-            })
+            }
+            const done=()=>{finishSwipe=null;nativeSwipe=null}
+            const fallback=()=>slidePage(turnLayers,width,edge,preview.ready,commit,done)
+            let drag
+            if(preview.drawn&&document.body.classList.contains('reading')&&
+                    !matchMedia('(prefers-reduced-motion: reduce)').matches){
+                const url='/reader-swipe?id='+(++swipeId)
+                drag=nativeSwipe=coveredTurn({
+                    start:()=>{location.href=url+'&edge='+edge},
+                    show:()=>{turnLayers.leaf.style.opacity='0';sheet.style.visibility='visible'},
+                    restore:()=>{turnLayers.leaf.style.opacity='';sheet.style.visibility='hidden'},
+                    commit:()=>commit(true),
+                    release:ok=>{location.href=url+'&commit='+Number(ok)},
+                    done,fallback
+                })
+            }else drag=fallback()
             finishSwipe=drag.close
             return drag
         }
@@ -1585,6 +1650,11 @@ async function paginated(at,boundary,opening){
         },
         goto:href=>view.goTo(href),
         goToPosition,
+        previewPage({index,local,count}){
+            if(bookFixed||view.renderer.getContents()[0]?.index!==index)return false
+            view.renderer.previewPage(count>1?local/(count-1):0)
+            return true
+        },
         goToPage:({index,local,count})=>view.renderer.goTo({index,anchor:count>1?local/(count-1):0}),
         ...(bookFixed?{isAtStart:()=>located?.index===0}:{isAtStart:()=>view.renderer.atStart,isAtEnd:()=>view.renderer.atEnd}),
         speechFrame:index=>{
@@ -1654,6 +1724,98 @@ async function continuous(at,opening,sectionHeights){
     const scrollLayout=paceLayout
     const nav=document.createElement('foliate-view');nav.book=book
     const chapters=[], active=new Map(), readingOrder=[]
+    let pageWindow,lastTurn,seekCache
+    function endSeek(){
+        if(!seekCache)return
+        seekCache=null
+        sheet.style.visibility=''
+        canvas.style.visibility=''
+    }
+    function seekPage(index,local){
+        const source=active.get(located?.index)?.frame?.contentDocument
+        if(!source?.body)return false
+        warmedPage=null
+        seekCache??={}
+        const entry=active.get(index)
+        const ok=entry?.ready&&entry.layout?.cuts[local]!=null
+            ?drawWindow(windowAt(chapters[index].offsetTop+entry.layout.cuts[local]))
+            :drawSeekPage(sheet,source,seekCache,book.sections[index],numbers.hints?.[index],local,settings.block)
+        if(ok){
+            canvas.style.visibility='hidden'
+            sheet.style.visibility='visible'
+        }
+        return ok
+    }
+    function clearWindow(){
+        pageWindow=lastTurn=null
+        canvas.style.clipPath=''
+    }
+    function edge(y,forward){
+        for(const [index,entry] of active){
+            if(!entry.layout)continue
+            const top=chapters[index].offsetTop
+            if(y>=top&&y<top+entry.layout.height)
+                return top+flowBreak(entry.layout.lines,y-top,forward)
+        }
+        return y
+    }
+    function adjacentCut(y,direction){
+        for(const [index,entry] of active){
+            if(!entry.layout)continue
+            const top=chapters[index].offsetTop
+            const cut=alignedEdge(entry.layout.cuts,y-top,direction)
+            if(cut!=null)return top+cut
+        }
+    }
+    function windowAt(top,end){
+        const h=canvas.clientHeight
+        top=Math.max(0,Math.min(canvas.scrollHeight-h,top))
+        end=Math.min(top+h,end??adjacentCut(top,1)??edge(top+h,true))
+        if(end<=top+1)end=top+h
+        return {top,end,clip:end<top+h?'inset(0 0 '+(top+h-end)+'px 0)':''}
+    }
+    function flowTarget(direction){
+        const y=canvas.scrollTop,h=canvas.clientHeight
+        if(lastTurn&&direction!==lastTurn.direction&&Math.abs(lastTurn.to.top-y)<1)return lastTurn.from
+        if(direction>0){
+            let next=pageWindow?.end??adjacentCut(y,1)??edge(y+h,true)
+            if(next<=y+1)next=y+h
+            return windowAt(next)
+        }
+        const previous=adjacentCut(y,-1)
+        if(previous!=null)return windowAt(previous,y)
+        const bottom=edge(y,false)
+        const top=edge(bottom-h,false)
+        return windowAt(top>=y-1?y-h:top,bottom)
+    }
+    function showWindow(target){
+        canvas.scrollTop=target.top
+        canvas.style.clipPath=target.clip
+        pageWindow=target
+    }
+    function drawWindow(target){
+        const parts=[]
+        // offsetTop is rounded to a CSS pixel. WebView instead snaps the
+        // iframe origin and scroll position separately to physical pixels.
+        const origin=canvas.getBoundingClientRect().top
+        const delta=Math.round(canvas.scrollTop*devicePixelRatio)-Math.round(target.top*devicePixelRatio)
+        for(const entry of active.values()){
+            if(!entry.ready)continue
+            const rect=entry.frame.getBoundingClientRect()
+            const offset=(Math.round((rect.top-origin)*devicePixelRatio)+delta)/devicePixelRatio
+            if(offset>=canvas.clientHeight||offset+rect.height<=0)continue
+            parts.push({doc:entry.frame.contentDocument,offset})
+        }
+        return drawFlowSheet(sheet,parts,canvas.clientHeight,target.clip)
+    }
+    function turnFlow(direction,target=flowTarget(direction)){
+        tracking.reset()
+        speechScroll.stop()
+        const from=pageWindow??windowAt(canvas.scrollTop,canvas.scrollTop+canvas.clientHeight)
+        showWindow(target)
+        lastTurn={direction,from,to:target}
+        capture()
+    }
     let closed=false,anchoring=true,captureQueued=false,jumpId=0,jumpTarget,retainedChapter
     const observer=new IntersectionObserver(events=>{
         if(closed||canvas.hasAttribute('data-replacing')||!foreground||document.hidden||!canvas.clientHeight)return
@@ -1687,7 +1849,8 @@ async function continuous(at,opening,sectionHeights){
         host.style.minHeight=height+'px'
         if(!hasContinuation&&index===readingOrder.at(-1)){
             const screen=canvas.clientHeight
-            if(screen)canvas.style.paddingBottom=Math.ceil(Math.ceil(height/screen)*screen-height)+'px'
+            const last=active.get(index)?.layout?.cuts.at(-2)??(Math.ceil(height/screen)-1)*screen
+            if(screen)canvas.style.paddingBottom=Math.ceil(Math.max(0,last+screen-height))+'px'
         }
         // Earlier chapters can finish loading after a jump, while the visible chapter stays the same.
         if(beforeViewport)canvas.scrollTop=before+host.offsetHeight-oldHeight
@@ -1737,8 +1900,14 @@ async function continuous(at,opening,sectionHeights){
                         const resize=()=>{
                             if(closed||canvas.hasAttribute('data-replacing')||active.get(index)!==entry)return
                             const h=Math.max(60,doc.body.getBoundingClientRect().height)
+                            const screen=canvas.clientHeight
+                            if(flowPages&&screen&&(entry.layout?.height!==h||entry.layout?.screen!==screen)){
+                                entry.layout=lineLayout(doc,h,screen)
+                                numbers.hints??=[]
+                                numbers.hints[index]=measureHints(doc,entry.layout.cuts)
+                            }
                             applyHeight(index,h,frame)
-                            if(canvas.clientHeight)numbers.update(index,Math.max(1,Math.ceil(h/canvas.clientHeight)))
+                            if(screen)numbers.update(index,entry.layout?entry.layout.cuts.length-1:Math.max(1,Math.ceil(h/screen)))
                             capture()
                         }
                         entry.measure=resize
@@ -1778,7 +1947,7 @@ async function continuous(at,opening,sectionHeights){
             await load(index)
             if(closed||sequence!==jumpId)return
             let y
-            if(target.local!=null)y=target.local*canvas.clientHeight
+            if(target.local!=null)y=active.get(index)?.layout?.cuts[target.local]??target.local*canvas.clientHeight
             else if(target.scrollLayout===scrollLayout&&target.scrollHeight===host.offsetHeight)y=target.scrollY
             if(!Number.isFinite(y)){
                 const doc=active.get(index)?.frame?.contentDocument
@@ -1787,9 +1956,13 @@ async function continuous(at,opening,sectionHeights){
                 if(rect)y=rect.top-(target.anchorInset??0)
             }
             if(!Number.isFinite(y))y=(target.offset??0)*host.offsetHeight
-            canvas.scrollTop=host.offsetTop+Math.max(0,y)
+            if(flowPages)clearWindow()
+            const top=host.offsetTop+Math.max(0,y)
+            if(flowPages&&(target.local!=null||target.fitted||target.layout==='pages'))
+                showWindow(windowAt(top))
+            else canvas.scrollTop=top
         }finally{
-            if(!closed&&sequence===jumpId){jumpTarget=null;anchoring=false;capture()}
+            if(!closed&&sequence===jumpId){endSeek();jumpTarget=null;anchoring=false;capture()}
         }
     }
     function capture(){
@@ -1821,7 +1994,10 @@ async function continuous(at,opening,sectionHeights){
         }
         const screen=Math.max(1,canvas.clientHeight)
         const boundary=Math.round(y/screen)*screen
-        report({index:current,offset,cfi,anchorInset,scrollLayout,scrollHeight,scrollY:y},(Math.abs(y-boundary)<1?boundary:y)/screen,undefined,wordAnchor)
+        const cuts=active.get(current)?.layout?.cuts
+        const local=cuts?locateLinePage(cuts,pageWindow?pageWindow.top-host.offsetTop:y):(Math.abs(y-boundary)<1?boundary:y)/screen
+        report({index:current,offset,cfi,anchorInset,scrollLayout,scrollHeight,scrollY:y,
+            fitted:pageWindow?true:undefined},local,undefined,wordAnchor)
     }
     async function goto(href){
         const resolved=await nav.resolveNavigation(href)
@@ -1829,9 +2005,14 @@ async function continuous(at,opening,sectionHeights){
     }
     canvas.addEventListener('scroll',()=>{
         if(canvas.hasAttribute('data-replacing'))return
+        // turnFlow and jump already captured the anchor synchronously.
+        if(pageWindow){
+            if(Math.abs(canvas.scrollTop-pageWindow.top)<1)return
+            clearWindow()
+        }
         tracking.move()
         if(!anchoring)settleScrollPace()
-        if(autoReading.active&&Date.now()-lastSave<250)return
+        if(sliderPreview||autoReading.active&&Date.now()-lastSave<250)return
         if(!captureQueued){captureQueued=true;requestAnimationFrame(()=>{captureQueued=false;capture()})}
     },{passive:true})
     canvas.addEventListener('click',event=>{
@@ -1843,7 +2024,7 @@ async function continuous(at,opening,sectionHeights){
         const resolved=resolveReadingPosition(nav,target)
         if(resolved.index===target.index){
             const {scrollLayout,scrollHeight,scrollY,anchorInset}=target
-            Object.assign(resolved,{scrollLayout,scrollHeight,scrollY,anchorInset})
+            Object.assign(resolved,{scrollLayout,scrollHeight,scrollY,anchorInset,fitted:target.fitted,layout:target.layout})
         }
         return jump(resolved)
     }
@@ -1904,7 +2085,7 @@ async function continuous(at,opening,sectionHeights){
     }
     for(const host of chapters)observer.observe(host)
     return {
-        scrollBoundary,visibleWords,
+        scrollBoundary,visibleWords,flowTarget,turnFlow,drawWindow,
         releaseSelection:()=>{
             if(retainedChapter===undefined)return
             const index=retainedChapter
@@ -1931,11 +2112,23 @@ async function continuous(at,opening,sectionHeights){
         goto,
         goToPosition,
         loadVisible,
+        previewPage({index,local}){
+            if(flowPages){
+                try{return seekPage(index,local)}
+                catch(error){endSeek();console.warn(error);return false}
+            }
+            if(!active.get(index)?.ready)return false
+            const cuts=active.get(index).layout?.cuts
+            const top=chapters[index].offsetTop+(cuts?.[local]??local*canvas.clientHeight)
+            if(cuts)showWindow(windowAt(top))
+            else canvas.scrollTop=top
+            return true
+        },
         goToPage:jump,
         capturePosition:capture,
         isAtStart:()=>canvas.scrollTop<=1,
         isAtEnd:()=>!!active.get(readingOrder.at(-1))?.ready&&canvas.scrollHeight-canvas.scrollTop-canvas.clientHeight<=2,
-        beginScroll:()=>scrollMotion(canvas,content),
+        beginScroll:()=>{clearWindow();return scrollMotion(canvas,content)},
         scrollByPen:(pixels,track)=>{if(track)tracking.input();canvas.scrollTop+=pixels},
         resetScrollTracking:tracking.reset,
         stopSpeechScroll:speechScroll.stop,
@@ -1977,8 +2170,12 @@ async function continuous(at,opening,sectionHeights){
             for(const [index,item] of active)paintStoredQuotes(item.frame?.contentDocument,index,nav)
         },
         applyHeight:(index,height)=>{if(!active.get(index)?.ready)applyHeight(index,height)},
-        style:()=>{for(const item of active.values())if(item.style)item.style.textContent=css(true)},
-        close:()=>{closed=true;speechScroll.stop();observer.disconnect();for(const index of active.keys())unload(index)},
+        style:()=>{
+            const frame=sheet.querySelector('iframe.flow-sheet')
+            if(frame)frame.source=null
+            for(const item of active.values())if(item.style)item.style.textContent=css(true)
+        },
+        close:()=>{closed=true;endSeek();speechScroll.stop();observer.disconnect();for(const index of active.keys())unload(index)},
     }
 }
 
@@ -2319,7 +2516,7 @@ async function measureLayout(width,height,signal,cacheKey,sectionHeights){
         }
         const stable=await measurePages({numbers,createBook,style:css(!inPages),width,height,
             insets:inPages?settings:null,prepare:inPages?(doc,index)=>preparePaginatedDocument(doc,index,false):prepareReadingDocument,
-            sectionHeights,chapterTargets,changed,signal})
+            sectionHeights,chapterTargets,changed,signal,flowPages})
         if(stable&&!signal.aborted)savePageLayout(cacheKey,numbers,sectionHeights,chapterPages)
     }catch(error){
         if(signal.aborted)return
@@ -2357,7 +2554,7 @@ async function render(gesture,boundary,opening=false,swiping=false){
         stageSize=width+'x'+height
         const mode=bookFixed||inPages?'pages':'scroll'
         paceLayout=[mode,stageSize,...layoutSettings.map(field=>settings[field]),settings.face,settings.align].join(':')+
-            (settings.hyphenation?'':':manual-hyphens')
+            (settings.hyphenation?'':':manual-hyphens')+(flowPages?':lines3':'')
         paceKey='pace-v2:'+key+':'+mode
         const previousPace=stored(paceKey,{})
         pace=new ReadingPace(previousPace.layout===paceLayout?previousPace.samples:[])
@@ -2370,7 +2567,7 @@ async function render(gesture,boundary,opening=false,swiping=false){
         const cachedLayout=readPageLayout(cacheKey,numbers,mode==='scroll')
         restoredPageLayout=!!cachedLayout
         const sectionHeights=!fixed&&mode==='scroll'?(cachedLayout?.heights??Array(book.sections.length).fill(null)):null
-        chapterHeights=sectionHeights
+        chapterHeights=flowPages?null:sectionHeights
         chapterScreenHeight=height
         if(cachedLayout){
             for(const [index,marks] of cachedLayout.marks)chapterPages.set(index,marks)
@@ -2561,7 +2758,7 @@ async function start(){
     }).observe($('chapter-marks'))
     abortSliderGesture=bindPageSlider(slider,page=>{
         if(page!==(sliderPreview?.page??pageNumber()))previewSliderPage(page)
-    },()=>finishSliderPreview(sliderPreview),cancelSliderPreview,showFinePages)
+    },()=>finishSliderPreview(sliderPreview),cancelSliderPreview,showFinePages,$('fine-pages'))
     $('jump-form').onsubmit=e=>{
         e.preventDefault()
         if(jumpToPage($('page-number').value))$('jump').close()
@@ -2646,6 +2843,8 @@ async function start(){
             heading(parsedTitle,metadataText(book.metadata?.author)||(entry?'':authorFromLibrary))
         }
         bookFixed=book.rendition?.layout==='pre-paginated'
+        flowPages=!!prepared&&!bookFixed&&book.sections.some(s=>s.linear!=='no'&&s.size>=256*1024)
+        if(flowPages)inPages=false
         if(!bookFixed&&!bookRevision)bookRevision=await hashBookBlob(file)
         if(book.toc?.length){
             showToc(book.toc)

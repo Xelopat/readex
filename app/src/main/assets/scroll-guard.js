@@ -1,4 +1,6 @@
-export function scrollGuard(surface,enabled,onInput){
+import {swipeAxis} from './page-swipe.js'
+
+export function scrollGuard(surface,enabled,onInput,turning=()=>false){
     let gesture
     function connect(target){
         target.addEventListener('wheel',onInput,{passive:true})
@@ -13,11 +15,19 @@ export function scrollGuard(surface,enabled,onInput){
             if(touch.identifier!==gesture.id)return
             const dx=touch.screenX-gesture.x,dy=touch.screenY-gesture.y
             if(!gesture.dragging){
-                if(Math.max(Math.abs(dx),Math.abs(dy))<8)return
-                if(Math.abs(dx)>Math.abs(dy)||event.target.ownerDocument?.getSelection()?.toString()){
+                const axis=swipeAxis(dx,dy)
+                if(!axis)return
+                if(axis!=='vertical'||event.target.ownerDocument?.getSelection()?.toString()){
                     gesture=null;return
                 }
                 gesture.dragging=true
+            }
+            // A new vertical gesture may arrive during the release animation.
+            // Resume from this finger position when the previous turn lands.
+            if(turning()){
+                if(event.cancelable)event.preventDefault()
+                gesture.last=touch.screenY
+                return
             }
             onInput()
             if(!enabled()||!event.cancelable)return

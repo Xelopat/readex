@@ -1,3 +1,10 @@
+// All listeners must choose an axis on the same event, including when
+// the scroll guard is installed before the swipe handler in an iframe.
+export function swipeAxis(dx,dy){
+    if(Math.max(Math.abs(dx),Math.abs(dy))<8)return null
+    return Math.abs(dx)>=Math.abs(dy)*1.25?'horizontal':'vertical'
+}
+
 // screenX stays fixed relative to the glass while the book iframe moves.
 export function bindPageSwipe(target,{enabled,begin,width}){
     let press,drag,last=-Infinity
@@ -23,8 +30,10 @@ export function bindPageSwipe(target,{enabled,begin,width}){
         if(!press||!touch||touch.identifier!==press.identifier)return
         const dx=press.screenX-touch.screenX,dy=press.screenY-touch.screenY
         if(!drag){
-            if(Math.max(Math.abs(dx),Math.abs(dy))<10)return
-            if(Math.abs(dx)<Math.abs(dy)*1.25||!enabled(event)){
+            const axis=swipeAxis(dx,dy)
+            if(!axis)return
+            if(axis!=='horizontal'||!enabled(event)||event.defaultPrevented||
+                (event.type==='touchmove'&&!event.cancelable)){
                 press=null
                 return
             }

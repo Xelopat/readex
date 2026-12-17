@@ -47,6 +47,7 @@ public final class ReadAloudService extends Service {
     private static SleepTimer timer;
     private static ReadAloudService active;
     static ReadAloudService forBook(String book){return reads(book)?active:null;}
+    int spokenSection(){return lastSpoken==null?-1:lastSpoken.index;}
 
     static SleepTimer timerFor(String book){return reads(book)?timer:null;}
 

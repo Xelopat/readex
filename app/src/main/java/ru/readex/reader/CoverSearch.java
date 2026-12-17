@@ -21,7 +21,7 @@ final class CoverSearch {
         return sources;
     }
 
-    private static boolean sameAuthor(String author,String candidate){
+    static boolean sameAuthor(String author,String candidate){
         String writer=CatalogBooks.key(author);
         if(writer.isEmpty())return false;
         String[] wanted=writer.split(" "),actual=CatalogBooks.key(candidate).split(" ");
@@ -42,8 +42,8 @@ final class CoverSearch {
 
     private static final java.util.regex.Pattern TAG=java.util.regex.Pattern.compile(
         "(?iu)\\s*(?:\\[|\\()\\s*(?:litres|литрес|ocr|си|лп|самиздат|фрагмент|отрывок|полный вариант|с иллюстрациями|иллюстрации|си\\s*\\+\\s*иллюстрации|\\d+\\s*[kк])\\s*(?:\\]|\\))\\s*");
-    private static final java.util.regex.Pattern VOLUME=java.util.regex.Pattern.compile(
-        "(?iu)\\b(?:том|книга|часть|vol\\.?|volume|book|глава)\\s*№?\\s*(\\d+|[ivxl]+)\\b");
+    static final java.util.regex.Pattern VOLUME=java.util.regex.Pattern.compile(
+        "(?iu)\\b(том|книга|часть|vol\\.?|volume|book|глава)\\s*№?\\s*(\\d+|[ivxl]+)\\b");
     static String clean(String title){
         String cleaned=TAG.matcher(title.replace('_',' ')).replaceAll(" ").replaceAll("\\s+"," ").trim();
         return cleaned.isEmpty()?title.trim():cleaned;
@@ -54,9 +54,13 @@ final class CoverSearch {
         return spaced;
     }
 
-    private static String number(String title,String explicit){
+    static String number(String title,String explicit){
         java.util.regex.Matcher m=VOLUME.matcher(title);
-        String n=(m.find()?m.group(1):explicit).toLowerCase(Locale.ROOT).replaceFirst("[.,]0+$","");
+        return normalizeNumber(m.find()?m.group(2):explicit);
+    }
+
+    static String normalizeNumber(String value){
+        String n=value.toLowerCase(Locale.ROOT).replaceFirst("[.,]0+$","");
         if(n.matches("[ivxl]+")){
             int sum=0,last=0;
             for(int i=n.length()-1;i>=0;i--){

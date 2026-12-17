@@ -22,7 +22,8 @@ final class Vocabulary {
     private final SharedPreferences prefs;
 
     Vocabulary(SharedPreferences prefs){this.prefs=prefs;}
-    private Vocabulary(Surface host){this(host.getSharedPreferences("vocabulary",0));}
+    static SharedPreferences storage(android.content.Context context){return context.getSharedPreferences("vocabulary",0);}
+    private Vocabulary(Surface host){this(storage(host));}
 
     static final class Word {
         final String key,text,meaning,definition,normalizedText;
@@ -35,21 +36,23 @@ final class Vocabulary {
             this.data=data;
             text=data.getString("word");
             normalizedText=CatalogRules.normalize(text);
-            meaning=data.optString("meaning");
             definition=data.optString("definition");
+            String note=data.optString("meaning");
+            // Older cards stored the editable note and the read-only definition separately.
+            meaning=data.optBoolean("unified")?note:withResult(note,definition);
             time=data.getLong("time");
             examples=data.getJSONArray("examples");
         }
         String book(int i){return examples.optJSONObject(i).optString("book");}
         String example(int i){return examples.optJSONObject(i).optString("example");}
         String search(){
-            StringBuilder result=new StringBuilder(text).append(' ').append(meaning).append(' ').append(definition);
+            StringBuilder result=new StringBuilder(text).append(' ').append(meaning);
             for(int i=0;i<examples.length();i++)result.append(' ').append(book(i)).append(' ').append(example(i));
             return CatalogRules.normalize(result.toString());
         }
     }
 
-    private static String key(String word,String language){
+    static String key(String word,String language){
         return Locale.forLanguageTag(language).getLanguage()+"|"+word.toLowerCase(Locale.ROOT);
     }
 
@@ -58,10 +61,17 @@ final class Vocabulary {
         return value==null?null:new Word(key,new JSONObject(value));
     }
 
+    static String clean(String text){
+        return Normalizer.normalize(text,Normalizer.Form.NFC).trim().replaceAll("\\s+"," ");
+    }
+
+    static boolean valid(String text){
+        return text.length()<=100&&text.codePoints().anyMatch(Character::isLetterOrDigit);
+    }
+
     int save(String text,String language,String example,String book) throws JSONException{
-        String word=Normalizer.normalize(text,Normalizer.Form.NFC).trim().replaceAll("\\s+"," ");
-        if(word.isEmpty()||word.length()>100||!word.codePoints().anyMatch(Character::isLetterOrDigit))
-            return R.string.dictionary_short;
+        String word=clean(text);
+        if(!valid(word))return R.string.dictionary_short;
         String key=key(word,language);
         String saved=prefs.getString(key,null);
         JSONObject data=saved==null?new JSONObject().put("word",word).put("id",UUID.randomUUID().toString()).put("examples",new JSONArray()):new JSONObject(saved);
@@ -80,7 +90,7 @@ final class Vocabulary {
     static void add(Surface host,JSONObject passage,Runnable done){
         try{
             Vocabulary store=new Vocabulary(host);
-            String text=Normalizer.normalize(passage.getString("text"),Normalizer.Form.NFC).trim().replaceAll("\\s+"," ");
+            String text=clean(passage.getString("text"));
             String language=passage.optString("language");
             int result=store.save(text,language,passage.optString("example"),passage.optString("book"));
             if(result==R.string.dictionary_short){Toast.makeText(host,result,Toast.LENGTH_SHORT).show();return;}
@@ -100,23 +110,34 @@ final class Vocabulary {
         return result;
     }
 
-    void meaning(Word word,String meaning) throws JSONException{
-        Word current=get(word.key);
-        if(current==null||!same(word,current))return;
-        current.data.put("meaning",meaning.trim());
-        prefs.edit().putString(word.key,current.data.toString()).apply();
+    static String withResult(String text,String result){
+        result=result.trim();
+        if(result.isEmpty()||("\n"+text.trim()+"\n").contains("\n"+result+"\n"))return text;
+        return text.trim().isEmpty()?result:text+"\n"+result;
     }
 
     private static boolean same(Word first,Word second){
         return first.data.optString("id").equals(second.data.optString("id"));
     }
 
-    boolean cache(Word word,WordDefinitions result) throws JSONException{
+    int saveCard(Word word,String title,String meaning,WordDefinitions result) throws JSONException{
+        title=clean(title);
+        if(!valid(title))return R.string.dictionary_short;
+        String newKey=key(title,word.key.substring(0,word.key.indexOf('|')));
         Word current=get(word.key);
-        if(current==null||!same(word,current))return false;
-        current.data.put("definition",result.definition).put("lemma",result.title).put("suggested",result.suggested);
-        prefs.edit().putString(word.key,current.data.toString()).apply();
-        return true;
+        if(current==null||!same(word,current))return R.string.save_file_failed;
+        if(!newKey.equals(word.key)&&prefs.contains(newKey))return R.string.dictionary_conflict;
+        current.data.put("word",title).put("meaning",meaning.trim()).put("unified",true);
+        if(result!=null)current.data.put("definition",result.definition).put("lemma",result.title).put("suggested",result.suggested);
+        else if(!newKey.equals(word.key)){
+            current.data.remove("definition");
+            current.data.remove("lemma");
+            current.data.remove("suggested");
+        }
+        SharedPreferences.Editor edit=prefs.edit();
+        if(!newKey.equals(word.key))edit.remove(word.key);
+        edit.putString(newKey,current.data.toString()).apply();
+        return 0;
     }
 
     void delete(Word word){prefs.edit().remove(word.key).apply();}
@@ -251,9 +272,7 @@ final class Vocabulary {
                 ((TextView)row.getChildAt(0)).setText(word.text);
                 int last=word.examples.length()-1;
                 TextView sub=(TextView)row.getChildAt(1),source=(TextView)row.getChildAt(2);
-                sub.setText(!word.meaning.isEmpty()?word.meaning:
-                    !word.definition.isEmpty()&&!word.data.optBoolean("suggested")?word.definition.split("\n",2)[0]:
-                    last<0?"":marked(word.example(last),word.text));
+                sub.setText(!word.meaning.isEmpty()?word.meaning:last<0?"":marked(word.example(last),word.text));
                 sub.setVisibility(sub.length()==0?View.GONE:View.VISIBLE);
                 source.setText(last<0?"":word.book(last));
                 source.setVisibility(source.length()==0?View.GONE:View.VISIBLE);
@@ -263,7 +282,7 @@ final class Vocabulary {
         Words adapter=new Words();
         adapter.reload();
         list.setAdapter(adapter);
-        // A manual lookup can finish after the user returns to the list.
+        // Refresh the list when a card is saved or deleted.
         form.addOnAttachStateChangeListener(new View.OnAttachStateChangeListener(){
             final SharedPreferences.OnSharedPreferenceChangeListener changes=(prefs,key)->adapter.reload();
             public void onViewAttachedToWindow(View view){store.prefs.registerOnSharedPreferenceChangeListener(changes);}
@@ -308,14 +327,41 @@ final class Vocabulary {
         LinearLayout form=column(host);
         ScrollView scroll=new ScrollView(host);
         scroll.addView(form);
-        TextView heading=label(host,word.text,true);
-        heading.setTextSize(25);
-        heading.setPadding(0,host.dp(18),0,host.dp(6));
-        heading.setTextIsSelectable(true);
-        form.addView(heading);
+        LinearLayout header=new LinearLayout(host);
+        header.setGravity(Gravity.CENTER_VERTICAL);
+        header.setPadding(0,host.dp(10),0,host.dp(8));
+        EditText heading=new EditText(host);
+        host.themedText(heading,Surface.INK,Typeface.BOLD);
+        heading.setText(word.text);
+        heading.setHint(R.string.dictionary_word);
+        heading.setInputType(InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
+        heading.setHorizontallyScrolling(false);
+        heading.setMaxLines(Integer.MAX_VALUE);
+        heading.setImeOptions(android.view.inputmethod.EditorInfo.IME_ACTION_NEXT);
+        heading.setMinHeight(host.dp(48));
+        heading.setPadding(0,host.dp(6),0,host.dp(6));
+        heading.setBackgroundTintList(new android.content.res.ColorStateList(
+            new int[][]{{android.R.attr.state_focused},{}},new int[]{host.appearance.accent,host.appearance.muted}));
+        heading.setTextSize(24);
+        header.addView(heading,new LinearLayout.LayoutParams(0,-2,1));
+        form.addView(header);
+        EditText note=new EditText(host);
+        note.setHint(R.string.dictionary_note_hint);
+        note.setText(word.meaning);
+        note.setTextSize(16);
+        note.setMinLines(2);
+        note.setGravity(Gravity.TOP|Gravity.START);
+        note.setPadding(host.dp(12),host.dp(10),host.dp(12),host.dp(10));
+        GradientDrawable border=background(host,0,10);
+        border.setStroke(host.dp(1),host.appearance.line);
+        note.setBackground(border);
+        host.themedText(note,Surface.INK,Typeface.NORMAL);
+        form.addView(note);
         LinearLayout info=new LinearLayout(host);
         info.setOrientation(LinearLayout.VERTICAL);
         form.addView(info);
+        DefinitionPanel panel=new DefinitionPanel(host,word,info,heading,note);
+        panel.setup(header);
         int last=word.examples.length()-1;
         if(last>=0&&(last>0||!word.example(last).isEmpty()||!word.book(last).isEmpty())){
             form.addView(section(host,R.string.dictionary_context));
@@ -340,152 +386,249 @@ final class Vocabulary {
                 form.addView(earlier);
             }
         }
-        EditText note=new EditText(host);
-        TextView caption=section(host,R.string.dictionary_meaning);
-        note.setId(View.generateViewId());
-        caption.setLabelFor(note.getId());
-        form.addView(caption);
-        note.setHint(R.string.dictionary_note_hint);
-        note.setText(word.meaning);
-        note.setTextSize(16);
-        note.setMinHeight(host.dp(52));
-        note.setPadding(host.dp(12),host.dp(10),host.dp(12),host.dp(10));
-        GradientDrawable border=background(host,0,10);
-        border.setStroke(host.dp(1),host.appearance.line);
-        note.setBackground(border);
-        host.themedText(note,Surface.INK,Typeface.NORMAL);
-        form.addView(note);
-        Runnable save=()->{
-            String value=note.getText().toString().trim();
-            if(value.equals(word.meaning))return;
-            try{meaning(word,value);}
-            catch(JSONException error){Toast.makeText(host,R.string.save_file_failed,Toast.LENGTH_SHORT).show();}
-        };
-        AlertDialog.Builder builder=host.dialog().setView(scroll);
-        if(quick){
-            builder.setPositiveButton(R.string.done,(d,i)->save.run()).setNeutralButton(R.string.dictionary,(d,i)->{
-                save.run();
-                host.dialog().setTitle(R.string.dictionary).setView(list(host)).setPositiveButton(R.string.done,null).show();
-            });
-        }else{
-            builder.setPositiveButton(R.string.save,(d,i)->save.run()).setNegativeButton(R.string.cancel,null)
-                .setNeutralButton(R.string.delete,null);
-        }
+        AlertDialog.Builder builder=host.dialog().setView(scroll)
+            .setPositiveButton(quick?R.string.done:R.string.save,null)
+            .setNeutralButton(quick?R.string.dictionary:R.string.delete,null);
+        if(!quick)builder.setNegativeButton(R.string.cancel,null);
         AlertDialog dialog=builder.create();
-        if(quick)dialog.setOnCancelListener(d->save.run());
-        DefinitionPanel panel=new DefinitionPanel(host,word,info,dialog);
-        panel.start();
         form.requestFocus();
         dialog.show();
+        View.OnClickListener save=v->{
+            int error;
+            try{error=saveCard(word,panel.title(),note.getText().toString(),panel.source);}
+            catch(JSONException invalid){error=R.string.save_file_failed;}
+            if(error!=0){
+                heading.setError(host.getString(error));
+                heading.requestFocus();
+                return;
+            }
+            dialog.dismiss();
+            if(v==dialog.getButton(AlertDialog.BUTTON_NEUTRAL))
+                host.dialog().setTitle(R.string.dictionary).setView(list(host)).setPositiveButton(R.string.done,null).show();
+        };
+        dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(save);
+        if(quick){
+            dialog.getButton(AlertDialog.BUTTON_NEUTRAL).setOnClickListener(save);
+            dialog.setOnCancelListener(d->{
+                try{
+                    int error=saveCard(word,panel.title(),note.getText().toString(),panel.source);
+                    if(error!=0){
+                        saveCard(word,word.text,note.getText().toString(),null);
+                        Toast.makeText(host,error,Toast.LENGTH_SHORT).show();
+                    }
+                }catch(JSONException invalid){Toast.makeText(host,R.string.save_file_failed,Toast.LENGTH_SHORT).show();}
+            });
+        }
         if(!quick)dialog.getButton(AlertDialog.BUTTON_NEUTRAL).setOnClickListener(v->
             host.dialog().setMessage(host.getString(R.string.delete_custom_item,word.text))
                 .setNegativeButton(R.string.cancel,null)
                 .setPositiveButton(R.string.delete,(d,i)->{delete(word);dialog.dismiss();}).show());
     }
 
-    private final class DefinitionPanel {
+    private static final class DefinitionPanel {
         final Surface host;
         final Word word;
         final LinearLayout info;
-        final AlertDialog dialog;
+        final EditText heading,note;
+        WordDefinitions source;
+        boolean loading;
+        int revision;
 
-        DefinitionPanel(Surface host,Word word,LinearLayout info,AlertDialog dialog){
+        DefinitionPanel(Surface host,Word word,LinearLayout info,EditText heading,EditText note){
             this.host=host;
             this.word=word;
             this.info=info;
-            this.dialog=dialog;
+            this.heading=heading;
+            this.note=note;
+            if(!word.definition.isEmpty())
+                source=new WordDefinitions(word.data.optString("lemma",word.text),word.definition,word.data.optBoolean("suggested"));
         }
 
-        TextView action(int title,View.OnClickListener onClick){
-            TextView button=label(host,host.getString(title),false);
-            host.themedText(button,Surface.GREEN,Typeface.BOLD);
-            button.setGravity(Gravity.CENTER_VERTICAL);
-            button.setMinHeight(host.dp(48));
-            button.setOnClickListener(onClick);
+        ImageButton icon(LinearLayout header,int drawable,int title,Runnable run){
+            ImageButton button=new ImageButton(host);
+            button.setImageResource(drawable);
+            button.setColorFilter(host.appearance.accent);
+            button.setContentDescription(host.getString(title));
+            button.setBackground(new android.graphics.drawable.RippleDrawable(
+                android.content.res.ColorStateList.valueOf(host.appearance.pressed),null,background(host,0xff000000,24)));
+            button.setOnClickListener(v->run.run());
+            header.addView(button,new LinearLayout.LayoutParams(host.dp(48),host.dp(48)));
             return button;
         }
 
-        void start(){
-            if(!word.definition.isEmpty()){
-                show(new WordDefinitions(word.data.optString("lemma",word.text),word.definition,word.data.optBoolean("suggested")));
+        String title(){return clean(heading.getText().toString());}
+
+        boolean validTitle(){
+            if(valid(title()))return true;
+            heading.setError(host.getString(R.string.dictionary_short));
+            heading.requestFocus();
+            return false;
+        }
+
+        void setup(LinearLayout header){
+            ImageButton search=icon(header,R.drawable.selection_search,R.string.definition_find,()->{
+                if(loading||!validTitle())return;
+                String term=WordDefinitions.term(title());
+                if(term.isEmpty())new TextActions(host).searchWord(title());
+                else if(source==null)find(term);
+                else insert(source.definition);
+            });
+            ImageButton translate=icon(header,R.drawable.selection_translate,R.string.text_selection_translate,()->translate(false));
+            translate.setOnLongClickListener(v->{translate(true);return true;});
+            Runnable refresh=()->{
+                int action=WordDefinitions.term(title()).isEmpty()?R.string.text_selection_web:R.string.definition_find;
+                search.setContentDescription(host.getString(action));
+                search.setTooltipText(host.getString(action));
+                showSource();
+            };
+            heading.addTextChangedListener(new TextWatcher(){
+                public void beforeTextChanged(CharSequence value,int start,int count,int after){}
+                public void onTextChanged(CharSequence value,int start,int before,int count){}
+                public void afterTextChanged(Editable value){
+                    revision++;
+                    loading=false;
+                    source=title().equalsIgnoreCase(word.text)&&!word.definition.isEmpty()
+                        ?new WordDefinitions(word.data.optString("lemma",word.text),word.definition,word.data.optBoolean("suggested")):null;
+                    refresh.run();
+                }
+            });
+            refresh.run();
+        }
+
+        void translate(boolean choose){
+            if(loading||!validTitle())return;
+            String text=title();
+            String pair=WordDefinitions.translationPair(text,word.key.substring(0,word.key.indexOf('|')));
+            int request=revision;
+            Runnable external=()->new TextActions(host).translateWord(text,result->{
+                if(request==revision&&!text.equalsIgnoreCase(result.trim()))insert(result);
+            });
+            if(pair.isEmpty()){external.run();return;}
+            SharedPreferences prefs=host.getSharedPreferences("dictionary-translation",0);
+            if(!choose&&prefs.getBoolean("mymemory",false)){
+                translateOnline(text,pair,external);
                 return;
             }
-            String term=WordDefinitions.term(word.text);
-            if(term.isEmpty()||!(word.key.startsWith("ru|")||word.key.startsWith("|")))return;
-            TextView lookup=action(R.string.definition_find,v->find(term));
-            android.graphics.drawable.Drawable lens=host.getDrawable(R.drawable.selection_search).mutate();
-            lens.setTint(host.appearance.accent);
-            lookup.setCompoundDrawablesRelativeWithIntrinsicBounds(lens,null,null,null);
-            lookup.setCompoundDrawablePadding(host.dp(8));
-            info.addView(lookup);
+            String direction=pair.replace("|"," → ").toUpperCase(Locale.ROOT);
+            host.dialog().setTitle(host.getString(R.string.dictionary_translate,direction))
+                .setMessage(R.string.dictionary_online_info)
+                .setPositiveButton(R.string.text_selection_translate,(d,i)->{
+                    prefs.edit().putBoolean("mymemory",true).apply();
+                    translateOnline(text,pair,external);
+                })
+                .setNeutralButton(R.string.dictionary_external,(d,i)->{
+                    prefs.edit().remove("mymemory").apply();
+                    external.run();
+                })
+                .setNegativeButton(R.string.cancel,null).show();
         }
 
-        void show(WordDefinitions result){
+        void translateOnline(String text,String pair,Runnable external){
+            int request=revision;
+            loading=true;
             info.removeAllViews();
-            if(result.suggested||!result.title.equalsIgnoreCase(word.text)){
-                String title=result.suggested?host.getString(R.string.definition_guess,result.title):result.title;
+            info.addView(label(host,host.getString(R.string.dictionary_translating),false));
+            worker.execute(()->{
+                String value;
+                try{value=WordDefinitions.translate(text,pair);}
+                catch(java.io.IOException|JSONException|RuntimeException failure){value=null;}
+                String translation=value;
+                main.post(()->{
+                    if(!active()||revision!=request)return;
+                    loading=false;
+                    showSource();
+                    if(translation!=null)insert(translation);
+                    else host.dialog().setMessage(R.string.dictionary_translation_failed)
+                        .setPositiveButton(R.string.dictionary_external,(d,i)->external.run())
+                        .setNegativeButton(R.string.cancel,null).show();
+                });
+            });
+        }
+        boolean active(){
+            return note.isAttachedToWindow()&&!host.isFinishing()&&!host.isDestroyed();
+        }
+
+        void insert(String result){
+            if(!active())return;
+            String before=note.getText().toString();
+            String after=withResult(before,result);
+            if(!after.equals(before))note.getText().replace(0,before.length(),after);
+        }
+
+        void showSource(){
+            info.removeAllViews();
+            if(source==null)return;
+            if(source.suggested||!source.title.equalsIgnoreCase(title())){
+                String title=source.suggested?host.getString(R.string.definition_guess,source.title):source.title;
                 info.addView(label(host,title,false));
             }
-            String[] senses=result.definition.split("\n\n",2);
-            TextView value=label(host,senses[0],false);
-            host.themedText(value,Surface.INK,Typeface.NORMAL);
-            value.setTextSize(16);
-            value.setLineSpacing(0,1.14f);
-            value.setTextIsSelectable(true);
-            info.addView(value);
-            if(senses.length>1){
-                info.addView(action(R.string.definition_more,v->{
-                    value.setText(result.definition);
-                    v.setVisibility(View.GONE);
-                }));
-            }
-            TextView source=label(host,"",false);
-            source.setTextSize(12);
-            source.setPadding(0,host.dp(6),0,host.dp(10));
-            source.setText(Html.fromHtml("<a href=\""+result.article()+"\">"+host.getString(R.string.definition_source)
+            TextView credit=label(host,"",false);
+            credit.setTextSize(12);
+            credit.setPadding(0,host.dp(6),0,0);
+            credit.setText(Html.fromHtml("<a href=\""+source.article()+"\">"+host.getString(R.string.definition_source)
                 +"</a>  <a href=\"https://creativecommons.org/licenses/by-sa/4.0/\">CC BY-SA 4.0</a>",Html.FROM_HTML_MODE_LEGACY));
-            source.setLinkTextColor(host.appearance.accent);
-            source.setMovementMethod(android.text.method.LinkMovementMethod.getInstance());
-            info.addView(source);
-            if(result.suggested)info.addView(action(R.string.definition_adjust,v->manual(result.title,false)));
+            credit.setLinkTextColor(host.appearance.accent);
+            credit.setMovementMethod(android.text.method.LinkMovementMethod.getInstance());
+            info.addView(credit);
+            if(source.suggested){
+                TextView adjust=label(host,host.getString(R.string.definition_adjust),false);
+                host.themedText(adjust,Surface.GREEN,Typeface.BOLD);
+                adjust.setGravity(Gravity.CENTER_VERTICAL);
+                adjust.setMinHeight(host.dp(48));
+                adjust.setOnClickListener(v->{if(!loading)manual(source.title);});
+                info.addView(adjust);
+            }
         }
 
-        void manual(String query,boolean offline){
-            info.removeAllViews();
-            info.addView(label(host,host.getString(offline?R.string.definition_offline:R.string.definition_missing),false));
-            LinearLayout row=new LinearLayout(host);
+        void manual(String query){
+            LinearLayout form=column(host);
             EditText field=new EditText(host);
             host.themedText(field,Surface.INK,Typeface.NORMAL);
             field.setSingleLine();
             field.setText(query);
             field.setSelectAllOnFocus(true);
-            row.addView(field,new LinearLayout.LayoutParams(0,-2,1));
+            form.addView(field);
+            AlertDialog dialog=host.dialog().setTitle(R.string.definition_adjust).setMessage(R.string.definition_missing)
+                .setView(form).setPositiveButton(R.string.definition_retry,null).setNegativeButton(R.string.cancel,null).show();
             Runnable search=()->{
                 String term=WordDefinitions.term(field.getText().toString());
                 if(term.isEmpty())field.setError(host.getString(R.string.definition_russian));
-                else find(term);
+                else{dialog.dismiss();find(term);}
             };
-            row.addView(action(R.string.definition_retry,v->search.run()));
+            dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v->search.run());
             field.setOnEditorActionListener((v,id,event)->{search.run();return true;});
-            info.addView(row);
         }
 
         void find(String query){
+            int request=revision;
+            loading=true;
             info.removeAllViews();
             info.addView(label(host,host.getString(R.string.definition_loading),false));
             worker.execute(()->{
                 try{
                     WordDefinitions result=WordDefinitions.lookup(query);
                     main.post(()->{
-                        try{
-                            if(result!=null&&!cache(word,result))return;
-                        }catch(JSONException invalid){return;}
-                        if(!dialog.isShowing()||host.isDestroyed())return;
-                        if(result==null)manual(query,false);
-                        else show(result);
+                        if(!active()||revision!=request)return;
+                        loading=false;
+                        if(result!=null){
+                            if(source!=null&&source.suggested){
+                                String current=note.getText().toString();
+                                if(current.equals(source.definition)||current.endsWith("\n"+source.definition))
+                                    note.getText().delete(current.length()-source.definition.length(),current.length());
+                            }
+                            source=result;
+                            insert(result.definition);
+                        }
+                        showSource();
+                        if(result==null)manual(query);
                     });
                 }catch(java.io.IOException|JSONException|RuntimeException error){
-                    main.post(()->{if(dialog.isShowing()&&!host.isDestroyed())manual(query,true);});
+                    main.post(()->{
+                        if(!active()||revision!=request)return;
+                        loading=false;
+                        showSource();
+                        Toast.makeText(host,R.string.definition_offline,Toast.LENGTH_SHORT).show();
+                    });
                 }
             });
         }

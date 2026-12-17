@@ -9,6 +9,7 @@ import org.json.JSONArray;
 import org.json.JSONException;
 import org.json.JSONObject;
 
+import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.FileInputStream;
@@ -38,7 +39,9 @@ import java.util.zip.ZipOutputStream;
 import java.util.zip.ZipInputStream;
 
 final class LibraryTransfer {
-    static final int FILES = 1, METADATA = 2, READING = 4, SETTINGS = 8, ALL = 15;
+    static final int FILES = 1, METADATA = 2, READING = 4, SETTINGS = 8, VOCABULARY = 16;
+    static final int BOOK_SECTIONS=FILES|METADATA|READING, ALL=BOOK_SECTIONS|SETTINGS|VOCABULARY;
+    private static final String WORDS="vocabulary.json";
     private static final String MANIFEST = "manifest.json", PROFILE = "reading-settings.zip";
     private static final String FORMAT = "pochitay-library-transfer";
     private static final int MAX_BOOKS = 30_000, MAX_MANIFEST = 24 * 1024 * 1024;
@@ -93,12 +96,6 @@ final class LibraryTransfer {
         return books;
     }
 
-    static List<Book> backupBooks(Context context) throws IOException,JSONException {
-        Map<String,Book> books = new LinkedHashMap<>();
-        collectBooks(context,books,BookIndex.loadForBackup(context));
-        return new ArrayList<>(books.values());
-    }
-
     private static void collectBooks(Context context,Map<String,Book> books,List<Book> indexed) throws JSONException {
         for (Book book : storedBooks(context)) books.put(book.identity, book);
         for (Book book : indexed) books.put(book.identity, book);
@@ -133,17 +130,9 @@ final class LibraryTransfer {
 
     static File export(Context context,List<Book> books,String member,int sections,JSONObject snapshot)
             throws IOException, JSONException {
-        return export(context,books,member,sections,snapshot,false);
-    }
-
-    static File exportAutomatic(Context context,List<Book> books,JSONObject snapshot) throws IOException,JSONException {
-        return export(context,books,"",AutoBackupStore.SECTIONS,snapshot,true);
-    }
-
-    private static File export(Context context,List<Book> books,String member,int sections,JSONObject snapshot,
-                               boolean automatic) throws IOException,JSONException {
         if (books.size() > MAX_BOOKS) throw new IOException();
-        JSONObject records = snapshot.getJSONObject("records");
+        Map<String,?> words=has(sections,VOCABULARY)?Vocabulary.storage(context).getAll():null;
+        JSONObject records = has(sections,READING)?snapshot.getJSONObject("records"):new JSONObject();
         Map<String,List<String>> recordKeys=recordKeys(records);
         JSONObject status = new ReadingStatus(context).backup();
         LibraryShelves shelves = new LibraryShelves(context);
@@ -167,19 +156,13 @@ final class LibraryTransfer {
                         settings = descriptor(put(zip, PROFILE, input, BookContent.MAX_BYTES));
                     }
                 }
-                if ((sections & (FILES | METADATA | READING)) != 0) {
+                if (has(sections,BOOK_SECTIONS)) {
                     for (int i = 0; i < books.size(); i++) {
                         Book book = books.get(i);
                         String name = safeName(member.isEmpty()?book.name:leaf(member));
                         BookContent.Fingerprint fingerprint;
                         if (Thread.currentThread().isInterrupted()) throw new java.io.InterruptedIOException();
-                        if (automatic && !book.isDocument()) {
-                            File local = new File(book.location);
-                            if (!local.isFile() || !local.canRead() || local.length()>BookContent.MAX_BYTES)
-                                throw new IOException("Book unavailable");
-                            // Reuse a digest only when file identity, size, ctime and mtime still match.
-                            fingerprint = new BookContent.Fingerprint(BookContent.hashForOpening(context,book,""),local.length());
-                        } else try (InputStream input = BookContent.open(context, book, member)) {
+                        try (InputStream input = BookContent.open(context, book, member)) {
                             fingerprint = put(zip, has(sections,FILES)?payload(i):null, input, BookContent.MAX_BYTES);
                         }
                         JSONObject item = descriptor(fingerprint).put("name",name)
@@ -200,9 +183,13 @@ final class LibraryTransfer {
                         entries.put(item);
                     }
                 }
-                JSONObject manifest = new JSONObject().put("format",FORMAT).put("version",1)
+                JSONObject manifest = new JSONObject().put("format",FORMAT).put("version",words==null?1:2)
                     .put("sections",sections).put("books",entries);
                 if (settings != null) manifest.put("settings",settings);
+                if(words!=null){
+                    byte[] data=VocabularyTransfer.encode(words);
+                    manifest.put("vocabulary",descriptor(put(zip,WORDS,new ByteArrayInputStream(data),VocabularyTransfer.LIMIT)));
+                }
                 byte[] json = manifest.toString().getBytes(StandardCharsets.UTF_8);
                 if (json.length > MAX_MANIFEST) throw new IOException();
                 zip.putNextEntry(new ZipEntry(MANIFEST));
@@ -294,14 +281,24 @@ final class LibraryTransfer {
                     manifest = new JSONObject(new String(bytes.toByteArray(),StandardCharsets.UTF_8));
                 }
                 int sections = manifest.getInt("sections");
-                if (!FORMAT.equals(manifest.optString("format")) || manifest.optInt("version")!=1 || sections<=0 || sections>ALL)
+                boolean dictionary=has(sections,VOCABULARY);
+                if (!FORMAT.equals(manifest.optString("format")) || manifest.optInt("version")!=(dictionary?2:1) || sections<=0 || sections>ALL)
                     throw new IOException("Unknown transfer format");
                 JSONArray bookList = manifest.getJSONArray("books");
-                if (bookList.length()>MAX_BOOKS || sections==SETTINGS && bookList.length()!=0) throw new IOException();
+                if (bookList.length()>MAX_BOOKS || !has(sections,BOOK_SECTIONS) && bookList.length()!=0) throw new IOException();
                 List<Item> items = new ArrayList<>(bookList.length());
                 long total=0;
                 Set<String> expected = new HashSet<>();
                 expected.add(MANIFEST);
+                VocabularyTransfer words=null;
+                if(dictionary){
+                    JSONObject descriptor=manifest.getJSONObject("vocabulary");
+                    if(descriptor.getLong("size")>VocabularyTransfer.LIMIT)throw new IOException("Dictionary too large");
+                    ByteArrayOutputStream bytes=new ByteArrayOutputStream();
+                    verify(zip,WORDS,descriptor,bytes);
+                    words=new VocabularyTransfer(context,bytes.toByteArray());
+                    expected.add(WORDS);
+                }
                 if (has(sections,SETTINGS)) {
                     verify(zip,PROFILE,manifest.getJSONObject("settings"),null);
                     expected.add(PROFILE);
@@ -323,7 +320,7 @@ final class LibraryTransfer {
                 }
                 if (!expected.isEmpty()) throw new IOException("Missing ZIP entry");
                 match(context,items,library.values());
-                return new Preview(archive,sections,items);
+                return new Preview(archive,sections,items,words);
             }
         } catch (IOException | JSONException | RuntimeException failure) {
             archive.delete();
@@ -548,6 +545,7 @@ final class LibraryTransfer {
         final File archive;
         final int sections;
         final List<Item> items;
+        final VocabularyTransfer words;
         final boolean legacy;
         final List<File> created = new ArrayList<>();
         final JSONObject reading = new JSONObject();
@@ -558,13 +556,15 @@ final class LibraryTransfer {
             this.archive=archive;
             sections=ALL;
             items=Collections.emptyList();
+            words=null;
             legacy=true;
         }
 
-        Preview(File archive,int sections,List<Item> items) {
+        Preview(File archive,int sections,List<Item> items,VocabularyTransfer words) {
             this.archive=archive;
             this.sections=sections;
             this.items=items;
+            this.words=words;
             legacy=false;
         }
 
@@ -591,6 +591,7 @@ final class LibraryTransfer {
         }
 
         void prepare(Context context,int chosen) throws JSONException,IOException {
+            if(!has(chosen,BOOK_SECTIONS))return;
             try (ZipFile zip=new ZipFile(archive)) {
                 for (Item item : items) {
                     if (Thread.currentThread().isInterrupted()) throw new InterruptedIOException();
@@ -634,6 +635,8 @@ final class LibraryTransfer {
         }
 
         void commit(Context context,int chosen,boolean preferLocal) throws JSONException {
+            if(has(chosen,VOCABULARY)&&words!=null)words.commit(context);
+            if(!has(chosen,BOOK_SECTIONS))return;
             LibraryShelves shelves=new LibraryShelves(context);
             BookEdits edits=new BookEdits(context);
             ReadingStatus statuses=new ReadingStatus(context);

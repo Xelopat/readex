@@ -70,6 +70,7 @@ public final class ContinueWidget extends AppWidgetProvider {
     @Override public void onDisabled(Context context){prefs(context).edit().clear().apply();}
     @Override public void onReceive(Context context,Intent intent){
         if(Intent.ACTION_MY_PACKAGE_REPLACED.equals(intent.getAction())){
+            BookTreeSources.retireScheduledBackup(context);
             refresh(context);
             return;
         }

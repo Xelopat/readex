@@ -67,10 +67,7 @@ final class QuoteCard extends IllustratedCard {
         this.text=text;
         this.source=source;
         standard=new Block(null);
-        if(!block(layoutEntry()).fits&&standard.fits){
-            useBuiltIn();
-            Toast.makeText(context,R.string.card_too_long,Toast.LENGTH_SHORT).show();
-        }
+        fitCurrentGroup();
         onChange(this::render);
     }
 
@@ -145,6 +142,7 @@ final class QuoteCard extends IllustratedCard {
             FrameLayout frame=card.preview(host);
             scroll.addView(frame,-1,-2);
             body.addView(scroll,new LinearLayout.LayoutParams(-1,-2,1));
+            body.addView(card.navigation(host),-1,-2);
             LinearLayout actions=new LinearLayout(host);
             body.addView(actions,-1,-2);
             local=action(actions,R.string.add_bookmark,R.drawable.selection_bookmark);

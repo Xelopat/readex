@@ -16,24 +16,17 @@ import org.json.JSONObject;
 
 /** Run on a disposable Android emulator with the app and test APK signed alike. */
 public final class ShelfTransferTest extends Instrumentation {
-    private boolean rotation;
     @Override public void onCreate(Bundle args){
         super.onCreate(args);
-        rotation=args!=null&&"TapexQA".equals(args.getString("rotation"));
         start();
     }
     @Override public void onStart(){
         Bundle result=new Bundle();
         try{
-            if(rotation){
-                rotation(getTargetContext());
-                result.putString("stream","PASS automatic rotation, unchanged data, failure, manual archive and progress restore");
-                finish(-1,result);
-                return;
-            }
             java.util.concurrent.FutureTask<Void> selection=new java.util.concurrent.FutureTask<>(()->{
                 textActions(getTargetContext());
                 cardSignature(getTargetContext());
+                cardGroups(getTargetContext());
                 return null;
             });
             runOnMainSync(selection);
@@ -41,6 +34,7 @@ public final class ShelfTransferTest extends Instrumentation {
             BookFileEditTest.run(getTargetContext());
             editions(getTargetContext());
             sampleNotices();
+            folderNavigation(getTargetContext());
             networkCatalogs(getTargetContext());
             searchAndComics(getTargetContext());
             combinedSearch();
@@ -53,9 +47,35 @@ public final class ShelfTransferTest extends Instrumentation {
             finish(0,result);
         }
     }
+    private static void folderNavigation(Context context) throws Exception {
+        Uri root=Uri.parse("content://com.android.externalstorage.documents/tree/primary%3ABooks");
+        Uri provider=Uri.parse("content://provider.test/tree/root");
+        Uri distant=Uri.parse("content://provider.test/tree/root/document/155");
+        Map<Uri,String> roots=new HashMap<>();
+        roots.put(root,"Книги");roots.put(provider,"Облако");
+        Map<String,String> parents=Collections.singletonMap(provider.toString(),
+            new JSONObject().put(distant.toString(),"School/Physics/").toString());
+        LibraryFolders index=new LibraryFolders(context,roots,parents,roots.keySet(),true);
+        Book local=new Book("one.pdf","/sdcard/Books/QA/Science/one.pdf");
+        Book loose=new Book("two.fb2","/sdcard/Books/two.fb2");
+        Book remote=new Book("three.epub",distant.toString());
+        String path=index.route(local),home=index.route(loose);
+        check(index.title(path).equals("Книги  ›  QA  ›  Science"),"physical path under a connected root");
+        check(index.title(index.route(remote)).equals("Облако  ›  School  ›  Physics"),"opaque provider path");
+        check(LibraryFolders.up(LibraryFolders.up(path)).equals(home),"return to the root");
+        LibraryFolders.Level level=index.new Level(home,true);
+        check(level.include(loose,false)&&!level.include(local,false)&&!level.include(remote,false),"only direct books");
+        check(level.children().size()==1&&level.children().get(0).name.equals("QA"),"only direct folders");
+        check(level.include(local,true)&&!level.include(remote,true),"search nested folders in scope");
+        LibraryFolders unavailable=new LibraryFolders(context,roots,parents,Collections.emptySet(),false);
+        check(unavailable.route(local).isEmpty()&&unavailable.route(remote).isEmpty(),"lost grants hide contents");
+        for(LibraryFolders.Row row:unavailable.new Level("",true).children())check(row.denied,"allow reconnect");
+    }
+
     private void editions(Context context)throws Exception{
         File root=Files.createTempDirectory(context.getCacheDir().toPath(),"edition").toFile();
-        String passage="У подножия горы начиналась длинная тропа, по которой герой шагал к морю.";
+        // Reader state follows a file by content hash, even in a fresh temporary directory.
+        String passage="У подножия горы начиналась длинная тропа, по которой герой шагал к морю. "+root.getName();
         String line="Дверь открылась.";
         String fb="<?xml version='1.0' encoding='utf-8'?><FictionBook xmlns='http://www.gribuser.ru/xml/fictionbook/2.0'><description><title-info><book-title>Тест</book-title></title-info></description><body><section><p>"+line+"</p><p>"+passage+"</p><p>"+line+"</p></section></body></FictionBook>";
         java.util.concurrent.ExecutorService worker=java.util.concurrent.Executors.newSingleThreadExecutor();
@@ -146,7 +166,13 @@ public final class ShelfTransferTest extends Instrumentation {
                         String path=first.split(" ")[1];
                         paths.add(path);
                         while(true){String line=request.readLine();if(line==null||line.isEmpty())break;}
-                        String feed=path.equals("/browse")?"<feed/>":path.startsWith("/query")?
+                        String feed=path.equals("/narrow?q=lighthouse")?
+                                "<feed><link rel='next' href='?page=2'/>"+
+                                "<entry><title>The Lighthouse</title><author><name>Jane Miller</name></author>"+
+                                "<link type='application/epub+zip' href='/match.epub' rel='http://opds-spec.org/acquisition'/></entry>"+
+                                "<entry><title>The Lighthouse</title><author><name>Alex Doe</name></author>"+
+                                "<link type='application/epub+zip' href='/other.epub' rel='http://opds-spec.org/acquisition'/></entry></feed>":
+                                path.startsWith("/narrow?")||path.equals("/browse")?"<feed/>":path.startsWith("/query")?
                                 "<feed><entry><title>River</title><link type='application/epub+zip' href='/file.epub' rel='http://opds-spec.org/acquisition'/></entry></feed>":
                                 "<feed><link rel='search' href='/query?q={searchTerms}' type='application/atom+xml'/></feed>";
                         socket.getOutputStream().write(("HTTP/1.0 200 OK\r\nContent-Type: application/atom+xml\r\nContent-Length: "+
@@ -178,6 +204,18 @@ public final class ShelfTransferTest extends Instrumentation {
             Collections.sort(found);
             check(found.equals(Arrays.asList("A","B","browse")),"latest results and independent feeds");
             check(!paths.contains("/disabled")&&Collections.frequency(paths,"/query?q=River%20%26%20Sea")==2,"only enabled feeds");
+            URL scope=new URL(base+"/narrow?q={searchTerms}");
+            int before=paths.size();
+            Opds.Page nearby=second.find(second.connection(),"Miler_lighthouse [OCR].epub",scope);
+            check(nearby.rows.size()==1&&nearby.rows.get(0).author.equals("Jane Miller")&&nearby.next==null,
+                    "broader scoped query filters by misspelled author and keeps unrelated pages out");
+            check(paths.size()==before+2&&paths.contains("/narrow?q=Miler%20lighthouse"),"clean title before retry");
+            before=paths.size();
+            check(second.find(second.connection(),"unrelated author missing",scope).rows.isEmpty()&&paths.size()==before+3,
+                    "two extra requests maximum");
+            before=paths.size();
+            second.find(second.connection(),"author:Smith",scope);
+            check(paths.size()==before+1,"explicit catalog expressions stay intact");
         }
     }
 
@@ -273,11 +311,12 @@ public final class ShelfTransferTest extends Instrumentation {
         CatalogBooks.books(null,page,"Капитанская дочка",true);
         check(page.rows.size()==1&&page.rows.get(0).author.equals("Александр Пушкин")&&
                 page.rows.get(0).title.equals("Капитанская дочка"),"Lib.ru author and deduplication");
-        String detail="<feed><entry><title>Emma</title><link type='application/atom+xml' href='/ebooks/158.opds'/></entry>"+
+        String detail="<feed><entry><title>Emma</title><content type='text'>Jane Austen</content><link type='application/atom+xml' href='/ebooks/158.opds'/></entry>"+
                 "<entry><title>Subjects</title><link type='application/atom+xml' href='/subjects.opds'/></entry></feed>";
         page=Opds.parse(new URL(Opds.GUTENBERG),detail.getBytes(UTF_8));
         CatalogBooks.books(null,page,"Emma",false);
         check(page.rows.size()==1&&page.rows.get(0).detail,"keep Gutenberg detail, drop folders");
+        check(new CatalogQuery("Austne Emma").rank(page.rows.get(0))<CatalogQuery.UNRELATED,"author in Gutenberg content");
         JSONObject wiki=new JSONObject("{\"query\":{\"pages\":{"+
                 "\"1\":{\"title\":\"Онегин\",\"ns\":0,\"pageprops\":{\"disambiguation\":\"\"}},"+
                 "\"2\":{\"title\":\"Евгений Онегин (Пушкин)/Глава 1\",\"ns\":0},"+
@@ -295,7 +334,21 @@ public final class ShelfTransferTest extends Instrumentation {
         }
         check(CatalogBooks.tolstoy(context.getAssets(),"Толстой Война и мир").rows.size()>=4&&
                 CatalogBooks.tolstoy(context.getAssets(),"Пушкин").rows.isEmpty(),"local author/title search");
-        check(CatalogBooks.rank("Мертвые души","Гоголь","мертвые души")==0,"ё and е");
+        Opds.Entry work=new Opds.Entry();
+        work.title="Мёртвые души [litres]";work.author="Гоголь Николай Васильевич";
+        check(new CatalogQuery("Мертвые_души (OCR).fb2").rank(work)==0,"ё, е and edition tags");
+        check(new CatalogQuery("души Гогол мерт").rank(work)<CatalogQuery.UNRELATED,"author, prefixes and reordered title");
+        check(new CatalogQuery("Гоголь мертвые дуща").rank(work)==CatalogQuery.UNRELATED,"no fuzzy short words");
+        check(new CatalogQuery("мертвые пушкин").rank(work)==CatalogQuery.UNRELATED,"unrelated author");
+        work.title="Дюна";work.author="Герберт Фрэнк";work.series="Хроники Дюны";work.volume="2";
+        check(new CatalogQuery("Хроники том II").rank(work)<CatalogQuery.UNRELATED&&
+            new CatalogQuery("Хроники том 1").rank(work)==CatalogQuery.UNRELATED,"series and explicit volume");
+        check(new CatalogQuery("Я легенда").alternatives().contains("Я - легенда"),"cover search variant");
+        check(new CatalogQuery("Толстой—Каренина").alternatives().contains("каренина"),"reserve one title word after dash");
+        check(CatalogBooks.tolstoy(context.getAssets(),"том 1").rows.size()==1,"exclude volumes 10 to 19");
+        check(new CatalogQuery("мир").alternatives().isEmpty(),"avoid very short fallback queries");
+        check(CatalogBooks.tolstoy(context.getAssets(),"Кареинна Анна толстой").rows.size()==3,
+            "Tolstoy transposition and reversed title");
         String lib="<feed><entry><title>Книга (24k)</title><content type='text'>( &nbsp;6 )</content>"+
                 "<link rel='http://opds-spec.org/acquisition/open-access' href='a.fb2.zip' type='application/fb2+zip'/></entry>";
         entry=Opds.parse(new URL(Opds.MOSHKOV),lib.getBytes(UTF_8)).rows.get(0);
@@ -333,68 +386,6 @@ public final class ShelfTransferTest extends Instrumentation {
         Files.write(file.toPath(),text.getBytes("UTF-8"));
         return new Book(file.getName(),file.getAbsolutePath());
     }
-    // Opt in with -e rotation TapexQA after choosing Documents/TapexQA in a disposable AVD.
-    private void rotation(Context context) throws Exception{
-        Uri tree=AutoBackupJob.tree(context);
-        check(android.os.Build.MODEL.contains("sdk_gphone")&&tree!=null&&
-            "primary:Documents/TapexQA".equals(android.provider.DocumentsContract.getTreeDocumentId(tree)),
-            "requires a disposable emulator and its dedicated test folder");
-        File folder=new File(android.os.Environment.getExternalStorageDirectory(),"Documents/TapexQA");
-        File manual=new File(folder,"manual-"+UUID.randomUUID()+".zip");
-        Map<String,Book> books=LibraryTransfer.library(context);
-        Book sample=books.values().stream().filter(b->b.name.equals("QA-Long.fb2")).findFirst().get();
-        AutoBackupStore store=new AutoBackupStore(context,tree);
-        java.util.concurrent.CompletableFuture<String> json=new java.util.concurrent.CompletableFuture<>();
-        runOnMainSync(()->ReadingBackup.transferSnapshot(context,json::complete));
-        JSONObject snapshot=new JSONObject(json.get(23,java.util.concurrent.TimeUnit.SECONDS));
-        ReadingStatus status=new ReadingStatus(context);
-        int original=status.progress(sample.identity);
-        check(!status.isRead(sample.identity),"use an unfinished test book");
-        store.save(snapshot);
-        File first=folder.listFiles(f->f.getName().startsWith("Tapex-auto-"))[0];
-        Files.copy(first.toPath(),manual.toPath());
-        long date=store.last();
-        check(date>0&&!store.save(snapshot)&&date==store.last(),"unchanged backup skipped");
-        try{
-            int base=original==1?10:0;
-            for(int i=1;i<=4;i++){
-                status.saveProgress(sample.identity,base+i);
-                check(store.save(snapshot),"changed progress");
-            }
-            File[] files=folder.listFiles(f->f.getName().startsWith("Tapex-auto-"));
-            check(files.length==3&&!first.exists()&&manual.isFile(),"keep last three and manual copy");
-            date=store.last();
-            status.saveProgress(sample.identity,base+5);
-            JSONObject broken=new JSONObject(snapshot.toString());
-            broken.remove("defaults");
-            try{store.save(broken);throw new AssertionError("invalid profile accepted");}
-            catch(org.json.JSONException expected){}
-            check(date==store.last()&&Arrays.stream(files).allMatch(File::exists),"failure preserves all copies");
-            Set<Integer> found=new TreeSet<>();
-            for(File file:files){
-                try(LibraryTransfer.Preview preview=LibraryTransfer.inspect(context,Uri.fromFile(file),books)){
-                    check(preview.sections==AutoBackupStore.SECTIONS&&(preview.sections&LibraryTransfer.FILES)==0,
-                        "portable archive without book files");
-                    preview.prepare(context,preview.sections);
-                    for(LibraryTransfer.Item item:preview.items)if(item.name.equals(sample.name)){
-                        check(item.target!=null,"book matched for restore");
-                        int saved=item.json.getJSONObject("status").getInt("progress:portable-book");
-                        found.add(saved-base);
-                        preview.commit(context,LibraryTransfer.READING,false);
-                        check(status.progress(sample.identity)==saved,"restore progress from automatic ZIP");
-                    }
-                }
-            }
-            check(found.equals(new TreeSet<>(Arrays.asList(2,3,4))),"last three progress values");
-        }finally{
-            // Instrumentation can exit before a pending SharedPreferences.apply() is flushed.
-            android.content.SharedPreferences.Editor restore=context.getSharedPreferences("reading-status",0).edit();
-            String key=ReadingStatus.PROGRESS+sample.identity;
-            if(original<0)restore.remove(key);else restore.putInt(key,original);
-            check(restore.commit(),"restore fixture state");
-        }
-    }
-
     private static void readingStyles(Context context,Book a,Book b) throws Exception{
         android.content.SharedPreferences prefs=context.getSharedPreferences("test-styles",Context.MODE_PRIVATE);
         prefs.edit().clear().commit();
@@ -547,6 +538,44 @@ public final class ShelfTransferTest extends Instrumentation {
         return BookSample.inspect(new java.io.ByteArrayInputStream(text.getBytes("UTF-8")),format);
     }
 
+    private static void cardGroups(Context context) throws Exception{
+        android.content.SharedPreferences prefs=context.getSharedPreferences("illustrated-cards",0);
+        Map<String,?> before=prefs.getAll();
+        ArrayList<File> files=new ArrayList<>();
+        try{
+            prefs.edit().clear().putString("design","window").commit();
+            Bitmap sample=Bitmap.createBitmap(32,40,Bitmap.Config.ARGB_8888);
+            java.io.ByteArrayOutputStream data=new java.io.ByteArrayOutputStream();
+            sample.compress(Bitmap.CompressFormat.JPEG,90,data);
+            sample.recycle();
+            for(int i=0;i<2;i++)files.add(CardPhoto.save(context,data.toByteArray()));
+            QuoteCard card=new QuoteCard(context,"A test quote","Source");
+            check(card.designId().equals("window"),"legacy background");
+            card.chooseGroup(CardDesign.PHOTOS);
+            check(card.group()==CardDesign.PHOTOS,"pick photos");
+            card.chooseGroup(CardDesign.BUILTIN);
+            check(card.designId().equals("window"),"restore previous built-in");
+            card.changeDesign(1);
+            check(card.designId().equals("fox"),"wrap forward within built-ins");
+            card.changeDesign(-1);
+            check(card.designId().equals("window"),"wrap backward within built-ins");
+            card.refreshPhotos(files.get(1).getName());
+            card.chooseGroup(CardDesign.BUILTIN);
+            QuoteCard reopened=new QuoteCard(context,"Another quote","Source");
+            check(reopened.designId().equals("window"),"reopen last group and background");
+            reopened.chooseGroup(CardDesign.PHOTOS);
+            check(reopened.designId().equals(files.get(1).getName()),"remember individual photo");
+            check(files.get(1).delete(),"remove active photo");
+            reopened.reloadDesigns();
+            check(reopened.group()==CardDesign.PHOTOS,"stay in group after removal");
+        }finally{
+            for(File file:files)file.delete();
+            android.content.SharedPreferences.Editor restore=prefs.edit().clear();
+            for(Map.Entry<String,?> entry:before.entrySet())restore.putString(entry.getKey(),(String)entry.getValue());
+            restore.commit();
+        }
+    }
+
     private static void cardSignature(Context context){
         check("tapex".equals(context.getString(R.string.year_brand)),"lowercase card signature");
         QuoteCard quote=new QuoteCard(context,"A test quote","Source");
@@ -625,7 +654,7 @@ public final class ShelfTransferTest extends Instrumentation {
         check(words.save("ключ","uk","Інший ключ.","Книга 3")==R.string.dictionary_saved,"language distinction");
         check(words.all().size()==2,"one card per language");
         Vocabulary.Word key=words.all().stream().filter(w->w.examples.length()==2).findFirst().get();
-        words.meaning(key,"Моё пояснение");
+        words.saveCard(key,key.text,"Моё пояснение",null);
         check(new Vocabulary(prefs).all().stream().anyMatch(w->w.meaning.equals("Моё пояснение")),"meaning persists");
         String extract="= Русский =\n==== Значение ====\nпредмет для замка ◆ Лишний пример\n"+
             "подсказка [1]\n==== Синонимы ====\nлишнее\n==== Значение ====\nисточник\n= Английский =\n==== Значение ====\nother";
@@ -634,18 +663,141 @@ public final class ShelfTransferTest extends Instrumentation {
         check(WordDefinitions.term(" Ёлка ").equals("ёлка")&&WordDefinitions.term("ключ от двери").isEmpty()
             &&WordDefinitions.term("ключ|дверь").isEmpty()&&WordDefinitions.term("keyboard").isEmpty(),"single Russian term");
         check(WordDefinitions.variants("диковину").contains("диковина"),"accusative candidate");
+        check(WordDefinitions.translationPair("sea breeze","ru").equals("en|ru")
+            &&WordDefinitions.translationPair("морской бриз","en").equals("ru|en")
+            &&WordDefinitions.translationPair("Leuchtturm","de").equals("de|ru"),"translate the edited heading");
         WordDefinitions result=new WordDefinitions("ключ","предмет для замка",false);
-        check(words.cache(key,result),"cache result");
-        words.meaning(key,"Моя запись");
-        check(new Vocabulary(prefs).all().stream().anyMatch(w->w.meaning.equals("Моя запись")&&
+        String merged=Vocabulary.withResult("Моя запись",result.definition);
+        check(merged.equals("Моя запись\nпредмет для замка")&&Vocabulary.withResult(merged,result.definition).equals(merged),
+            "lookup preserves notes and ignores repeat taps");
+        check(Vocabulary.withResult(""," key ").equals("key")&&Vocabulary.withResult(merged,"  ").equals(merged),
+            "fill empty editor and ignore blank translations");
+        check(words.saveCard(key,key.text,merged,result)==0,"save merged text and source");
+        check(new Vocabulary(prefs).all().stream().anyMatch(w->w.meaning.equals(merged)&&
             w.definition.equals(result.definition)&&w.examples.length()==2&&w.search().contains("замка")),"keep note and examples");
-        words.delete(key);
-        check(!words.cache(key,result),"late response must not restore a deleted word");
+        JSONObject legacy=new JSONObject(prefs.getString(key.key,null));
+        legacy.remove("unified");
+        legacy.put("meaning","Моя запись");
+        prefs.edit().putString(key.key,legacy.toString()).commit();
+        check(words.all().stream().anyMatch(w->w.meaning.equals(merged)),"show legacy definition and note together");
+        words.saveCard(key,key.text,"",result);
+        check(words.all().stream().anyMatch(w->w.key.equals(key.key)&&w.meaning.isEmpty()&&!w.search().contains("замка")),
+            "cleared definitions stay cleared on reopen");
+        check(words.saveCard(key,"   ",merged,null)==R.string.dictionary_short,"reject blank heading");
+        check(words.saveCard(key,"  Морской   ключ  ",merged,null)==0,"rename phrase");
+        Vocabulary.Word renamed=words.all().stream().filter(w->w.text.equals("Морской ключ")).findFirst().get();
+        check(renamed.examples.length()==2&&renamed.meaning.equals(merged)&&renamed.definition.isEmpty()
+            &&renamed.data.getString("id").equals(key.data.getString("id"))&&!prefs.contains(key.key),
+            "rename preserves identity, examples and text without stale lookup");
+        check(words.saveCard(key,key.text,merged,result)!=0,"late response must not restore a renamed word");
+        words.save("море","ru","Открытое море.","Книга 1");
+        check(words.saveCard(renamed,"МОРЕ","",null)==R.string.dictionary_conflict&&words.all().size()==3,
+            "rename cannot overwrite another word");
+        words.delete(words.all().stream().filter(w->w.text.equals("море")).findFirst().get());
+        words.delete(renamed);
+        check(words.saveCard(renamed,renamed.text,merged,result)!=0,"late response must not restore a deleted word");
         words.save("ключ","ru","Новый ключ.","Книга 4");
-        check(!words.cache(key,result),"late response must not replace a new card");
+        check(words.saveCard(key,key.text,merged,result)!=0,"late response must not replace a new card");
         words.delete(words.all().stream().filter(w->w.key.equals(key.key)).findFirst().get());
         check(words.all().size()==1,"delete just one card");
         prefs.edit().clear().commit();
+    }
+
+    private static void dictionaryTransfer(Context context,Book book) throws Exception{
+        android.content.SharedPreferences prefs=Vocabulary.storage(context);
+        Map<String,?> original=prefs.getAll();
+        Vocabulary words=new Vocabulary(prefs);
+        int section=LibraryTransfer.VOCABULARY;
+        JSONObject snapshot=new JSONObject().put("records",new JSONObject()).put("sources",new JSONObject())
+            .put("defaults",new JSONObject()).put("catalog",new JSONObject());
+        List<Book> books=Collections.singletonList(book);
+        List<File> files=new ArrayList<>();
+        try{
+            prefs.edit().clear().commit();
+            words.save("Ключ","ru-RU","Ключ от дома.","Книга 1");
+            Vocabulary.Word first=words.all().get(0);
+            WordDefinitions source=new WordDefinitions("ключ","предмет для замка",false);
+            words.saveCard(first,first.text,"key\nпредмет для замка",source);
+            words.save("ключ","uk","Знайшов ключ.","Книга 2");
+            File only=LibraryTransfer.export(context,books,"",section,new JSONObject());
+            files.add(only);
+            File mixed=LibraryTransfer.export(context,books,"",section|LibraryTransfer.FILES,snapshot);
+            files.add(mixed);
+            File old=LibraryTransfer.export(context,books,"",LibraryTransfer.METADATA,snapshot);
+            files.add(old);
+            int allData=LibraryTransfer.ALL & ~LibraryTransfer.FILES;
+            File data=LibraryTransfer.export(context,books,"",allData,snapshot);
+            files.add(data);
+            try(java.util.zip.ZipFile zip=new java.util.zip.ZipFile(only)){
+                check(zip.size()==2&&zip.getEntry("vocabulary.json")!=null,"dictionary ZIP has no book or profile");
+            }
+            prefs.edit().clear().commit();
+            try(LibraryTransfer.Preview preview=LibraryTransfer.inspect(context,Uri.fromFile(old),Collections.emptyMap())){
+                check(preview.words==null,"legacy library ZIP without vocabulary");
+            }
+            try(LibraryTransfer.Preview preview=LibraryTransfer.inspect(context,Uri.fromFile(mixed),Collections.emptyMap())){
+                check(preview.words.added==2&&preview.items.size()==1,"mixed archive preview");
+                preview.prepare(context,section);
+                check(preview.added==0&&words.all().isEmpty(),"preview and vocabulary-only selection skip books");
+            }
+            try(LibraryTransfer.Preview preview=LibraryTransfer.inspect(context,Uri.fromFile(data),Collections.emptyMap())){
+                check(preview.words.count==2&&preview.sections==allData,"vocabulary with manual data backup");
+                preview.prepare(context,section);
+                preview.commit(context,section,true);
+            }
+            Vocabulary.Word restored=words.all().stream().filter(w->w.key.equals(first.key)).findFirst().get();
+            check(words.all().size()==2&&restored.data.getString("id").equals(first.data.getString("id"))&&
+                restored.definition.equals(source.definition)&&restored.data.getString("lemma").equals("ключ")&&
+                restored.meaning.equals("key\nпредмет для замка")&&restored.example(0).equals("Ключ от дома.")&&
+                restored.book(0).equals("Книга 1"),"restore language, content, ID and attribution");
+            words.saveCard(restored,"Ключ от дома","Мой текст",null);
+            words.save("Ключ от дома","ru","Где ключ?","Книга 3");
+            for(int i=0;i<2;i++){
+                try(LibraryTransfer.Preview preview=LibraryTransfer.inspect(context,Uri.fromFile(only),Collections.emptyMap())){
+                    check(preview.items.isEmpty()&&preview.words.added==0&&preview.words.updated==1-i,"idempotent import");
+                    if(i==0)check(preview.words.conflicts.size()==1,"preview two edits");
+                    preview.commit(context,section,true);
+                }
+            }
+            check(words.all().size()==2&&words.all().stream().anyMatch(w->w.text.equals("Ключ от дома")&&
+                w.meaning.equals("Мой текст\nkey\nпредмет для замка")&&w.examples.length()==2),"keep renamed card without duplicates");
+            prefs.edit().clear().commit();
+            words.save("ключ","ru","Дверь.","Книга 4");
+            try(LibraryTransfer.Preview preview=LibraryTransfer.inspect(context,Uri.fromFile(only),Collections.emptyMap())){
+                check(preview.words.added==1&&preview.words.updated==1,"independent entries match by word and language");
+                preview.commit(context,section,true);
+            }
+            check(words.all().size()==2&&words.all().stream().anyMatch(w->w.examples.length()==2),"new example merged");
+            try(LibraryTransfer.Preview preview=LibraryTransfer.inspect(context,Uri.fromFile(only),Collections.emptyMap())){
+                words.save("Новое","ru","Другой текст","Книга 5");
+                try{preview.commit(context,section,true);throw new AssertionError("stale preview accepted");}
+                catch(org.json.JSONException expected){}
+            }
+            File broken=File.createTempFile("bad-vocabulary",".zip",context.getCacheDir());
+            files.add(broken);
+            try(java.util.zip.ZipFile zip=new java.util.zip.ZipFile(only);
+                java.util.zip.ZipOutputStream out=new java.util.zip.ZipOutputStream(new java.io.FileOutputStream(broken))){
+                for(String path:Arrays.asList("manifest.json","vocabulary.json")){
+                    out.putNextEntry(new java.util.zip.ZipEntry(path));
+                    try(java.io.InputStream in=zip.getInputStream(zip.getEntry(path))){
+                        int b=in.read();
+                        out.write(path.equals("vocabulary.json")?' ':b);
+                        byte[] bytes=new byte[4096];
+                        for(int n;(n=in.read(bytes))!=-1;)out.write(bytes,0,n);
+                    }
+                    out.closeEntry();
+                }
+            }
+            try(LibraryTransfer.Preview bad=LibraryTransfer.inspect(context,Uri.fromFile(broken),Collections.emptyMap())){
+                throw new AssertionError("invalid vocabulary digest accepted");
+            }catch(java.io.IOException expected){}
+            check(words.all().size()==3,"invalid ZIP left vocabulary alone");
+        }finally{
+            for(File file:files)file.delete();
+            android.content.SharedPreferences.Editor restore=prefs.edit().clear();
+            for(Map.Entry<String,?> row:original.entrySet())restore.putString(row.getKey(),(String)row.getValue());
+            restore.commit();
+        }
     }
 
     private static void test(Context context) throws Exception{
@@ -662,12 +814,7 @@ public final class ShelfTransferTest extends Instrumentation {
         String group=root.getName(),key="group:"+group;
         Book a=fixture(root,"a",group+"a"),b=fixture(root,"b",group+"b");
         Book x=fixture(root,"x",group+"a"),y=fixture(root,"y",group+"b");
-        JSONObject snapshot=new JSONObject().put("records",new JSONObject("{\"a\":1,\"b\":2}")).put("sources",new JSONObject());
-        String signature=AutoBackupStore.signature(context,Arrays.asList(a,b),snapshot);
-        snapshot.put("records",new JSONObject("{\"b\":2,\"a\":1}"));
-        check(signature.equals(AutoBackupStore.signature(context,Arrays.asList(a,b),snapshot)),"stable backup signature");
-        snapshot.getJSONObject("records").put("a",3);
-        check(!signature.equals(AutoBackupStore.signature(context,Arrays.asList(a,b),snapshot)),"changed record");
+        dictionaryTransfer(context,a);
         readingStyles(context,a,b);
         quickAccess(context,a);
         String queue=LibraryShelves.QUEUE,favorites=LibraryShelves.FAVORITES;

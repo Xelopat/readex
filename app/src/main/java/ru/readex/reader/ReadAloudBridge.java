@@ -26,6 +26,7 @@ final class ReadAloudBridge {
     private final WebView web;
     private final String book, title;
     private WebMessagePort port;
+    private int reportedSection=-1;
     private String session;
     private AlertDialog timerDialog;
     private boolean visible;
@@ -33,7 +34,14 @@ final class ReadAloudBridge {
     private final Runnable tick=this::syncPlayback;
     private final BroadcastReceiver status=new BroadcastReceiver(){
         @Override public void onReceive(Context context,Intent intent){
-            if(!ReadAloudService.reads(book))closePort();
+            ReadAloudService service=ReadAloudService.forBook(book);
+            if(service==null)closePort();
+            else if(port!=null&&service.spokenSection()!=reportedSection){
+                // OCR must keep up even while the screen is off and the UI cursor is suspended.
+                reportedSection=service.spokenSection();
+                if(reportedSection>=0)try{port.postMessage(new WebMessage("page:"+reportedSection));}
+                catch(IllegalStateException closed){closePort();}
+            }
             if(visible)refresh();
         }
     };
@@ -140,6 +148,7 @@ final class ReadAloudBridge {
             else host.startForegroundService(command(ReadAloudService.START).putExtra("title",title));
             WebMessagePort[] channel=web.createWebMessageChannel();
             port=channel[0];
+            reportedSection=-1;
             port.setWebMessageCallback(new WebMessagePort.WebMessageCallback(){
                 @Override public void onMessage(WebMessagePort source,WebMessage message){
                     if(source==port)receive(message.getData());

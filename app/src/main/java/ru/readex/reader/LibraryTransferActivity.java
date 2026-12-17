@@ -44,9 +44,9 @@ import java.util.function.Consumer;
 public final class LibraryTransferActivity extends Surface {
     static final String BOOK = "transfer-book", ENTRY = "transfer-entry", BOOKS = "transfer-selection";
     static final int RESULT_TRANSFER=61;
-    private static final int PICK_IMPORT=1, PICK_EXPORT=2, PICK_MATCH=3, PICK_BACKUP_FOLDER=4;
-    private static final int[] SECTIONS={LibraryTransfer.FILES,LibraryTransfer.METADATA,LibraryTransfer.READING,LibraryTransfer.SETTINGS};
-    private static final int[] LABELS={R.string.transfer_files,R.string.transfer_metadata,R.string.transfer_reading,R.string.transfer_settings};
+    private static final int PICK_IMPORT=1, PICK_EXPORT=2, PICK_MATCH=3;
+    private static final int[] SECTIONS={LibraryTransfer.FILES,LibraryTransfer.METADATA,LibraryTransfer.READING,LibraryTransfer.SETTINGS,LibraryTransfer.VOCABULARY};
+    private static final int[] LABELS={R.string.transfer_files,R.string.transfer_metadata,R.string.transfer_reading,R.string.transfer_settings,R.string.transfer_vocabulary};
     private final ExecutorService worker=Executors.newSingleThreadExecutor();
     private LinearLayout pane;
     private ScrollView scroll;
@@ -94,63 +94,6 @@ public final class LibraryTransferActivity extends Surface {
         text(getString(R.string.transfer_intro));
         button(R.string.transfer_create,this::chooseExport);
         button(R.string.transfer_restore,()->pick(PICK_IMPORT));
-        if(current==null)button(R.string.auto_backup,this::automatic);
-    }
-
-    private final android.content.SharedPreferences.OnSharedPreferenceChangeListener backupChange=(prefs,key)->{
-        if(page==R.string.auto_backup&&"state".equals(key))automatic();
-    };
-
-    @Override protected void onResume(){
-        super.onResume();
-        AutoBackupJob.prefs(this).registerOnSharedPreferenceChangeListener(backupChange);
-        if(page==R.string.auto_backup)automatic();
-    }
-
-    @Override protected void onPause(){
-        AutoBackupJob.prefs(this).unregisterOnSharedPreferenceChangeListener(backupChange);
-        super.onPause();
-    }
-
-    private void automatic(){
-        heading(R.string.auto_backup);
-        text(getString(R.string.auto_backup_scope));
-        text(getString(R.string.auto_backup_privacy));
-        Uri folder=AutoBackupJob.tree(this);
-        if(folder==null){
-            button(R.string.auto_backup_enable,this::chooseBackupFolder);
-            return;
-        }
-        android.content.SharedPreferences prefs=AutoBackupJob.prefs(this);
-        String path=android.provider.DocumentsContract.getTreeDocumentId(folder);
-        String label=prefs.getString("label",path.substring(Math.max(path.lastIndexOf('/'),path.lastIndexOf(':'))+1));
-        long last=new AutoBackupStore(this,folder).last();
-        text(getString(R.string.auto_backup_folder,label));
-        if(last>0)text(getString(R.string.auto_backup_last,java.text.DateFormat.getDateTimeInstance(
-            java.text.DateFormat.SHORT,java.text.DateFormat.SHORT).format(new java.util.Date(last))));
-        if(AutoBackupJob.running()){
-            text(getString(R.string.auto_backup_checking));
-            return;
-        }
-        String state=prefs.getString("state","");
-        if("unchanged".equals(state))text(getString(R.string.auto_backup_unchanged));
-        if("failed".equals(state)||"checking".equals(state))text(getString(R.string.auto_backup_failed));
-        button(R.string.auto_backup_check,()->AutoBackupJob.check(this));
-        button(R.string.auto_backup_change,this::chooseBackupFolder);
-        button(R.string.auto_backup_disable,()->configureBackup(null));
-    }
-
-    private void chooseBackupFolder(){
-        startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE)
-            .putExtra(Intent.EXTRA_LOCAL_ONLY,true)
-            .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION|Intent.FLAG_GRANT_WRITE_URI_PERMISSION|
-                Intent.FLAG_GRANT_PREFIX_URI_PERMISSION|Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION),PICK_BACKUP_FOLDER);
-    }
-
-    private void configureBackup(Uri folder){
-        boolean success=AutoBackupJob.configure(this,folder);
-        automatic();
-        if(!success)alert(R.string.auto_backup_unavailable);
     }
 
     private void chooseExport() {
@@ -169,16 +112,20 @@ public final class LibraryTransferActivity extends Surface {
             selected.setEnabled(false);
         }
         if(rarContainer)text(getString(R.string.transfer_rar_archive));
-        CheckBox[] sections=sectionChoices(LibraryTransfer.ALL,current!=null?7:LibraryTransfer.ALL);
+        int defaults=current!=null?LibraryTransfer.BOOK_SECTIONS:LibraryTransfer.BOOK_SECTIONS|LibraryTransfer.SETTINGS;
+        CheckBox[] sections=sectionChoices(LibraryTransfer.ALL,defaults);
         TextView privacy=text(getString(R.string.transfer_private_notes));
         Button prepare=button(R.string.transfer_prepare,()->beginExport(chosen(sections)));
         Runnable update=()->{
             int mask=chosen(sections);
-            privacy.setVisibility(LibraryTransfer.has(mask,LibraryTransfer.READING)?View.VISIBLE:View.GONE);
-            boolean ready=mask!=0&&(current!=null||mask==LibraryTransfer.SETTINGS||exportScope!=null);
+            boolean words=LibraryTransfer.has(mask,LibraryTransfer.VOCABULARY);
+            boolean books=LibraryTransfer.has(mask,LibraryTransfer.BOOK_SECTIONS);
+            privacy.setText(words?R.string.transfer_words_privacy:R.string.transfer_private_notes);
+            privacy.setVisibility(words||LibraryTransfer.has(mask,LibraryTransfer.READING)?View.VISIBLE:View.GONE);
+            boolean ready=mask!=0&&(current!=null||!books||exportScope!=null);
             prepare.setEnabled(ready);
             prepare.setAlpha(ready?1f:.45f);
-            if(selected!=null)selected.setVisibility(mask==LibraryTransfer.SETTINGS?View.GONE:View.VISIBLE);
+            if(selected!=null)selected.setVisibility(books?View.VISIBLE:View.GONE);
         };
         for(CheckBox check:sections)if(check!=null)check.setOnCheckedChangeListener((v,value)->update.run());
         update.run();
@@ -279,7 +226,7 @@ public final class LibraryTransferActivity extends Surface {
         if(sections==0) return;
         busy(R.string.transfer_working,true);
         work(()->{
-            if(sections==LibraryTransfer.SETTINGS)return new ArrayList<Book>();
+            if(!LibraryTransfer.has(sections,LibraryTransfer.BOOK_SECTIONS))return new ArrayList<Book>();
             List<Book> books=new ArrayList<>();
             if(current!=null) books.add(current);
             else {
@@ -308,19 +255,23 @@ public final class LibraryTransferActivity extends Surface {
     private void writeExport(List<Book> books,int sections) {
         busy(R.string.transfer_working,true);
         int request=generation;
-        ReadingBackup.transferSnapshot(getApplicationContext(),json->{
+        Consumer<String> write=json->{
             if(!live(request))return;
             work(()->LibraryTransfer.export(this,books,entry,sections,new JSONObject(json)),file->{
                 if(exported!=null)exported.delete();
                 exported=file;
-                exportReady(books.size());
+                exportReady(books.size(),sections);
             });
-        });
+        };
+        if(sections==LibraryTransfer.VOCABULARY)write.accept("{}");
+        else ReadingBackup.transferSnapshot(getApplicationContext(),write::accept);
     }
 
-    private void exportReady(int books) {
+    private void exportReady(int books,int sections) {
         heading(R.string.transfer_ready);
-        text(getString(R.string.transfer_ready_detail,books,android.text.format.Formatter.formatFileSize(this,exported.length())));
+        String size=android.text.format.Formatter.formatFileSize(this,exported.length());
+        text(LibraryTransfer.has(sections,LibraryTransfer.BOOK_SECTIONS)?getString(R.string.transfer_ready_detail,books,size):size);
+        if(LibraryTransfer.has(sections,LibraryTransfer.VOCABULARY))text(getString(R.string.transfer_words_privacy));
         button(R.string.transfer_save,()->pick(PICK_EXPORT));
         button(R.string.share_file,()->{
             File source=exported;
@@ -346,7 +297,6 @@ public final class LibraryTransferActivity extends Surface {
         super.onActivityResult(request,result,data);
         if(result!=RESULT_OK || data==null || data.getData()==null)return;
         Uri uri=data.getData();
-        if(request==PICK_BACKUP_FOLDER)configureBackup(uri);
         if(request==PICK_IMPORT) readImport(uri);
         if(request==PICK_MATCH && preview!=null && manual!=null) matchFile(uri);
         if(request==PICK_EXPORT && exported!=null) {
@@ -378,6 +328,11 @@ public final class LibraryTransferActivity extends Surface {
         }
         TextView summary=text("");
         CheckBox[] sections=sectionChoices(backup.sections,backup.sections);
+        TextView words=backup.words==null?null:text(getString(R.string.transfer_words_summary,backup.words.count,
+            backup.words.added,backup.words.updated));
+        Button differences=backup.words==null||backup.words.conflicts.isEmpty()?null:
+            button(R.string.transfer_word_differences,()->reviewWords(backup.words));
+        if(differences!=null)differences.setText(getString(R.string.transfer_word_differences,backup.words.conflicts.size()));
         CheckBox replace=choice();
         replace.setText(R.string.transfer_replace_position);
         pane.addView(replace);
@@ -385,16 +340,35 @@ public final class LibraryTransferActivity extends Surface {
         Button applyButton=button(R.string.transfer_apply,()->apply(chosen(sections),!replace.isChecked()));
         Runnable update=()->{
             int mask=chosen(sections);
-            int missing=previewSummary(summary,LibraryTransfer.has(mask,LibraryTransfer.FILES));
+            boolean books=LibraryTransfer.has(mask,LibraryTransfer.BOOK_SECTIONS);
+            int visible=LibraryTransfer.has(mask,LibraryTransfer.VOCABULARY)?View.VISIBLE:View.GONE;
+            if(words!=null)words.setVisibility(visible);
+            if(differences!=null)differences.setVisibility(visible);
+            summary.setVisibility(books?View.VISIBLE:View.GONE);
+            int missing=books?previewSummary(summary,LibraryTransfer.has(mask,LibraryTransfer.FILES)):0;
             resolve.setVisibility(missing>0?View.VISIBLE:View.GONE);
             replace.setVisibility(LibraryTransfer.has(mask,LibraryTransfer.READING)?View.VISIBLE:View.GONE);
-            boolean ready=mask!=0&&(mask==LibraryTransfer.SETTINGS||
+            boolean ready=mask!=0&&(!books||
                 preview.items.stream().noneMatch(item->!item.matches.isEmpty()&&item.target==null));
             applyButton.setEnabled(ready);
             applyButton.setAlpha(ready?1f:.45f);
         };
         for(CheckBox check:sections)if(check!=null)check.setOnCheckedChangeListener((v,value)->update.run());
         update.run();
+    }
+
+    private void reviewWords(VocabularyTransfer words){
+        CharSequence[] cards=new CharSequence[words.conflicts.size()];
+        for(int i=0;i<cards.length;i++){
+            VocabularyTransfer.Conflict conflict=words.conflicts.get(i);
+            cards[i]=conflict.local.text;
+        }
+        dialog().setTitle(R.string.transfer_word_review).setItems(cards,(d,index)->{
+            VocabularyTransfer.Conflict pair=words.conflicts.get(index);
+            dialog().setTitle(pair.local.text).setMessage(getString(R.string.transfer_word_compare,
+                pair.local.text,pair.local.meaning,pair.incoming.text,pair.incoming.meaning))
+                .setPositiveButton(R.string.done,null).show();
+        }).setPositiveButton(R.string.done,null).show();
     }
 
     private int previewSummary(TextView summary,boolean includeFiles){
@@ -465,8 +439,21 @@ public final class LibraryTransferActivity extends Surface {
     private void apply(int sections,boolean preferLocal) {
         if(sections==0 || applying)return;
         LibraryTransfer.Preview backup=preview;
+        if(LibraryTransfer.has(sections,LibraryTransfer.VOCABULARY)&&backup.words!=null&&!backup.words.conflicts.isEmpty()){
+            dialog().setTitle(R.string.transfer_word_review).setMessage(getString(R.string.transfer_word_merge,backup.words.conflicts.size()))
+                .setNeutralButton(R.string.transfer_word_review,(d,i)->reviewWords(backup.words))
+                .setNegativeButton(R.string.cancel,null)
+                .setPositiveButton(R.string.transfer_word_join,(d,i)->startImport(backup,sections,preferLocal)).show();
+        }else startImport(backup,sections,preferLocal);
+    }
+
+    private void startImport(LibraryTransfer.Preview backup,int sections,boolean preferLocal){
         applying=true;
         busy(R.string.transfer_working,false);
+        if(sections==LibraryTransfer.VOCABULARY){
+            finishImport(backup,sections,preferLocal,null);
+            return;
+        }
         int request=generation;
         ReadingBackup.transferSnapshot(getApplicationContext(),json->{
             if(!live(request))return;
@@ -474,7 +461,8 @@ public final class LibraryTransferActivity extends Surface {
                 JSONObject snapshot=new JSONObject(json);
                 ReadingProfile profile=backup.legacy || LibraryTransfer.has(sections,LibraryTransfer.SETTINGS)?
                     backup.settings(this,snapshot,false):null;
-                JSONObject records=backup.legacy?(profile.readerRecords==null?new JSONObject():profile.readerRecords):backup.validation();
+                JSONObject records=backup.legacy?(profile.readerRecords==null?new JSONObject():profile.readerRecords):
+                    LibraryTransfer.has(sections,LibraryTransfer.READING)?backup.validation():new JSONObject();
                 return new Object[]{snapshot,records};
             },validated->ReadingBackup.validateState(getApplicationContext(),(JSONObject)validated[1],result->{
                 if(!live(request))return;
@@ -524,7 +512,9 @@ public final class LibraryTransferActivity extends Surface {
         refreshAppearance();
         setResult(RESULT_OK);
         heading(R.string.reading_profile_imported);
-        if(!backup.legacy) {
+        if(!backup.legacy&&LibraryTransfer.has(sections,LibraryTransfer.VOCABULARY))
+            text(getString(R.string.transfer_words_summary,backup.words.count,backup.words.added,backup.words.updated));
+        if(!backup.legacy&&LibraryTransfer.has(sections,LibraryTransfer.BOOK_SECTIONS)) {
             text(getString(R.string.transfer_result,backup.added,backup.matched,backup.notes,backup.missing));
             if(backup.conflicts>0)text(getString(R.string.transfer_conflicts,backup.conflicts));
             for(LibraryTransfer.Item item:backup.items)if(item.target==null)text(item.name);
@@ -606,7 +596,7 @@ public final class LibraryTransferActivity extends Surface {
         button.setTextSize(16);
         button.setBackgroundTintList(null);
         button.setStateListAnimator(null);
-        boolean primary=label==R.string.auto_backup_enable||label==R.string.transfer_prepare||label==R.string.transfer_save||
+        boolean primary=label==R.string.transfer_prepare||label==R.string.transfer_save||
             label==R.string.transfer_apply||label==R.string.transfer_create||label==R.string.done;
         bindAppearance(button,a->{
             GradientDrawable shape=new GradientDrawable();
@@ -678,7 +668,7 @@ public final class LibraryTransferActivity extends Surface {
     @Override public void onBackPressed() {
         if(applying)return;
         if(initialSelection!=null&&page==R.string.transfer_create)finish();
-        else if(page==R.string.auto_backup||page==R.string.transfer_create||page==R.string.transfer_restore||page==R.string.transfer_ready)home();
+        else if(page==R.string.transfer_create||page==R.string.transfer_restore||page==R.string.transfer_ready)home();
         else super.onBackPressed();
     }
 

@@ -12,6 +12,7 @@ import java.net.URL;
 import java.nio.charset.StandardCharsets;
 import java.text.Normalizer;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collections;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -115,7 +116,29 @@ final class WordDefinitions {
 
     private static JSONArray query(List<String> terms) throws IOException,JSONException{
         String path="/w/api.php?action=query&prop=extracts&explaintext=1&exlimit=5&redirects=1&formatversion=2&format=json&titles=";
-        URL url=new URL(SITE+path+Uri.encode(String.join("|",terms)));
+        return request(new URL(SITE+path+Uri.encode(String.join("|",terms))))
+            .getJSONObject("query").getJSONArray("pages");
+    }
+
+    static String translationPair(String text,String language){
+        boolean cyrillic=text.codePoints().anyMatch(c->Character.UnicodeScript.of(c)==Character.UnicodeScript.CYRILLIC);
+        if(cyrillic)return Arrays.asList("uk","be","bg","mk").contains(language)?language+"|ru":"ru|en";
+        if(text.codePoints().anyMatch(c->Character.UnicodeScript.of(c)==Character.UnicodeScript.LATIN))
+            return Arrays.asList("de","fr","es","it","pl","pt","tr","nl","sv","cs","fi").contains(language)?language+"|ru":"en|ru";
+        if(Arrays.asList("ja","zh","ko","ar","he","hi","el").contains(language))return language+"|ru";
+        return "";
+    }
+
+    static String translate(String text,String pair) throws IOException,JSONException{
+        URL url=new URL("https://api.mymemory.translated.net/get?q="+Uri.encode(text)+"&langpair="+Uri.encode(pair));
+        JSONObject data=request(url);
+        if(data.optInt("responseStatus")!=200||data.optBoolean("quotaFinished"))throw new IOException("Translation unavailable");
+        String value=data.getJSONObject("responseData").optString("translatedText","").trim();
+        if(value.isEmpty()||value.length()>2000||value.equalsIgnoreCase(text))throw new IOException("No translation");
+        return value;
+    }
+
+    private static JSONObject request(URL url) throws IOException,JSONException{
         HttpsURLConnection http=(HttpsURLConnection)url.openConnection();
         http.setInstanceFollowRedirects(false);
         http.setConnectTimeout(5000);
@@ -130,8 +153,7 @@ final class WordDefinitions {
                     if(out.size()+n>LIMIT)throw new IOException("Dictionary response too large");
                     out.write(buffer,0,n);
                 }
-                JSONObject result=new JSONObject(new String(out.toByteArray(),StandardCharsets.UTF_8));
-                return result.getJSONObject("query").getJSONArray("pages");
+                return new JSONObject(new String(out.toByteArray(),StandardCharsets.UTF_8));
             }
         }finally{http.disconnect();}
     }

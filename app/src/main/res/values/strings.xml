@@ -32,6 +32,27 @@
     <string name="unselect_all">Deselect all</string>
     <string name="transfer_book_list">Books in ZIP</string>
     <string name="book_sources">Book sources</string>
+    <string name="ocr_failed">Unable to open the PDF for recognition. Try reopening the book.</string>
+    <string name="ocr_untrusted">Tapex OCR signature verification failed. No pages sent.</string>
+    <string name="ocr_unsupported">Tapex OCR is not yet available for this processor.</string>
+    <string name="ocr_install">Download the PDF scan module (%1$s MB)? Russian and English are included. Recognition runs offline on your device. Android will ask you to confirm installation.</string>
+    <string name="ocr_download">Download</string>
+    <string name="ocr_loading">Downloading module · %1$d%%</string>
+    <string name="ocr_download_error">Could not download the module. Check your connection and try again.</string>
+    <string name="ocr_downloaded">Open the tapex-ocr APK in Downloads, confirm installation and return to the book.</string>
+    <string name="ocr_open_downloads">Open downloads</string>
+    <string name="ocr_language">Scan language for this book</string>
+    <string name="ocr_russian">Russian</string>
+    <string name="ocr_english">English</string>
+    <string name="ocr_both">Russian and English</string>
+    <string name="ocr_start">Recognize</string>
+    <string name="ocr_disable">Disable and clear cache</string>
+    <string name="folder_view">Folders</string>
+    <string name="folder_count">Folders %1$d</string>
+    <string name="folder_summary">Folders %1$d · books %2$d</string>
+    <string name="folder_up">Up one level</string>
+    <string name="folder_search">Search folders</string>
+    <string name="folder_empty">No books here yet. Connect a folder or refresh your library.</string>
     <string name="net_library">Online libraries</string>
     <string name="net_find">Online search</string>
     <string name="net_manage">Manage online libraries</string>
@@ -133,6 +154,14 @@
     <string name="transfer_metadata">Metadata, groups and archive</string>
     <string name="transfer_reading">Progress, bookmarks and notes</string>
     <string name="transfer_settings">Reading settings</string>
+    <string name="transfer_vocabulary">Entire dictionary</string>
+    <string name="transfer_words_privacy">This unprotected ZIP includes all words, notes and examples from every book, regardless of which books you select.</string>
+    <string name="transfer_words_summary">Cards in ZIP: %1$d. New: %2$d. With additions: %3$d.</string>
+    <string name="transfer_word_differences">Compare entries (%1$d)</string>
+    <string name="transfer_word_review">Dictionary differences</string>
+    <string name="transfer_word_compare">On this device\n%1$s\n%2$s\n\nIn the ZIP\n%3$s\n%4$s</string>
+    <string name="transfer_word_merge">%1$d cards differ. Keep local titles, combine both texts and add new examples from the ZIP?</string>
+    <string name="transfer_word_join">Merge</string>
     <string name="transfer_settings_only">Settings only</string>
     <string name="transfer_whole_library">Entire library</string>
     <string name="transfer_rar_archive">The current book is in a RAR archive. The backup will contain the entire archive.</string>
@@ -278,6 +307,12 @@
     <string name="card_too_long">This quote is too long for this background. Try another one.</string>
     <string name="card_invalid">Background check failed. Download the collection again.</string>
     <string name="card_gallery">Card backgrounds</string>
+    <string name="card_groups">Background collections</string>
+    <string name="first_formats">Which formats should we look for?</string>
+    <string name="first_formats_skip">Use defaults</string>
+    <string name="card_download_group">Download collection</string>
+    <string name="card_previous">Previous background</string>
+    <string name="card_next">Next background</string>
     <string name="card_my_photo">My photo</string>
     <string name="card_add_photo">Add photo</string>
     <string name="card_delete_photo">Remove this background from Tapex? The original will stay in your gallery.</string>
@@ -293,19 +328,6 @@
     <string name="widget_description">Your last book and reading progress. You can hide the title.</string>
     <string name="widget_hide">Hide book title</string>
     <string name="widget_show">Show book title</string>
-    <string name="auto_backup">Automatic backups</string>
-    <string name="auto_backup_scope">Save reading progress, notes, shelves and general reading settings. After the first backup, we check for changes about once a day.</string>
-    <string name="auto_backup_privacy">The folder keeps the three latest backups. ZIP files include your notes without password protection. Back up book files manually.</string>
-    <string name="auto_backup_enable">Choose folder and enable</string>
-    <string name="auto_backup_folder">Folder — %1$s</string>
-    <string name="auto_backup_last">Last backup — %1$s</string>
-    <string name="auto_backup_checking">Checking data and backup…</string>
-    <string name="auto_backup_unchanged">No changes</string>
-    <string name="auto_backup_failed">Backup failed. Check folder and book access and available storage.</string>
-    <string name="auto_backup_check">Check now</string>
-    <string name="auto_backup_change">Change folder</string>
-    <string name="auto_backup_disable">Turn off automatic backups</string>
-    <string name="auto_backup_unavailable">Could not change automatic backup settings. Please try again.</string>
     <string name="net_wiki">Russian Wikisource</string>
     <string name="net_wiki_hint">Russian works in EPUB</string>
     <string name="net_tolstoy_hint">The collected works of Leo Tolstoy in Russian</string>
@@ -313,20 +335,18 @@
     <string name="net_fantasy_hint">Science fiction and fantasy</string>
     <string name="net_coollib_hint">LitRPG, science fiction, manga and more</string>
     <string-array name="app_release_notes">
+        <item>New manga, comic and webtoon layouts. Choose continuous scrolling or single pages for PDFs. Pinch to zoom or resize text. Select formats before the first scan.</item>
+        <item>Choose a collection below the quote. Swipes stay within it and Tapex remembers your last background in each collection.</item>
+        <item>Read scanned PDFs or listen offline. Download Tapex OCR from the book menu.</item>
+        <item>Reflow PDF text to fit your screen or listen with word highlighting. Browse folders from the book sources menu.</item>
+        <item>Online search now handles partial titles, reordered words and minor typos.</item>
+        <item>Backups are now manual. Save the dictionary separately or transfer it with your books. Older ZIP files can still be restored.</item>
+        <item>Edit the word and translate it right on its card. Hold the translation icon to change how you translate.</item>
         <item>Page turns in large FB2 books use less CPU. The slider previews text across volumes.</item>
         <item>Switch editions or merge duplicate books and choose where to resume.</item>
-        <item>Download the Nature collection with 12 new illustrations for quotes and Year in Review. The cards now have a smaller lowercase tapex signature.</item>
+        <item>Get 12 new Nature backgrounds for quotes and Year in Review.</item>
         <item>Use the gear to select search sources.</item>
-        <item>Updated word list and quote cards. Wiktionary searches only when you tap the button.</item>
         <item>Turning a page after scrolling no longer repeats the last full line. A short swipe or pulling back cancels the turn.</item>
-        <item>The Cozy reading collection contains 12 backgrounds, each with its own palette.</item>
-        <item>New sort direction icons in the library.</item>
-        <item>Voice selection and pauses when reading aloud.</item>
-        <item>Back up reading progress, notes, shelves and settings automatically to a folder of your choice.</item>
-        <item>Tap the book count to filter by reading status. Jump between bookmarks in reading order and add the Continue reading widget to your home screen.</item>
-        <item>Save reading styles and customize the text and background for individual books.</item>
-        <item>The contents highlight the current chapter. Choosing a chapter hides the menu.</item>
-        <item>Shelves adapt to your font size. Missing covers show the title and author.</item>
     </string-array>
     <string name="launcher_icon">App icon</string>
     <string name="launcher_icon_bookshelf">Spines</string>
@@ -496,9 +516,15 @@
     <string name="dictionary_context">From the book</string>
     <string name="dictionary_examples_more">More examples (%1$d)</string>
     <string name="dictionary_collapse">Collapse examples</string>
-    <string name="dictionary_note_hint">Add your own explanation</string>
+    <string name="dictionary_note_hint">Meaning, translation or note</string>
+    <string name="dictionary_word">Word or phrase</string>
+    <string name="dictionary_conflict">This word is already in your dictionary</string>
+    <string name="dictionary_translate">Translate %1$s</string>
+    <string name="dictionary_online_info">Tap Translate to send only the word or phrase in the title to MyMemory and insert the translation into this card.\n\nNext time, one tap is enough. Hold the translate icon to change this choice.</string>
+    <string name="dictionary_external">Open app</string>
+    <string name="dictionary_translating">Translating…</string>
+    <string name="dictionary_translation_failed">Could not get a translation from MyMemory. Open a translation app instead?</string>
     <string name="definition_find">Look up in Wiktionary</string>
-    <string name="definition_more">More meanings</string>
     <string name="definition_source">Wiktionary, abridged</string>
     <string name="definition_guess">Possible match — %1$s</string>
     <string name="definition_adjust">Correct the base form</string>
@@ -513,7 +539,6 @@
     <string name="dictionary_exists">This example is already saved</string>
     <string name="dictionary_example">New example saved</string>
     <string name="dictionary_search">Search my words</string>
-    <string name="dictionary_meaning">My note</string>
     <string name="dictionary_empty">Select a word in a book and tap More → Save word.</string>
     <string name="dictionary_none">No matching words</string>
     <string name="dictionary_short">Select a word or short phrase</string>

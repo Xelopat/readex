@@ -38,6 +38,8 @@ class Surface extends Activity {
     ReadingAppearance appearance;
     private static final int PICK_CARD_PHOTO=0x5ca1;
     private static final int SAVE_QUOTE_IMAGE=0x5ca2;
+    private static final int TRANSLATE_WORD=0x5ca3;
+    private Consumer<String> translationTarget;
     private Consumer<Boolean> legacyGalleryRequest;
 
     void requestQuoteGallery(Consumer<Boolean> result){
@@ -75,8 +77,26 @@ class Surface extends Activity {
         }
     }
 
+    void translateWord(Intent intent,Consumer<String> target){
+        try{
+            startActivityForResult(intent,TRANSLATE_WORD);
+            translationTarget=target;
+        }catch(android.content.ActivityNotFoundException|SecurityException failure){
+            android.widget.Toast.makeText(this,R.string.text_selection_unavailable,android.widget.Toast.LENGTH_SHORT).show();
+        }
+    }
+
     @Override protected void onActivityResult(int requestCode,int resultCode,Intent data){
         super.onActivityResult(requestCode,resultCode,data);
+        if(requestCode==TRANSLATE_WORD){
+            Consumer<String> target=translationTarget;
+            translationTarget=null;
+            if(target==null||resultCode!=RESULT_OK||data==null)return;
+            CharSequence text=data.getCharSequenceExtra(Intent.EXTRA_PROCESS_TEXT);
+            if(text==null)text=data.getCharSequenceExtra(Intent.EXTRA_TEXT);
+            if(text!=null&&text.length()<=100000)target.accept(text.toString());
+            return;
+        }
         if(requestCode!=PICK_CARD_PHOTO)return;
         IllustratedCard target=photoTarget;
         photoTarget=null;

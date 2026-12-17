@@ -29,6 +29,7 @@ abstract class IllustratedCard extends View {
     private List<CardDesign> designs;
     private CardDesign design;
     private ImageButton gallery;
+    private CardGroups.Navigation navigation;
     private Runnable redraw;
 
     IllustratedCard(Context context){
@@ -58,6 +59,7 @@ abstract class IllustratedCard extends View {
     }
 
     private void updateGallery(){
+        if(navigation!=null)navigation.update();
         if(gallery==null)return;
         gallery.setVisibility(wrapped()?GONE:VISIBLE);
         gallery.setEnabled(isEnabled());
@@ -70,19 +72,32 @@ abstract class IllustratedCard extends View {
     }
 
     String designName(){return design.name(getContext());}
+    int group(){return design.group();}
+    View navigation(Surface host){
+        navigation=new CardGroups.Navigation(host,this);
+        return navigation;
+    }
     CardCatalog.Entry layoutEntry(){return design.download;}
     boolean accepts(CardDesign candidate){return true;}
 
     // Preserve the saved choice if a particular quote is too long for it.
-    void useBuiltIn(){design=CardDesign.FOX;}
+    void fitCurrentGroup(){
+        if(accepts(design))return;
+        CardDesign alternative=preferred(group());
+        if(alternative!=null)design=alternative;
+        else if(accepts(CardDesign.FOX))design=CardDesign.FOX;
+        if(accepts(design))Toast.makeText(getContext(),R.string.card_too_long,Toast.LENGTH_SHORT).show();
+    }
 
     void reloadDesigns(){
         designs=CardDesign.available(getContext());
         for(CardDesign candidate:designs)if(candidate.id.equals(design.id)){
             design=candidate;
+            updateGallery();
             return;
         }
-        select(CardDesign.FOX);
+        CardDesign replacement=preferred(group());
+        select(replacement!=null?replacement:CardDesign.FOX);
     }
     String designId(){return design.id;}
 
@@ -91,7 +106,7 @@ abstract class IllustratedCard extends View {
     private void showGallery(){
         if(isEnabled()&&!wrapped()&&getContext() instanceof Surface){
             reloadDesigns();
-            CardGallery.show((Surface)getContext(),this);
+            CardGallery.show((Surface)getContext(),this,group());
         }
     }
 
@@ -101,11 +116,25 @@ abstract class IllustratedCard extends View {
         select(CardDesign.FOX);
     }
 
-    private void changeDesign(int step){
+    CardDesign preferred(int group){
+        String id=CardDesign.remembered(getContext(),group);
+        for(CardDesign d:designs)if(d.group()==group&&d.id.equals(id)&&accepts(d))return d;
+        for(CardDesign d:designs)if(d.group()==group&&accepts(d))return d;
+        return null;
+    }
+
+    void chooseGroup(int target){
+        if(!isEnabled()||wrapped())return;
+        CardDesign choice=preferred(target);
+        if(choice==null||target==group())CardGallery.show((Surface)getContext(),this,target);
+        else select(choice);
+    }
+
+    void changeDesign(int step){
         int start=designs.indexOf(design);
         for(int i=1;i<designs.size();i++){
             CardDesign next=designs.get(Math.floorMod(start+step*i,designs.size()));
-            if(accepts(next)){select(next);return;}
+            if(next.group()==group()&&accepts(next)){select(next);return;}
         }
     }
 
@@ -225,7 +254,7 @@ abstract class IllustratedCard extends View {
                 return c;
             }
             Toast.makeText(getContext(),R.string.card_invalid,Toast.LENGTH_SHORT).show();
-            useBuiltIn();
+            design=CardDesign.FOX;
         }
         BitmapDrawable backdrop=(BitmapDrawable)getContext().getDrawable(design.drawable);
         design.drawIllustration(c,backdrop.getBitmap());
@@ -253,15 +282,15 @@ abstract class IllustratedCard extends View {
 
     private Bitmap signatureMask(){
         Paint label=new Paint(Paint.ANTI_ALIAS_FLAG);
-        label.setTextSize(32);
+        label.setTextSize(38.4f);
         String name=getContext().getString(R.string.year_brand);
-        int start=46;
+        int start=55;
         label.setTypeface(LABEL);
         int width=start+4+(int)Math.ceil(label.measureText(name));
         Bitmap mask=Bitmap.createBitmap(width,54,Bitmap.Config.ALPHA_8);
         Canvas canvas=new Canvas(mask);
         Drawable books=getContext().getDrawable(R.drawable.pochitay_bookshelf_foreground).mutate();
-        books.setBounds(-17,-7,51,61);
+        books.setBounds(-20,-14,62,68);
         books.draw(canvas);
         float baseline=27-(label.ascent()+label.descent())/2;
         canvas.drawText(name,start,baseline,label);

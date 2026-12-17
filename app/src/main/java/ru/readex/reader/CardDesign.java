@@ -20,6 +20,8 @@ final class CardDesign {
     static final CardDesign WINDOW=new CardDesign("window",R.drawable.year_window,R.string.year_window,0xff453027,0xff69522e);
 
     private static final String STORE="illustrated-cards",KEY="design";
+    static final CardCatalog.Album[] ALBUMS=CardCatalog.Album.values();
+    static final int BUILTIN=0,PHOTOS=ALBUMS.length+1;
     final File photo;
     final CardCatalog.Entry download;
     final String id;
@@ -73,8 +75,13 @@ final class CardDesign {
     }
 
     static CardDesign load(Context context,List<CardDesign> designs){
-        String saved=context.getSharedPreferences(STORE,0).getString(KEY,null);
-        for(CardDesign design:designs)if(design.id.equals(saved))return design;
+        SharedPreferences prefs=context.getSharedPreferences(STORE,0);
+        String saved=prefs.getString(KEY,null);
+        for(CardDesign design:designs)if(design.id.equals(saved)){
+            // Preserve a selection made before per-group preferences existed.
+            if(!prefs.contains(groupKey(design.group())))design.remember(context);
+            return design;
+        }
         // 0.18.98 kept two booleans without timestamps. Prefer an explicit
         // quote choice, including an explicit return to the fox.
         SharedPreferences quotes=context.getSharedPreferences("ReaderActivity",0);
@@ -97,7 +104,17 @@ final class CardDesign {
         canvas.drawBitmap(source,new Rect(0,split,sw,bottom),new Rect(0,seam,w,h),filter);
     }
 
+    int group(){return photo!=null?PHOTOS:download!=null?download.album.ordinal()+1:BUILTIN;}
+
+    private static String groupKey(int group){
+        return "last."+(group==BUILTIN?"builtin":group==PHOTOS?"photos":ALBUMS[group-1].id);
+    }
+
+    static String remembered(Context context,int group){
+        return context.getSharedPreferences(STORE,0).getString(groupKey(group),null);
+    }
+
     void remember(Context context){
-        context.getSharedPreferences(STORE,0).edit().putString(KEY,id).apply();
+        context.getSharedPreferences(STORE,0).edit().putString(KEY,id).putString(groupKey(group()),id).apply();
     }
 }

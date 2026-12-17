@@ -57,6 +57,7 @@ final class Opds {
     }
     static final class Entry {
         String title="",author="",summary="",byline="";
+        int searchRank;
         URL section;
         boolean detail;
         URL cover;
@@ -164,6 +165,10 @@ final class Opds {
         }
         if(base.getHost().equalsIgnoreCase("www.gutenberg.org")){
             page.search=resolve(base,"/ebooks/search.opds/?query={searchTerms}");
+            // Gutenberg's book links carry the author in <content type="text">.
+            for(Entry row:page.rows){
+                if(row.detail&&row.author.isEmpty()&&row.summary.length()<100)row.author(row.summary);
+            }
             // Gutenberg splits a single work into separate image/no-image entries.
             if(base.getPath().matches("/ebooks/\\d+\\.opds")&&page.rows.size()>1){
                 Entry first=page.rows.get(0);

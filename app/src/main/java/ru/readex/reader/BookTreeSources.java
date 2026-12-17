@@ -26,15 +26,17 @@ import java.util.Set;
 final class BookTreeSources {
     private static final String[] COLUMNS={Document.COLUMN_DOCUMENT_ID,Document.COLUMN_DISPLAY_NAME,
         Document.COLUMN_MIME_TYPE,Document.COLUMN_LAST_MODIFIED,Document.COLUMN_SIZE};
-    private final Context context;
     private final ContentResolver resolver;
     private final SharedPreferences preferences;
+    private final SharedPreferences parents;
 
     BookTreeSources(Context context){
-        this.context=context.getApplicationContext();
         resolver=context.getContentResolver();
         preferences=context.getSharedPreferences("book-folders",Context.MODE_PRIVATE);
+        parents=context.getSharedPreferences("book-tree-parents",Context.MODE_PRIVATE);
     }
+
+    Map<String,?> parents(){return parents.getAll();}
 
     Map<Uri,String> folders(){
         Map<Uri,String> folders=new LinkedHashMap<>();
@@ -57,9 +59,24 @@ final class BookTreeSources {
 
     void disconnect(Uri tree){
         preferences.edit().remove(tree.toString()).apply();
-        if(tree.equals(AutoBackupJob.tree(context)))return;
+        parents.edit().remove(tree.toString()).apply();
         try{resolver.releasePersistableUriPermission(tree,Intent.FLAG_GRANT_READ_URI_PERMISSION);}
         catch(SecurityException ignored){}
+    }
+
+    // Through 0.18.149 the backup folder could also be a library source.
+    // Retire only the old job and its grant. Archives belong to the user.
+    static void retireScheduledBackup(Context context){
+        SharedPreferences old=context.getSharedPreferences("auto-backup",Context.MODE_PRIVATE);
+        String path=old.getString("tree",null);
+        if(path==null)return;
+        context.getSystemService(android.app.job.JobScheduler.class).cancel(19410);
+        Uri folder=Uri.parse(path);
+        int flags=Intent.FLAG_GRANT_WRITE_URI_PERMISSION;
+        if(!new BookTreeSources(context).folders().containsKey(folder))flags|=Intent.FLAG_GRANT_READ_URI_PERMISSION;
+        try{context.getContentResolver().releasePersistableUriPermission(folder,flags);}
+        catch(SecurityException ignored){/* Already revoked. */}
+        old.edit().clear().apply();
     }
 
     static Set<Uri> readGrants(ContentResolver resolver){
@@ -84,7 +101,11 @@ final class BookTreeSources {
             if(!grants.contains(tree)){unavailable.add(tree);continue;}
             try{
                 Map<String,Book> found=new LinkedHashMap<>();
-                readTree(context,tree,rules,cached,found,refreshMetadata,refreshArchives,report);
+                // Cloud providers may use opaque document IDs. Remember the path
+                // observed while walking the tree, never guess it from an ID.
+                org.json.JSONObject paths=new org.json.JSONObject();
+                readTree(context,tree,rules,cached,found,refreshMetadata,refreshArchives,report,paths);
+                new BookTreeSources(context).parents.edit().putString(tree.toString(),paths.toString()).apply();
                 found.forEach(books::putIfAbsent);
             }catch(InterruptedIOException interrupted){
                 throw interrupted;
@@ -101,7 +122,8 @@ final class BookTreeSources {
     }
 
     private static void readTree(Context context,Uri tree,CatalogRules rules,Map<String,Book> cached,
-                                 Map<String,Book> books,boolean refreshMetadata,boolean refreshArchives,BookIndex.Report report) throws IOException {
+                                 Map<String,Book> books,boolean refreshMetadata,boolean refreshArchives,BookIndex.Report report,
+                                 org.json.JSONObject paths) throws IOException {
         String root=DocumentsContract.getTreeDocumentId(tree);
         String path=Book.storagePath(DocumentsContract.buildDocumentUriUsingTree(tree,root));
         ArrayDeque<Directory> pending=new ArrayDeque<>();
@@ -120,7 +142,7 @@ final class BookTreeSources {
                     String id=rows.getString(0),name=rows.getString(1);
                     if(id==null||name==null)continue;
                     if(Document.MIME_TYPE_DIR.equals(rows.getString(2))){
-                        pending.add(new Directory(id,folder.path+"/"+name));
+                        pending.add(new Directory(id,folder.path+"/"+name,folder.relative+Uri.encode(name)+"/"));
                         continue;
                     }
                     if(!rules.allowsExtension(name))continue;
@@ -133,6 +155,10 @@ final class BookTreeSources {
                     boolean unchanged=prior!=null&&modified>0&&size>=0&&prior.modified==modified
                         &&prior.size==size&&prior.name.equals(name);
                     Book book=new Book(name,location);
+                    if(path==null||!book.identity.startsWith(path+"/")){
+                        try{paths.put(location,folder.relative);}
+                        catch(org.json.JSONException impossible){throw new IOException(impossible);}
+                    }
                     if(books.containsKey(book.identity))continue;
                     if(unchanged&&!refreshMetadata&&!(archive&&refreshArchives)){
                         books.put(book.identity,prior);
@@ -168,7 +194,8 @@ final class BookTreeSources {
     }
 
     private static final class Directory {
-        final String id,path;
-        Directory(String id,String path){this.id=id;this.path=path;}
+        final String id,path,relative;
+        Directory(String id,String path){this(id,path,"");}
+        Directory(String id,String path,String relative){this.id=id;this.path=path;this.relative=relative;}
     }
 }

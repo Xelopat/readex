@@ -558,7 +558,7 @@ export class RarVM {
 
     const dataView = new DataView(this.mem_.buffer, VM_GLOBALMEMADDR);
     let newBlockPos = dataView.getUint32(0x20, true /* little endian */) & VM_MEMMASK;
-    const newBlockSize = dataView.getUint32(0x1c, true /* little endian */) & VM_MEMMASK;
+    let newBlockSize = dataView.getUint32(0x1c, true /* little endian */) & VM_MEMMASK;
     if (newBlockPos + newBlockSize >= VM_MEMSIZE) {
       newBlockPos = newBlockSize = 0;
     }

@@ -231,15 +231,31 @@ final class TextActions {
         try{host.startActivity(Intent.createChooser(send,null));}
         catch(ActivityNotFoundException|SecurityException e){Toast.makeText(host,R.string.text_selection_unavailable,Toast.LENGTH_SHORT).show();}
     }
+    private void withTranslator(Consumer<Item> action){
+        Item preferred=preferred(translators);
+        if(preferred!=null)action.accept(preferred);
+        else if(translators.isEmpty())toast(R.string.text_selection_no_translation);
+        else if(translators.size()==1)action.accept(translators.get(0));
+        else choose(R.string.text_selection_translate,translators,null,action);
+    }
+
+    private static Intent processText(Item item,String text,boolean readOnly){
+        ActivityInfo a=item.app.activityInfo;
+        return processText().setClassName(a.packageName,a.name)
+            .putExtra(Intent.EXTRA_PROCESS_TEXT_READONLY,readOnly).putExtra(Intent.EXTRA_PROCESS_TEXT,text);
+    }
+
+    void translateWord(String word,Consumer<String> result){
+        withTranslator(item->host.translateWord(processText(item,word,false),result));
+    }
+
+    void searchWord(String word){send(items.get(WEB),word,()->{});}
+
     void send(Item item,String text,Runnable done){
         if(text==null||text.isEmpty())return;
         if(text.length()>100000){toast(R.string.text_selection_long);return;}
         if(TRANSLATE.equals(item.id)){
-            Item preferred=preferred(translators);
-            if(preferred!=null)send(preferred,text,done);
-            else if(translators.isEmpty())toast(R.string.text_selection_no_translation);
-            else if(translators.size()==1)send(translators.get(0),text,done);
-            else choose(R.string.text_selection_translate,translators,null,t->send(t,text,done));
+            withTranslator(t->send(t,text,done));
             return;
         }
         try{
@@ -262,9 +278,7 @@ final class TextActions {
             }else if(SHARE.equals(item.id)){
                 share(host,text);
             }else if(item.app!=null){
-                ActivityInfo a=item.app.activityInfo;
-                host.startActivity(processText().setClassName(a.packageName,a.name)
-                    .putExtra(Intent.EXTRA_PROCESS_TEXT_READONLY,true).putExtra(Intent.EXTRA_PROCESS_TEXT,text));
+                host.startActivity(processText(item,text,true));
             }else return;
             done.run();
         }catch(ActivityNotFoundException|SecurityException e){toast(R.string.text_selection_unavailable);}

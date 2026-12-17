@@ -825,7 +825,7 @@ function RarAddVMCode(firstByte, vmCode) {
     stackFilter.Prg.GlobalData = new Uint8Array(VM_FIXEDGLOBALSIZE);
   }
 
-  const globalData = stackFilter.Prg.GlobalData;
+  let globalData = stackFilter.Prg.GlobalData;
   for (let i = 0; i < 7; ++i) {
     VM.setLowEndianValue(globalData, stackFilter.Prg.InitR[i], i * 4);
   }

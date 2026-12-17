@@ -58,6 +58,8 @@ public class ReaderActivity extends Surface {
     private Runnable pendingWebView;
     private ReadAloudBridge readAloud;
     private PdfRenderer pdf;
+    private PdfOcr ocr;
+    private volatile String contentHash="",hashedEntry="";
     private File pdfCopy, chmCopy;
     private String pdfEntry;
     private long chm;
@@ -82,6 +84,7 @@ public class ReaderActivity extends Surface {
     private static final int BOOKMARK_SELECTION_ACTION=0x52444558;
     private int pageTone=PAPER,coverColor=PANEL_COLOR,statusInset,navigationInset;
     private boolean menuExpanded,readerLaunched,readerReady,readerCanScroll,hideStatusBar,hideNavigationBar,leaving;
+    private boolean imageFullscreen,configuredStatus,configuredNavigation;
     private SelectionToolbar selectionToolbar;
     private ActionMode readingSelection;
     private boolean readerForeground;
@@ -154,6 +157,7 @@ public class ReaderActivity extends Surface {
         });
         web.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
         readAloud=new ReadAloudBridge(this,web,book.identity,intent.getStringExtra("title"));
+        ocr=new PdfOcr(this,language->web.evaluateJavascript("globalThis.configurePdfOcr?.("+JSONObject.quote(language)+")",null));
         readAloud.setVisible(readerForeground);
         brightness=new ReadingBrightness(this,root,web);
         readingPen=new ReadingPen(this,web,()->readerReady&&readerCanScroll&&!leaving&&!dialogOpen&&readingSelection==null&&hasWindowFocus());
@@ -214,6 +218,14 @@ public class ReaderActivity extends Surface {
                         }
                     }
                     if("/reader-bars".equals(uri.getPath())){
+                        boolean fullscreen="1".equals(uri.getQueryParameter("fullscreen"));
+                        if(imageFullscreen!=fullscreen){
+                            imageFullscreen=fullscreen;
+                            hideStatusBar=configuredStatus||fullscreen;
+                            hideNavigationBar=configuredNavigation||fullscreen;
+                            applySystemBars();
+                            readerSurface.requestApplyInsets();
+                        }
                         String paper=uri.getQueryParameter("paper");
                         if(paper!=null&&paper.matches("#[0-9a-f]{6}"))pageTone=Color.parseColor(paper);
                         String auto=uri.getQueryParameter("auto");
@@ -227,6 +239,11 @@ public class ReaderActivity extends Surface {
                         }
                         paintStatusIcons();
                         if("1".equals(uri.getQueryParameter("save"))&&r.hasGesture())saveReadingOptions();
+                        if("1".equals(uri.getQueryParameter("font"))&&readerReady&&r.hasGesture())
+                            web.evaluateJavascript("globalThis.readingOptions?.().options",result->{
+                                try{styles.store(styleKey,new JSONObject(result));}
+                                catch(org.json.JSONException ignored){}
+                            });
                     }
                     if("/reader-selection".equals(uri.getPath())&&readerReady){
                         dialogOpen=true;
@@ -248,6 +265,7 @@ public class ReaderActivity extends Surface {
                     }
                     if("/reader-share".equals(uri.getPath())&&r.hasGesture())BookShare.openChooser(ReaderActivity.this,book);
                     if("/reader-tts".equals(uri.getPath())&&r.hasGesture()&&readerReady)readAloud.toggle();
+                    if("/reader-ocr".equals(uri.getPath())&&r.hasGesture()&&readerReady&&!ReadAloudService.reads(book.identity))ocr.options();
                     if("/reader-speech".equals(uri.getPath())&&r.hasGesture()&&readerReady)
                         readAloud.transport(uri.getQueryParameter("action"));
                     if("/reader-sleep".equals(uri.getPath())&&r.hasGesture()&&readerReady)readAloud.chooseSleepTimer();
@@ -303,9 +321,16 @@ public class ReaderActivity extends Surface {
                     if("/reader-content-hash".equals(path)){
                         String entry=u.getQueryParameter("entry");
                         String hash=BookContent.hashForOpening(ReaderActivity.this,book,entry==null?"":entry);
+                        hashedEntry=entry==null?"":entry;
+                        contentHash=hash;
                         return response("text/plain",new ByteArrayInputStream(hash.getBytes(StandardCharsets.US_ASCII)));
                     }
                     if("/pdf/meta".equals(path))return pdfMeta(u.getQueryParameter("entry"));
+                    if("/pdf/ocr".equals(path)){
+                        JSONObject answer=ocr.page(Integer.parseInt(u.getQueryParameter("index")),u.getQueryParameter("lang"),u.getQueryParameter("entry"));
+                        return response("application/json",new ByteArrayInputStream(answer.toString().getBytes(StandardCharsets.UTF_8)));
+                    }
+                    if("/pdf/chunk".equals(path))return pdfChunk(u);
                     if(path!=null && path.startsWith("/pdf/page/"))return pdfPage(Integer.parseInt(path.substring(10)),u.getQueryParameter("entry"));
                     if("/chm/index".equals(path))return chmIndex();
                     if("/chm/file".equals(path))return chmFile(u.getQueryParameter("entry"));
@@ -605,7 +630,8 @@ public class ReaderActivity extends Surface {
             Uri.encode(new JSONArray(nextTitles==null?Collections.emptyList():nextTitles).toString())+"&"+
             (readingStatus.isRead(book.identity)?"1":"0")+"&"+preparedKey+"&"+revision+"&"+
             (getIntent().getBooleanExtra("hasBookTitle",false)?"1":"0")+"&"+
-            (ReadingDates.complete(readingStatus.dates(book.identity))?"1":"0")+"&"+Uri.encode(queued==null?"":queued)+"&"+navigationInset);
+            (ReadingDates.complete(readingStatus.dates(book.identity))?"1":"0")+"&"+Uri.encode(queued==null?"":queued)+"&"+navigationInset+"&"+
+            Uri.encode(getIntent().getStringExtra("seriesKey")==null?"":getIntent().getStringExtra("seriesKey")));
     }
     private String fileRevision(){
         if(book.isDocument())return "";
@@ -681,8 +707,10 @@ public class ReaderActivity extends Surface {
     }
     private boolean readBarOptions(JSONObject options){
         boolean both=options.optBoolean("hideSystemBars");
-        boolean status=options.optBoolean("hideStatusBar",both);
-        boolean navigation=options.optBoolean("hideNavigationBar",both);
+        configuredStatus=options.optBoolean("hideStatusBar",both);
+        configuredNavigation=options.optBoolean("hideNavigationBar",both);
+        boolean status=configuredStatus||imageFullscreen;
+        boolean navigation=configuredNavigation||imageFullscreen;
         boolean changed=status!=hideStatusBar||navigation!=hideNavigationBar;
         hideStatusBar=status;
         hideNavigationBar=navigation;
@@ -934,10 +962,45 @@ public class ReaderActivity extends Surface {
     }
     private synchronized WebResourceResponse pdfMeta(String entry) throws Exception {
         preparePdf(entry);
-        JSONObject meta=new JSONObject().put("count",pdf.getPageCount());
+        JSONObject meta=new JSONObject().put("count",pdf.getPageCount())
+            .put("ocr",ocr.bind(hashedEntry.equals(entry==null?"":entry)?contentHash:"",entry))
+            .put("length",(pdfCopy==null?new File(book.location):pdfCopy).length());
         try(PdfRenderer.Page page=pdf.openPage(0)){meta.put("ratio",(double)page.getHeight()/page.getWidth());}
         return response("application/json",new ByteArrayInputStream(meta.toString().getBytes(StandardCharsets.UTF_8)));
     }
+    // Serve only the already opened PDF. The text reader fetches bounded ranges,
+    // including for SAF documents and PDFs extracted from an archive.
+    private synchronized WebResourceResponse pdfChunk(Uri uri) throws IOException {
+        if(closed||pdf==null||!Objects.equals(pdfEntry,uri.getQueryParameter("entry")))return fail(404);
+        long start=Long.parseLong(uri.getQueryParameter("start"));
+        int size=Integer.parseInt(uri.getQueryParameter("size"));
+        if(start<0||size<=0||size>512*1024)return fail(400);
+        File file=pdfCopy==null?new File(book.location):pdfCopy;
+        try(RandomAccessFile source=new RandomAccessFile(file,"r")){
+            if(start>source.length()-size)return fail(400);
+            byte[] data=new byte[size];
+            source.seek(start);
+            source.readFully(data);
+            return response("application/octet-stream",new ByteArrayInputStream(data));
+        }
+    }
+
+    void renderOcrPage(int index,String entry,File file)throws IOException{
+        Bitmap image;
+        synchronized(this){
+            if(closed||pdf==null||!Objects.equals(pdfEntry,entry)||index<0||index>=pdf.getPageCount())throw new IOException();
+            try(PdfRenderer.Page page=pdf.openPage(index)){
+                double scale=Math.min(1750.0/page.getWidth(),2400.0/page.getHeight());
+                image=Bitmap.createBitmap(Math.max(1,(int)(page.getWidth()*scale)),Math.max(1,(int)(page.getHeight()*scale)),Bitmap.Config.ARGB_8888);
+                image.eraseColor(Color.WHITE);
+                page.render(image,null,null,PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY);
+            }
+        }
+        try(OutputStream output=new FileOutputStream(file)){
+            if(!image.compress(Bitmap.CompressFormat.PNG,100,output))throw new IOException();
+        }finally{image.recycle();}
+    }
+
     private synchronized WebResourceResponse pdfPage(int index,String entry) throws IOException {
         preparePdf(entry);
         try(PdfRenderer.Page page=pdf.openPage(index)){
@@ -999,6 +1062,7 @@ public class ReaderActivity extends Surface {
         super.onResume();
         refreshAppearance();
         readerForeground=true;
+        if(ocr!=null)ocr.resume();
         showSampleWarning();
         syncReadingClock();
         openingSettings=false;
@@ -1060,6 +1124,7 @@ public class ReaderActivity extends Surface {
         }
     }
     @Override protected void onDestroy(){
+        if(ocr!=null)ocr.close();
         if(sampleCheck!=null)sampleCheck.interrupt();
         frameCheckGeneration++;
         frameChecks.removeCallbacksAndMessages(this);

@@ -32,6 +32,27 @@
     <string name="unselect_all">Снять всё</string>
     <string name="transfer_book_list">Книги в ZIP</string>
     <string name="book_sources">Источники книг</string>
+    <string name="ocr_failed">Не удалось открыть PDF для распознавания. Попробуйте открыть книгу заново.</string>
+    <string name="ocr_untrusted">Не удалось проверить подпись Tapex OCR. Страницы не переданы.</string>
+    <string name="ocr_unsupported">Для этого процессора Tapex OCR пока недоступен.</string>
+    <string name="ocr_install">Скачать модуль для сканов PDF (%1$s МБ)? В него входят русский и английский языки. Страницы распознаются на устройстве без интернета. Установку нужно подтвердить в Android.</string>
+    <string name="ocr_download">Скачать</string>
+    <string name="ocr_loading">Скачиваем модуль · %1$d%%</string>
+    <string name="ocr_download_error">Не удалось скачать модуль. Проверьте подключение и повторите попытку.</string>
+    <string name="ocr_downloaded">Откройте скачанный tapex-ocr в «Загрузках», подтвердите установку и вернитесь к книге.</string>
+    <string name="ocr_open_downloads">Открыть загрузки</string>
+    <string name="ocr_language">Язык сканов в этой книге</string>
+    <string name="ocr_russian">Русский</string>
+    <string name="ocr_english">Английский</string>
+    <string name="ocr_both">Русский и английский</string>
+    <string name="ocr_start">Распознать</string>
+    <string name="ocr_disable">Выключить и очистить кеш</string>
+    <string name="folder_view">Папки</string>
+    <string name="folder_count">Папок %1$d</string>
+    <string name="folder_summary">Папок %1$d · книг %2$d</string>
+    <string name="folder_up">На уровень выше</string>
+    <string name="folder_search">Поиск в папках</string>
+    <string name="folder_empty">Здесь пока нет книг. Подключи папку или обнови библиотеку.</string>
     <string name="net_library">Сетевые библиотеки</string>
     <string name="net_find">Поиск в сети</string>
     <string name="net_manage">Настроить сетевые библиотеки</string>
@@ -133,6 +154,14 @@
     <string name="transfer_metadata">Метаданные, группы и архив</string>
     <string name="transfer_reading">Прогресс, закладки и заметки</string>
     <string name="transfer_settings">Настройки чтения</string>
+    <string name="transfer_vocabulary">Весь словарь</string>
+    <string name="transfer_words_privacy">В ZIP без пароля войдут все слова, записи и примеры из всех книг, независимо от выбора книг.</string>
+    <string name="transfer_words_summary">Карточек в ZIP — %1$d. Новых — %2$d, с дополнениями — %3$d.</string>
+    <string name="transfer_word_differences">Сравнить записи (%1$d)</string>
+    <string name="transfer_word_review">Различия в словаре</string>
+    <string name="transfer_word_compare">На устройстве\n%1$s\n%2$s\n\nВ ZIP\n%3$s\n%4$s</string>
+    <string name="transfer_word_merge">Различаются карточки (%1$d). Сохраним местные заголовки, объединим тексты и добавим новые примеры из ZIP. Продолжить?</string>
+    <string name="transfer_word_join">Объединить</string>
     <string name="transfer_settings_only">Только настройки</string>
     <string name="transfer_whole_library">Вся библиотека</string>
     <string name="transfer_rar_archive">Текущая книга находится в RAR. В копию войдёт весь архив.</string>
@@ -278,6 +307,12 @@
     <string name="card_too_long">Цитата не помещается на этом фоне. Выбери другой.</string>
     <string name="card_invalid">Фон не прошёл проверку. Скачай подборку ещё раз.</string>
     <string name="card_gallery">Фоны открытки</string>
+    <string name="card_groups">Подборки фонов</string>
+    <string name="first_formats">Какие форматы искать?</string>
+    <string name="first_formats_skip">По умолчанию</string>
+    <string name="card_download_group">Скачать подборку</string>
+    <string name="card_previous">Предыдущий фон</string>
+    <string name="card_next">Следующий фон</string>
     <string name="card_my_photo">Моё фото</string>
     <string name="card_add_photo">Добавить фото</string>
     <string name="card_delete_photo">Удалить фон из «Tapex»? Оригинал останется в галерее.</string>
@@ -293,19 +328,6 @@
     <string name="widget_description">Последняя книга и прогресс чтения. Название можно скрыть.</string>
     <string name="widget_hide">Скрыть название книги</string>
     <string name="widget_show">Показать название книги</string>
-    <string name="auto_backup">Автокопии</string>
-    <string name="auto_backup_scope">Сохраняем прогресс, заметки, полки и общие настройки чтения. После первой копии проверяем изменения примерно раз в сутки.</string>
-    <string name="auto_backup_privacy">В папке остаются три последние копии. ZIP без пароля, с текстом заметок. Сами книги можно сохранить вручную.</string>
-    <string name="auto_backup_enable">Выбрать папку и включить</string>
-    <string name="auto_backup_folder">Папка — %1$s</string>
-    <string name="auto_backup_last">Последняя копия — %1$s</string>
-    <string name="auto_backup_checking">Проверяем данные и копию…</string>
-    <string name="auto_backup_unchanged">Изменений нет</string>
-    <string name="auto_backup_failed">Не удалось создать копию. Проверь доступ к папке и книгам, а также свободное место.</string>
-    <string name="auto_backup_check">Проверить сейчас</string>
-    <string name="auto_backup_change">Сменить папку</string>
-    <string name="auto_backup_disable">Отключить автокопии</string>
-    <string name="auto_backup_unavailable">Не удалось изменить настройки автокопий. Попробуй ещё раз.</string>
     <string name="net_wiki">Викитека</string>
     <string name="net_wiki_hint">Русскоязычные произведения в EPUB</string>
     <string name="net_tolstoy_hint">Полное собрание сочинений Льва Толстого</string>
@@ -313,20 +335,18 @@
     <string name="net_fantasy_hint">Фантастика и фэнтези</string>
     <string name="net_coollib_hint">ЛитРПГ, фантастика, манга и другие жанры</string>
     <string-array name="app_release_notes">
+        <item>Манга, комиксы и вебтуны получили свои режимы чтения. В PDF можно выбрать ленту или страницы. Разведите пальцы, чтобы увеличить изображение или шрифт. При первом поиске книг можно выбрать форматы.</item>
+        <item>Под цитатой можно выбрать подборку фонов. Свайп листает только её, а Tapex запоминает последнюю картинку в каждой подборке.</item>
+        <item>Сканы PDF можно читать и слушать офлайн. Скачайте Tapex OCR в меню книги.</item>
+        <item>В PDF можно читать текст по ширине экрана и слушать книгу с подсветкой слов. В меню открытия книг появились «Папки».</item>
+        <item>Поиск в сети понимает неполные названия, другой порядок слов и небольшие опечатки.</item>
+        <item>Теперь копии создаются только вручную. Словарь можно сохранить отдельно или перенести вместе с книгами. Старые ZIP можно восстановить.</item>
+        <item>В словаре можно исправить слово и получить перевод прямо в карточке. Удерживайте значок перевода, чтобы сменить способ.</item>
         <item>Свайпы в больших FB2 меньше нагружают процессор. При перемотке виден текст других томов.</item>
         <item>Можно сменить издание книги или объединить копии с выбором места чтения.</item>
-        <item>В галерее появился набор «Природа» с 12 фонами для цитат и итогов года. На карточках теперь компактная подпись «tapex».</item>
+        <item>В галерее 12 новых фонов «Природа» для цитат и итогов года.</item>
         <item>Источники поиска можно настроить через шестерёнку.</item>
-        <item>Новый вид словаря и открыток с цитатами. Поиск в Викисловаре только по кнопке.</item>
         <item>При перелистывании после прокрутки последняя полная строка больше не повторяется. Короткий свайп и движение обратно отменяют переход.</item>
-        <item>В наборе «Книжный уют» у каждого из 12 фонов своя палитра.</item>
-        <item>Значки направления сортировки в библиотеке.</item>
-        <item>Выбор голоса и паузы при озвучке.</item>
-        <item>Автокопии прогресса, заметок, полок и настроек в выбранной папке.</item>
-        <item>Нажмите на счётчик книг для фильтра по статусу чтения. В закладках появились переходы по тексту, а на главный экран можно добавить виджет «Продолжить».</item>
-        <item>В настройках чтения можно сохранять профили оформления и настраивать текст и фон отдельно для каждой книги.</item>
-        <item>Оглавление показывает текущую главу. После перехода меню скрывается.</item>
-        <item>Полка подстраивается под размер шрифта. У книг без обложки появились название и автор.</item>
     </string-array>
     <string name="launcher_icon">Значок приложения</string>
     <string name="launcher_icon_bookshelf">Корешки</string>
@@ -496,9 +516,15 @@
     <string name="dictionary_context">Из книги</string>
     <string name="dictionary_examples_more">Ещё примеры (%1$d)</string>
     <string name="dictionary_collapse">Свернуть примеры</string>
-    <string name="dictionary_note_hint">Добавить своё пояснение</string>
+    <string name="dictionary_note_hint">Значение, перевод или заметка</string>
+    <string name="dictionary_word">Слово или фраза</string>
+    <string name="dictionary_conflict">Такое слово уже есть в словаре</string>
+    <string name="dictionary_translate">Перевод %1$s</string>
+    <string name="dictionary_online_info">При нажатии «Перевести» Tapex отправит в MyMemory только слово или фразу из заголовка и вставит перевод в карточку.\n\nВ следующий раз хватит одного нажатия. Чтобы сменить способ, удерживайте значок перевода.</string>
+    <string name="dictionary_external">В приложении</string>
+    <string name="dictionary_translating">Перевожу…</string>
+    <string name="dictionary_translation_failed">Не удалось получить перевод от MyMemory. Открыть переводчик на телефоне?</string>
     <string name="definition_find">Найти в Викисловаре</string>
-    <string name="definition_more">Ещё значения</string>
     <string name="definition_source">Викисловарь, сокращено</string>
     <string name="definition_guess">Возможно, «%1$s»</string>
     <string name="definition_adjust">Уточнить начальную форму</string>
@@ -513,7 +539,6 @@
     <string name="dictionary_exists">Этот пример уже в словаре</string>
     <string name="dictionary_example">В словарь добавлен новый пример</string>
     <string name="dictionary_search">Поиск в словаре</string>
-    <string name="dictionary_meaning">Моя заметка</string>
     <string name="dictionary_empty">Выдели незнакомое слово в книге и нажми «Ещё» → «В словарь».</string>
     <string name="dictionary_none">Таких слов пока нет</string>
     <string name="dictionary_short">Выделите слово или короткую фразу</string>

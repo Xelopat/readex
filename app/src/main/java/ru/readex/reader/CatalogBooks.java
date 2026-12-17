@@ -36,14 +36,6 @@ final class CatalogBooks {
         return null;
     }
 
-    static int rank(String title,String author,String query){
-        String name=key(title);
-        if(name.equals(query))return 0;
-        if(containsWords(key(author),query))return 1;
-        if(name.startsWith(query+" "))return 2;
-        return 3;
-    }
-
     // One hop at most. A Lib.ru author can occur both as a heading and as
     // a matching link. Never walk category trees or fetch arbitrary origins.
     static Opds.Page books(CatalogClient client,Opds.Page page,String query,boolean moshkov) throws Exception {
@@ -75,7 +67,7 @@ final class CatalogBooks {
             }
         }
         page.rows.clear();page.rows.addAll(works);
-        page.rows.sort(Comparator.comparingInt(row->rank(row.title,row.author,term)));
+        new CatalogQuery(query).order(page,false);
         return page;
     }
     private static void add(List<Opds.Entry> works,Set<String> seen,Opds.Entry row){
@@ -123,7 +115,8 @@ final class CatalogBooks {
     // Compact publisher index from tolstoy.ru. Search stays on device.
     static Opds.Page tolstoy(AssetManager assets,String query) throws IOException {
         Opds.Page page=new Opds.Page();
-        String term=key(query);
+        CatalogQuery search=new CatalogQuery(query);
+        String term=search.key;
         if(!query.isEmpty()&&term.isEmpty())return page;
         try(BufferedReader in=new BufferedReader(new InputStreamReader(assets.open("tolstoy.tsv"),StandardCharsets.UTF_8))){
             for(String line;(line=in.readLine())!=null;){
@@ -132,9 +125,10 @@ final class CatalogBooks {
                 row.title=fields[1]+" (том "+fields[0]+")";
                 row.author("Лев Николаевич Толстой");
                 String haystack=key(row.title+" "+row.author+" Leo Tolstoy");
+                row.searchRank=search.rank(row);
                 boolean matches=true;
                 for(String word:term.split(" "))if(!haystack.contains(word)){matches=false;break;}
-                if(!matches)continue;
+                if(row.searchRank==CatalogQuery.UNRELATED&&(!matches||!search.volumes.isEmpty()))continue;
                 for(int i=2;i<fields.length;i++){
                     URL file=new URL("https://tolstoy.ru"+fields[i]);
                     row.books.add(new Opds.Edition(file,Book.extension(file.getPath()),"Tolstoy.ru"));
@@ -142,6 +136,7 @@ final class CatalogBooks {
                 row.prepareByline();page.rows.add(row);
             }
         }
+        if(!term.isEmpty())page.rows.sort(Comparator.comparingInt(row->row.searchRank));
         return page;
     }
 }

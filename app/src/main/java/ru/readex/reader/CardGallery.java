@@ -13,64 +13,43 @@ import java.io.IOException;
 import java.util.List;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import static ru.readex.reader.CardDesign.*;
 
 final class CardGallery extends BaseAdapter {
-    private static final CardCatalog.Album[] ALBUMS=CardCatalog.Album.values();
-    private static final int BUILTIN=0,PHOTOS=ALBUMS.length+1;
     private final Surface host;
     private final IllustratedCard card;
     private final List<CardDesign> designs=new java.util.ArrayList<>();
     private final ExecutorService worker=Executors.newFixedThreadPool(3);
-    private final ImageButton[] tabs=new ImageButton[PHOTOS+1];
     private final GridView grid;
-    private final TextView title,usage;
+    private final LinearLayout body;
+    private final TextView usage;
+    private final Button title;
     private final Button download,add;
     private AlertDialog dialog;
     private int page;
-    private final AlbumState[] states=new AlbumState[tabs.length];
+    private final AlbumState[] states=new AlbumState[PHOTOS+1];
 
     private static final class AlbumState {
         int total,remaining,failed;
         boolean checking;
     }
 
-    static void show(Surface host,IllustratedCard card){
-        new CardGallery(host,card);
+    static void show(Surface host,IllustratedCard card,int initial){
+        new CardGallery(host,card,initial);
     }
 
-    private CardGallery(Surface host,IllustratedCard card){
+    private CardGallery(Surface host,IllustratedCard card,int initial){
         this.host=host;
         this.card=card;
         int gap=host.dp(8);
-        LinearLayout body=new LinearLayout(host);
+        body=new LinearLayout(host);
         body.setOrientation(LinearLayout.VERTICAL);
         body.setPadding(gap*2,gap*2,gap*2,0);
-        HorizontalScrollView strip=new HorizontalScrollView(host);
-        strip.setFillViewport(true);
-        body.addView(strip,-1,-2);
-        LinearLayout nav=new LinearLayout(host);
-        strip.addView(nav,-2,-2);
-        for(int i=0;i<tabs.length;i++){
-            int index=i;
-            states[i]=new AlbumState();
-            ImageButton tab=new ImageButton(host,null,android.R.attr.borderlessButtonStyle);
-            tab.setPadding(0,0,0,0);
-            tab.setImageResource(i==BUILTIN?R.drawable.pochitay_bookshelf_foreground:
-                i==PHOTOS?R.drawable.card_gallery:ALBUMS[i-1].icon);
-            tab.setScaleType(i==BUILTIN?ImageView.ScaleType.FIT_CENTER:ImageView.ScaleType.CENTER);
-            tab.setContentDescription(i==BUILTIN?"Tapex":host.getString(i==PHOTOS?R.string.card_photos:ALBUMS[i-1].title));
-            tab.setTooltipText(tab.getContentDescription());
-            tab.setOnClickListener(v->{
-                v.requestRectangleOnScreen(new Rect(0,0,v.getWidth(),v.getHeight()));
-                selectPage(index);
-            });
-            tabs[i]=tab;
-            nav.addView(tab,new LinearLayout.LayoutParams(host.dp(48),host.dp(48),1));
-        }
-        title=new TextView(host);
-        title.setTextSize(18);
-        host.themedText(title,Surface.INK,Typeface.BOLD);
-        title.setPadding(gap/2,gap*2,gap/2,gap);
+        for(int i=0;i<states.length;i++)states[i]=new AlbumState();
+        title=CardGroups.dropdown(host);
+        title.setTextSize(17);
+        title.setGravity(Gravity.START|Gravity.CENTER_VERTICAL);
+        title.setOnClickListener(v->CardGroups.show(host,card,page,this::selectPage));
         body.addView(title,-1,-2);
         usage=new TextView(host);
         host.themedText(usage,Surface.MUTED,Typeface.NORMAL);
@@ -103,8 +82,7 @@ final class CardGallery extends BaseAdapter {
         grid.setOnItemLongClickListener((parent,v,index,id)->remove(getItem(index)));
         body.addView(grid,new LinearLayout.LayoutParams(-1,0,1));
         FrameLayout panel=new FrameLayout(host);
-        int height=Math.max(180,Math.min(548,host.getResources().getConfiguration().screenHeightDp-132));
-        panel.addView(body,new FrameLayout.LayoutParams(-1,host.dp(height)));
+        panel.addView(body,new FrameLayout.LayoutParams(-1,-2));
         dialog=host.dialog().setView(panel).setNegativeButton(R.string.close,null).create();
         dialog.setOnDismissListener(d->{
             worker.shutdownNow();
@@ -113,7 +91,7 @@ final class CardGallery extends BaseAdapter {
                 break;
             }
         });
-        selectPage(BUILTIN);
+        selectPage(initial);
         dialog.show();
     }
 
@@ -134,32 +112,30 @@ final class CardGallery extends BaseAdapter {
 
     private void selectPage(int target){
         page=target;
-        for(int i=0;i<tabs.length;i++){
-            boolean active=page==i;
-            tabs[i].setSelected(active);
-            tabs[i].setColorFilter(active?host.appearance.accent:host.appearance.muted);
-            GradientDrawable fill=new GradientDrawable();
-            fill.setCornerRadius(host.dp(12));
-            fill.setColor(active?host.appearance.control:Color.TRANSPARENT);
-            tabs[i].setBackground(fill);
-        }
-        title.setText(tabs[page].getContentDescription());
+        title.setText(CardGroups.title(host,page));
+        title.setContentDescription(host.getString(R.string.card_groups)+", "+title.getText());
         designs.clear();
+        int focus=0;
+        String selected=card.group()==page?card.designId():CardDesign.remembered(host,page);
         long bytes=0;
         for(CardDesign d:card.backgrounds()){
-            int group=d.photo!=null?PHOTOS:d.download!=null?d.download.album.ordinal()+1:BUILTIN;
-            if(group==page){
+            if(d.group()==page){
+                if(d.id.equals(selected))focus=designs.size();
                 designs.add(d);
                 if(d.photo!=null)bytes+=d.photo.length();
             }
         }
+        int height=Math.max(180,Math.min(548,host.getResources().getConfiguration().screenHeightDp-132));
+        grid.setVisibility(designs.isEmpty()?View.GONE:View.VISIBLE);
+        body.getLayoutParams().height=designs.isEmpty()?ViewGroup.LayoutParams.WRAP_CONTENT:host.dp(height);
+        body.requestLayout();
         usage.setVisibility(bytes>0?View.VISIBLE:View.GONE);
         if(bytes>0)usage.setText(host.getString(R.string.card_storage,Formatter.formatShortFileSize(host,bytes)));
         add.setVisibility(page==PHOTOS?View.VISIBLE:View.GONE);
         download.setVisibility(View.GONE);
         grid.setNumColumns(page==BUILTIN&&host.getResources().getConfiguration().screenHeightDp>=620?2:3);
         notifyDataSetChanged();
-        grid.setSelection(0);
+        grid.setSelection(focus);
         if(page!=BUILTIN&&page!=PHOTOS){
             if(states[page].remaining>0)showProgress(states[page]);
             else checkAlbum(page);

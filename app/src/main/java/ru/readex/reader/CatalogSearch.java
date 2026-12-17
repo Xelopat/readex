@@ -48,24 +48,48 @@ final class CatalogSearch {
         }
 
         Opds.Page find(CatalogClient client,String query) throws Exception {
-            if(url.equals(CatalogBooks.WIKI))return CatalogBooks.wiki(client,query);
+            return find(client,query,template);
+        }
+
+        Opds.Page find(CatalogClient client,String query,URL scope) throws Exception {
             if(url.equals(CatalogBooks.TOLSTOY))return CatalogBooks.tolstoy(assets,query);
-            URL root=Opds.url(url,false);
-            URL search=directSearch()?directTemplate():template;
-            if(search==null){
+            CatalogQuery wanted=new CatalogQuery(query);
+            URL search=directSearch()?directTemplate():scope;
+            if(search==null&&!index()){
+                URL root=Opds.url(url,false);
                 if(url.equals(Opds.MOSHKOV))search=Opds.resolve(root,"GrepSearch?Search={searchTerms}");
                 else if(url.equals(Opds.GUTENBERG))search=Opds.resolve(root,"/ebooks/search.opds/?query={searchTerms}");
                 else search=client.page(root,null).search;
                 if(search==null)throw new CatalogClient.Problem(R.string.net_browse_only);
                 template=search;
             }
-            Opds.Page page=client.page(search,query);
-            CatalogBooks.books(client,page,query,url.equals(Opds.MOSHKOV));
-            if(url.equals(COOLLIB)&&page.rows.isEmpty()&&page.next==null&&CatalogBooks.key(query).length()>=3){
+            Opds.Page page=lookup(client,search,wanted.text);
+            if(page.next!=null||!page.rows.isEmpty())return page;
+            if(url.equals(COOLLIB)&&wanted.key.length()>=3){
                 URL authors=new URL(COOLLIB+"/search?searchType=authors&searchTerm={searchTerms}");
-                URL shelf=CatalogBooks.coolAuthor(client.page(authors,query),query);
-                if(shelf!=null)page=CatalogBooks.books(client,client.page(shelf,null),query,false);
+                URL shelf=CatalogBooks.coolAuthor(client.page(authors,wanted.text),wanted.text);
+                if(shelf!=null){
+                    page=CatalogBooks.books(client,client.page(shelf,null),wanted.text,false);
+                    page.search=search;
+                    if(page.next!=null||!page.rows.isEmpty())return page;
+                }
             }
+            // Only retry an empty successful feed. Never turn errors into extra requests.
+            for(String alternative:wanted.alternatives()){
+                if(Thread.currentThread().isInterrupted())throw new InterruptedException();
+                Opds.Page candidates=lookup(client,search,alternative);
+                wanted.order(candidates,true);
+                if(candidates.rows.isEmpty())continue;
+                // A broad query's next page would contain unrelated titles.
+                candidates.next=null;
+                return candidates;
+            }
+            return page;
+        }
+
+        private Opds.Page lookup(CatalogClient client,URL search,String query) throws Exception {
+            if(url.equals(CatalogBooks.WIKI))return CatalogBooks.wiki(client,query);
+            Opds.Page page=CatalogBooks.books(client,client.page(search,query),query,url.equals(Opds.MOSHKOV));
             if(directSearch()||page.search==null)page.search=search;
             return page;
         }

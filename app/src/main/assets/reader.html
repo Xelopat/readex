@@ -40,6 +40,11 @@
 <span><span data-i18n="reading_book_left"></span><strong id="time-book"></strong></span>
 </span>
 <svg viewBox="0 0 16 16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="m6 4 4 4-4 4"/></svg></button>
+<button id="image-options" type="button" aria-haspopup="dialog" hidden>
+<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M12 4v16M3 11h9"/></svg>
+<span></span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="m7 10 5 5 5-5"/></svg>
+</button>
+<div id="image-thumbnail" hidden><img alt=""><span></span></div>
 <div class="page-line">
 <div id="fine-pages" hidden><button type="button"></button><button type="button"></button><button type="button"></button><button type="button"></button><button type="button"></button></div>
 <div class="page-slider-wrap"><div id="chapter-marks" aria-hidden="true"></div><input type="range" id="page-slider" min="1" max="1" value="1" data-i18n-aria-label="page_number_label" disabled></div><button id="position" data-i18n-aria-label="go_to_page" disabled>…</button></div>
@@ -50,6 +55,26 @@
 <p id="word-status" role="status"></p>
 <div id="word-results" class="menu-items"></div>
 </section>
+<div id="pdf-notice" hidden role="status"></div>
+<div id="font-gesture" hidden></div>
+<dialog id="image-settings" aria-labelledby="image-layout-title">
+<h3 id="image-layout-title" data-i18n="image_layout"></h3>
+<div class="layout-options">
+<button type="button" data-image-mode="auto"></button>
+<button type="button" data-image-mode="comic" data-i18n="layout_comic"></button>
+<button type="button" data-image-mode="manga" data-i18n="layout_manga"></button>
+<button type="button" data-image-mode="strip" data-i18n="layout_strip"></button>
+<button type="button" data-image-mode="scroll" data-i18n="layout_scroll"></button>
+<button type="button" data-image-mode="pages" data-i18n="layout_pages"></button>
+</div>
+<p data-i18n="layout_hint"></p>
+<label><input id="image-split" type="checkbox"><span data-i18n="layout_split"></span></label>
+<label><input id="image-trim" type="checkbox"><span data-i18n="layout_trim"></span></label>
+<label><input id="image-full" type="checkbox"><span data-i18n="layout_full"></span></label>
+<label><input id="image-series" type="checkbox"><span data-i18n="layout_series"></span></label>
+<div class="layout-actions"><button type="button" data-close data-i18n="cancel"></button>
+<button type="button" id="image-apply" data-i18n="layout_apply"></button></div>
+</dialog>
 <section id="options-menu" class="reader-dropdown" data-i18n-aria-label="actions" hidden>
 <div class="menu-items">
 <button id="settings" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h7m4 0h5M4 12h3m4 0h9M4 18h10m4 0h2"/><circle cx="13" cy="6" r="2"/><circle cx="9" cy="12" r="2"/><circle cx="16" cy="18" r="2"/></svg><span data-i18n="reading_settings"></span></button>
@@ -57,6 +82,8 @@
 <button id="read-aloud" type="button" disabled><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M11 5 6.5 9H4v6h2.5l4.5 4V5ZM15 9a4 4 0 0 1 0 6m2.8-8.8a8 8 0 0 1 0 11.6"/></svg><span data-i18n="read_aloud"></span></button>
 <button id="sleep-timer" type="button" hidden aria-haspopup="dialog"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="14" r="8"/><path d="M10 2h4m-2 0v4m6 2 2-2m-8 4v4l3 2"/></svg><span data-i18n="sleep_timer"></span></button>
 <button id="recent-books" type="button" hidden aria-haspopup="dialog"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 11a9 9 0 1 1 2.5 7M3 5v6h6m3-4v5l3 2"/></svg><span data-i18n="recent_books"></span></button>
+<button id="pdf-mode" type="button" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="2.5" width="16" height="19" rx="2"/><path d="M8 7h8M8 11h8m-8 4h5"/></svg><span></span></button>
+<button id="pdf-ocr" type="button" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 8V4h5m8 0h5v4m0 8v4h-5m-8 0H3v-4M8 9h8m-4 0v7m-2 0h4"/></svg><span></span></button>
 <button id="zoom-page" type="button" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m15 15 5 5M7.5 10.5h6m-3-3v6"/></svg><span data-i18n="zoom_page"></span></button>
 <button id="bookmarks-menu" type="button" disabled><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4h10a1 1 0 0 1 1 1v15l-6-4-6 4V5a1 1 0 0 1 1-1Z"/></svg><span data-i18n="bookmarks"></span></button>
 <button id="next-volume" type="button" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M11 6.5C9.7 5.5 8.3 5 6.5 5H4v12h2.5c1.8 0 3.2.5 4.5 1.5m0-12C12.3 5.5 13.7 5 15.5 5H18v3m-7-1.5v12m3-5.5h6m-2.5-2.5L20 13l-2.5 2.5"/></svg><span data-i18n="next_volume"></span></button>

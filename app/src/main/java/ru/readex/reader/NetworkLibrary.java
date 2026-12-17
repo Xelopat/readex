@@ -400,7 +400,7 @@ final class NetworkLibrary implements View.OnAttachStateChangeListener {
                 if(combined&&!select(src))return;
                 if(!entry.books.isEmpty())choose(entry);else load(heading,entry.section,entry.detail);
             });
-            if(combined)result.rank=CatalogBooks.rank(display,entry.author,CatalogBooks.key(term));
+            if(combined)result.rank=entry.searchRank;
             rows.add(result);
         }
     }
@@ -416,8 +416,7 @@ final class NetworkLibrary implements View.OnAttachStateChangeListener {
         boolean wikiStart=source.url.equals(CatalogBooks.WIKI)&&history.size()==1;
         results.show(place.position,place.query,page.search==null&&!source.index()&&!source.directSearch()?null:q->{
             String heading="«"+q+"»";
-            run(heading,s(R.string.net_loading),c->source.index()||source.directSearch()?source.find(c,q):
-                    CatalogBooks.books(c,c.page(page.search,q),q,source.url.equals(Opds.MOSHKOV)),
+            run(heading,s(R.string.net_loading),c->source.find(c,q,page.search),
                     found->push(heading,found,q));
         },false,!wikiStart);
         results.update(rows,wikiStart?s(R.string.net_wiki_hint):rows.isEmpty()?s(R.string.net_none):"",false);

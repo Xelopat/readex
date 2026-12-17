@@ -2,6 +2,7 @@ import {bookmarkNeighbors} from './bookmark-navigation.js'
 import {makeBook} from './vendor/fol/view.js'
 import {makeDocument} from './documents.js'
 import {imageBook} from './images.js'
+import {pinch,detectMode,pageImages,drawRegion,pagePart,pageStep,imageGestures} from './image-layout.js'
 import {fileType,archiveEntries,chmBook,fb3Book} from './containers.js'
 import {PageNumbers,configurePaginator,measurePages,readPageLayout,savePageLayout} from './pagination.js'
 import {createAutoReading,scrollMotion} from './auto-reading.js'
@@ -17,7 +18,7 @@ import {tapPageDirection,visibleLineAnchor,turnPastVisibleLine,fastScrollReturn,
 import {bookmarkColor,bookmarkColors,defaultBookmarkColor,paintQuoteHighlights,quoteAtPoint} from './reader-highlights.js'
 import {createPassageSelection,watchSelection,signedQuote,quoteParts,quoteDrafts} from './reader-selection.js'
 import {connectImageViewer,prepareIllustrations,settleVisibleIllustrations} from './reader-images.js'
-import {prepareSpeech,visibleSpeechStart,speechParagraph,speechRange,speechSample,highlightSpeech,createSpeechScroll,createSpeechFollow} from './reader-speech.js'
+import {prepareSpeech,visibleSpeechStart,speechParagraph,speechRange,speechSample,highlightSpeech,createSpeechScroll,createSpeechFollow,speechWindow} from './reader-speech.js'
 import {readPreparedBook,savePreparedBook} from './prepared-book.js'
 import {continuations} from './reading-next.js'
 import {readingCycles} from './reading-dates.js'
@@ -29,7 +30,7 @@ import {localizeDocument,locale,t} from './i18n.js'
 localizeDocument()
 const $=id=>document.getElementById(id)
 const [encodedName,id,encodedTitle,encodedAuthor,resuming,encodedOptions,initialOrientation,initialInset,metadataEdited,
-    encodedNextVolumes,wasRead,preparedKey,fileRevision,hasBookTitle,completedBefore,encodedQueued,initialNavInset]=location.hash.slice(1).split('&')
+    encodedNextVolumes,wasRead,preparedKey,fileRevision,hasBookTitle,completedBefore,encodedQueued,initialNavInset,encodedSeries]=location.hash.slice(1).split('&')
 const filename=decodeURIComponent(encodedName||'')
 const titleFromLibrary=decodeURIComponent(encodedTitle||'')
 const authorFromLibrary=decodeURIComponent(encodedAuthor||'')
@@ -55,6 +56,7 @@ const settings=normalizeOptions({...stored('settings',{}),...launchOptions()})
 const percentLabel=new Intl.NumberFormat(locale,{style:'percent'})
 let key='position:'+id
 let book, createBook, fixed, controller, rendering=false, renderQueued=false, position=stored(key,{index:0,offset:0})
+let pdfOriginal,pdfText,pdfBusy=false,pdfNoticeTimer
 let finishSwipe
 let flowPages=false
 let inPages=position.layout==='pages', scrollAfterLayout=null
@@ -125,7 +127,9 @@ const autoReading=createAutoReading({
     },
     prepare:async mode=>{
         if(mode==='scroll'&&inPages&&!bookFixed){
+            if(fixed)imagePrefs={...imagePrefs,mode:fixed.comic?'strip':'scroll'}
             inPages=false
+            if(fixed)imageControls()
             await render()
         }
     },
@@ -151,6 +155,8 @@ globalThis.speechTouch=pressed=>{
 globalThis.setReadAloudActive=(active,timed)=>{
     if(active)autoReading.stop()
     $('speech-controls').hidden=!active
+    $('pdf-mode').disabled=active||pdfBusy
+    $('pdf-ocr').disabled=active||pdfBusy
     if(!active){
         if(liveSpeech&&!speechFollow.follows&&foreground&&!document.hidden)keepReadingSession=liveSpeech.session
         liveSpeech=null
@@ -249,22 +255,29 @@ async function resumeSpeechPosition(){
         if(active!==controller)void resumeSpeechPosition()
     }
 }
-addEventListener('message',({data,ports})=>{
+addEventListener('message',async({data,ports})=>{
     const reposition=data==='readex-seek-tts'
-    if((!reposition&&data!=='readex-start-tts')||ports.length!==1||!createBook||!controller)return
+    if((!reposition&&data!=='readex-start-tts')||ports.length!==1||(!createBook&&!pdfOriginal))return
     const [port]=ports
     speechPreparation?.abort()
     const preparation=speechPreparation=new AbortController()
-    const start=reposition?tappedSpeech:controller.speechPosition?.()
+    const ahead=pdfOriginal?.ocr?speechWindow(preparation.signal):null
+    port.onmessage=({data})=>{
+        if(data==='cancel')preparation.abort()
+        else if(data.startsWith('page:'))ahead?.advance(Number(data.slice(5)))
+    }
+    if(pdfOriginal&&fixed)await switchPdfMode()
+    if(preparation.signal.aborted){port.close();return}
+    const start=reposition?tappedSpeech:controller?.speechPosition?.()
     tappedSpeech=null
     const entry=activeArchiveEntry
     if(!start){port.postMessage(JSON.stringify({done:true,error:true}));port.close();return}
     if(!reposition)setControlsVisible(false)
-    port.onmessage=()=>preparation.abort()
     const send=value=>{
+        if(value.parts?.length&&!value.history)ahead?.sent(value.index)
         if(!preparation.signal.aborted)port.postMessage(JSON.stringify({...value,entry}))
     }
-    void prepareSpeech(createBook,start,setTextLanguage,send,preparation.signal,chapterTargetsPromise)
+    void prepareSpeech(createBook,start,setTextLanguage,send,preparation.signal,chapterTargetsPromise,ahead)
         .then(()=>send({done:true})).catch(()=>send({done:true,error:true})).finally(()=>port.close())
 })
 
@@ -401,9 +414,10 @@ function report(next,local=0,count,range){
             bookmarkCursor=null
     }
     position=inPages?{...next,layout:'pages'}:next
+    if(pdfOriginal&&!fixed)position.pdfText=true
     located={index:next.index,local:Math.floor(local),fraction:local-Math.floor(local),range}
     warmedPage=null
-    if(count)numbers?.update(next.index,count)
+    if(count&&!pdfOriginal)numbers?.update(next.index,count)
     if(sliderPreview)return
     reconcileFinished(from)
     paintPages()
@@ -419,7 +433,7 @@ function pageNumber(){
     if(!located)return null
     // A short final page with continuation actions shares a viewport with
     // the previous page. Keep the saved line anchor but show the last number.
-    if(hasContinuation&&numbers?.total&&controller?.isAtEnd?.())return numbers.total
+    if((hasContinuation||fixed)&&numbers?.total&&controller?.isAtEnd?.())return numbers.total
     return numbers?.number(located.index,located.local)
 }
 function atEnd(){
@@ -502,7 +516,7 @@ function resetReadingInterval(restart=true){
 }
 function paintReadingTime(){
     const info=$('reading-time')
-    info.hidden=!pace||document.body.classList.contains('reading')
+    info.hidden=!!fixed||!pace||document.body.classList.contains('reading')
     if(info.hidden)return
     const speed=numbers?.words?(typicalReadingSpeed(bookReadingSpeeds)??typicalReadingSpeed(readingSpeeds)):null
     const words=speed==null?null:readingWordPosition()
@@ -948,6 +962,7 @@ function cancelSliderPreview(){
     if(!preview.running)void restoreSliderStart(preview)
 }
 async function restoreSliderStart(preview){
+    hidePreviewImage()
     // A pending page load must finish before restoring the original text anchor.
     if(sliderPreview!==preview||preview.reader!==controller)return
     try{
@@ -968,6 +983,7 @@ function finishSliderPreview(preview){
         void navigateSlider(preview)
         return
     }
+    hidePreviewImage()
     sliderPreview=null
     rememberJumpFrom(preview.from)
     reconcileFinished(preview.from)
@@ -1076,12 +1092,13 @@ function requestTurn(direction){
     scrollLockedUntil=performance.now()+160
     controller.resetScrollTracking?.()
     noteReadingInput()
+    if(fixed&&!inPages){controller.step(direction);return}
     const stage=$('stage').getBoundingClientRect(), footer=document.querySelector('footer').getBoundingClientRect()
     const toolbar=document.querySelector('.top-menu').getBoundingClientRect()
     const full=document.body.classList.contains('reading')
     const top=full?0:Math.max(stage.top,toolbar.bottom)/innerHeight
     const bottom=(full?stage.bottom:Math.min(stage.bottom,footer.top))/innerHeight
-    const edge=book?.dir==='rtl'?-direction:direction
+    const edge=reverseReading()?-direction:direction
     location.href='/reader-turn?step='+direction+'&edge='+edge+'&top='+top.toFixed(4)+'&bottom='+bottom.toFixed(4)+'&full='+Number(full)
 }
 globalThis.turnWithButton=direction=>{globalThis.speechTouch(false);autoReading.stop();requestTurn(direction)}
@@ -1127,6 +1144,7 @@ globalThis.scrollWithPen=pixels=>{
     globalThis.speechTouch(false)
     autoReading.stop()
     if(!foreground||sliderPreview||activePanel||!Number.isFinite(pixels)||document.querySelector('dialog[open]'))return
+    if(fixed&&inPages)return
     if(inPages||scrollAfterLayout!==null){void scrollFromPage(pixels);return}
     scrollReader(pixels)
 }
@@ -1149,8 +1167,8 @@ function updateHoldScroll(){
 }
 globalThis.completePageTurn=async(direction,token,swipe)=>{
     if(!swipe)finishSwipe?.()
-    const before=position.index+':'+located?.local
-    const switchToPages=!inPages&&!bookFixed&&!flowPages
+    const before=position.index+':'+located?.local+':'+(position.part||0)
+    const switchToPages=!fixed&&!inPages&&!bookFixed&&!flowPages
     const oldY=position.scrollY
     try{
         if(flowPages){
@@ -1170,7 +1188,7 @@ globalThis.completePageTurn=async(direction,token,swipe)=>{
         scrollLockedUntil=Math.max(scrollLockedUntil,performance.now()+80)
     }
     finally{
-        const changed=switchToPages||flowPages&&oldY!==position.scrollY||before!==position.index+':'+located?.local
+        const changed=switchToPages||flowPages&&oldY!==position.scrollY||before!==position.index+':'+located?.local+':'+(position.part||0)
         autoReading.turned(changed)
         if(token){
             // Android waits for postVisualStateCallback before animating.
@@ -1193,10 +1211,10 @@ function applyInterfaceFont(){
     $('interface-font').textContent=rule
     document.documentElement.style.setProperty('--interface-font',family)
 }
-function syncReadingBars(remember=false){
+function syncReadingBars(remember=false,font=false){
     const {paper}=backgroundStyle(settings.theme)
     const menu=Number(!document.body.classList.contains('reading'))
-    location.href='/reader-bars?paper='+encodeURIComponent(paper)+'&menu='+menu+'&auto='+(autoReading.scrolling?'scroll':Number(autoReading.active))+(remember?'&save=1':'')
+    location.href='/reader-bars?paper='+encodeURIComponent(paper)+'&menu='+menu+'&fullscreen='+Number(!!fixed&&!!imagePrefs?.full)+'&font='+Number(font)+'&auto='+(autoReading.scrolling?'scroll':Number(autoReading.active))+(remember?'&save=1':'')
 }
 function toggleNight(){
     settings.theme=darkTheme(settings.theme)?settings.dayTheme:settings.nightTheme
@@ -1276,15 +1294,12 @@ function metadataText(value){
 // and scroll offset) intact until the gesture is committed.
 const sheet=$('turn-sheet')
 const turnLayers={leaf:$('leaf'),sheet,shade:$('turn-shade')}
-let sheetView,sheetBook,sheetLayout,sheetUrl,warmedPage
+let sheetView,sheetBook,sheetLayout,warmedPage
 function pageTarget(direction){
     if(!controller||!located||rendering||sliderPreview)return null
     if(direction>0?atEnd():controller.isAtStart?.())return null
     const index=located.index
-    if(fixed){
-        const page=index+direction
-        return page>=0&&page<fixed.count?{image:page}:null
-    }
+    if(fixed)return controller.target?.(direction)??null
     if(flowPages)return {window:controller.flowTarget(direction)}
     if(!inPages&&!bookFixed){
         const boundary=controller.scrollBoundary?.(direction)
@@ -1310,21 +1325,7 @@ function navigateToPosition(view,target){
     return view.renderer.goTo({index:start.index,anchor})
 }
 async function renderSheet(target){
-    if(fixed){
-        const url=await fixed.load(target.image)
-        const img=new Image()
-        img.src=url
-        try{await img.decode()}catch(error){
-            if(url.startsWith('blob:'))URL.revokeObjectURL(url)
-            throw error
-        }
-        if(sheetUrl?.startsWith('blob:'))URL.revokeObjectURL(sheetUrl)
-        sheetUrl=url
-        sheet.classList.add('image-page')
-        sheet.replaceChildren(img)
-        if(hasContinuation&&target.image===fixed.count-1)appendSeriesContinuation(sheet,false)
-        return
-    }
+    if(fixed)return controller.drawPreview(target,sheet)
     if(!sheetView||sheetLayout!==target.layout){
         sheetView?.close()
         sheetView=null
@@ -1380,7 +1381,8 @@ async function renderSheet(target){
 const prepareSheet=previewQueue(renderSheet)
 function prepareTarget(direction){
     if(!controller||!located||rendering||sliderPreview)return null
-    const layout=JSON.stringify([paceLayout,settings.theme,settings.textColorDay,settings.textColorNight])
+    const layout=JSON.stringify([paceLayout,settings.theme,settings.textColorDay,settings.textColorNight,
+        fixed&&[imageMode(),imagePrefs.split,imagePrefs.trim]])
     if(warmedPage?.layout===layout&&warmedPage.direction===direction)
         return warmedPage
     const target=pageTarget(direction)
@@ -1396,17 +1398,17 @@ let swipeId=0,nativeSwipe
 globalThis.turnCover=(id,ok)=>id===swipeId&&!!nativeSwipe?.cover(ok)
 globalThis.turnFinished=id=>{if(id===swipeId)nativeSwipe?.close()}
 
-function addSwipes(target){
+function addSwipes(target,allow=()=>true){
     // Selection must see motion before swipe handling consumes the sequence.
     if(target.nodeType===Node.DOCUMENT_NODE)watchSelection(target,passageSelection,selectionDelay)
     return bindPageSwipe(target,{
-        enabled:event=>foreground&&!rendering&&controller&&!finishSwipe&&!sliderPreview&&!activePanel&&
+        enabled:event=>allow()&&foreground&&!rendering&&controller&&!finishSwipe&&!sliderPreview&&!activePanel&&
             !document.querySelector('dialog[open]')&&!passageSelection.isActive()&&
             !target.getSelection?.()?.toString()&&!(globalThis.visualViewport?.scale>1)&&
             !event.target.closest?.('button,input,textarea,[contenteditable=true]'),
         width:()=>$('stage').clientWidth,
         begin(edge,width){
-            const direction=book?.dir==='rtl'?-edge:edge
+            const direction=reverseReading()?-edge:edge
             // First horizontal motion is the only trigger for preview layout.
             // Scrolling, reading pauses and cancelled turns never schedule it.
             const preview=prepareTarget(direction)
@@ -1480,7 +1482,7 @@ function addPageScroll(target){
     return ()=>horizontal()||Date.now()-last<350
 }
 function tapPageAt(x,event,index){
-    const direction=tapPageDirection(x,settings.tapZones,book?.dir==='rtl',settings.tapZoneLeftWidth/100,settings.tapZoneRightWidth/100,
+    const direction=tapPageDirection(x,settings.tapZones,reverseReading(),settings.tapZoneLeftWidth/100,settings.tapZoneRightWidth/100,
         settings.tapZoneNextWidth/100,settings.tapZonePreviousWidth/100)
     if(direction&&speechActive){
         if(!event||!Number.isInteger(index))return
@@ -1506,6 +1508,7 @@ function preparePaginatedDocument(doc,index,interactive){
         appendSeriesContinuation(doc.body,interactive)
 }
 function frameActions(doc,swiped,index){
+    if(!bookFixed)connectFontGesture(doc)
     let dismissedSelection=false
     doc.addEventListener('pointerdown',()=>{
         dismissedSelection=passageSelection.dismiss()
@@ -1712,6 +1715,7 @@ async function settleReadingFont(doc){
 }
 
 async function continuous(at,opening,sectionHeights){
+    const sections=book.sections
     const canvas=document.createElement('div')
     canvas.className='scroll'
     mountReaderLayer(canvas)
@@ -1826,7 +1830,7 @@ async function continuous(at,opening,sectionHeights){
                 load(index).catch(displayChapterError)
             else if(index!==jumpTarget)unload(index)
         }
-    },{root:canvas,rootMargin:'1400px 0px'})
+    },{root:canvas,rootMargin:pdfOriginal?.ocr?'400px 0px':'1400px 0px'})
     for(const [index,section] of book.sections.entries()){
         const el=document.createElement('section');el.className='chapter';el.dataset.index=index
         const height=section.linear==='no'?0:sectionHeights[index]??Math.max(240,Math.min(15000,(section.size||4000)/12))
@@ -1866,7 +1870,7 @@ async function continuous(at,opening,sectionHeights){
         if(active.has(index))return active.get(index).promise
         const entry={};active.set(index,entry)
         entry.promise=(async()=>{
-            const section=book.sections[index],host=chapters[index]
+            const section=sections[index],host=chapters[index]
             const src=await section.load()
             if(closed||active.get(index)!==entry){if(!active.has(index))section.unload?.();return}
             const frame=document.createElement('iframe')
@@ -1907,7 +1911,7 @@ async function continuous(at,opening,sectionHeights){
                                 numbers.hints[index]=measureHints(doc,entry.layout.cuts)
                             }
                             applyHeight(index,h,frame)
-                            if(screen)numbers.update(index,entry.layout?entry.layout.cuts.length-1:Math.max(1,Math.ceil(h/screen)))
+                            if(screen&&!pdfOriginal)numbers.update(index,entry.layout?entry.layout.cuts.length-1:Math.max(1,Math.ceil(h/screen)))
                             capture()
                         }
                         entry.measure=resize
@@ -1934,7 +1938,7 @@ async function continuous(at,opening,sectionHeights){
             return
         }
         active.delete(index);entry.resize?.disconnect();entry.frame?.remove();entry.resolve?.()
-        if(entry.frame)book.sections[index].unload?.()
+        if(entry.frame)sections[index].unload?.()
     }
     async function jump(target){
         speechScroll.stop()
@@ -2179,125 +2183,338 @@ async function continuous(at,opening,sectionHeights){
     }
 }
 
+let imagePrefs,imageSeriesKey,imageCache,detectedMode
+const imageMode=()=>imagePrefs?.mode||detectedMode
+const mangaMode=()=>!!fixed&&imageMode()==='manga'
+const reverseReading=()=>fixed?mangaMode():book?.dir==='rtl'
+const imageStrip=()=>imageMode()==='strip'
+const imageSettingKey=()=>'image-mode:'+key
+const imagePages=()=>!['scroll','strip'].includes(imageMode())
+const visibleImages=()=>!!fixed&&!!controller&&!rendering&&!sliderPreview&&!activePanel&&
+    !document.querySelector('dialog[open]')&&!finishSwipe
+async function setupImages(){
+    imageCache=pageImages(fixed)
+    const series=decodeURIComponent(encodedSeries||'')||fixed.series
+    imageSeriesKey=series&&fixed.comic?'image-series:'+series:null
+    imagePrefs=stored(imageSettingKey(),null)??(imageSeriesKey&&stored(imageSeriesKey,null))??{}
+    if(fixed.comic){
+        const samples=await Promise.all(Array.from({length:Math.min(3,fixed.count)},(_,i)=>imageCache.get(i)))
+        const ratios=samples.filter(Boolean).map(page=>page.img.naturalHeight/page.img.naturalWidth)
+        detectedMode=detectMode(fixed.manga,ratios)
+    }else detectedMode=position.layout==='pages'?'pages':'scroll'
+    inPages=imagePages()
+}
+function imageControls(){
+    const enabled=!!fixed
+    $('image-options').hidden=!enabled
+    $('image-options').querySelector('span').textContent=enabled?t('layout_'+imageMode()):''
+    document.body.classList.toggle('image-full',enabled&&!!imagePrefs.full)
+    if(enabled)for(const button of document.querySelectorAll('[data-image-mode]')){
+        const name=button.dataset.imageMode
+        const documentMode=['scroll','pages'].includes(name)
+        button.hidden=fixed.comic?documentMode:!documentMode
+        const selected=fixed.comic?imagePrefs.mode||'auto':imageMode()
+        button.setAttribute('aria-pressed',String(!button.hidden&&selected===name))
+        if(name==='auto')button.textContent=t('layout_auto',t('layout_'+detectedMode))
+    }
+}
+function openImageOptions(){
+    imageControls()
+    $('image-trim').checked=!!imagePrefs.trim
+    $('image-split').checked=imagePrefs.split!==false
+    $('image-split').closest('label').hidden=!fixed.comic
+    $('image-full').checked=!!imagePrefs.full
+    $('image-series').closest('label').hidden=!imageSeriesKey
+    $('image-series').checked=!!imageSeriesKey&&localStorage.getItem(imageSeriesKey)!==null
+    showDialog($('image-settings'))
+}
+async function setImageOptions(){
+    const mode=$('image-settings').querySelector('[data-image-mode][aria-pressed=true]').dataset.imageMode
+    imagePrefs={mode:mode==='auto'?null:mode,trim:$('image-trim').checked,
+        split:$('image-split').checked,full:$('image-full').checked}
+    save(imageSettingKey(),imagePrefs)
+    if(imageSeriesKey){
+        if($('image-series').checked)save(imageSeriesKey,imagePrefs)
+        else localStorage.removeItem(imageSeriesKey)
+    }
+    $('image-settings').close()
+    controller?.capturePosition?.()
+    inPages=imagePages()
+    imageControls()
+    setControlsVisible(false)
+    await render()
+}
+function previewImage(index){
+    const panel=$('image-thumbnail')
+    panel.hidden=false
+    panel.dataset.index=String(index)
+    panel.querySelector('span').textContent=index+1
+    const img=panel.querySelector('img')
+    img.hidden=true
+    clearTimeout(previewImage.timer)
+    previewImage.timer=setTimeout(async()=>{
+        if(!fixed||!sliderPreview)return
+        let url
+        try{url=await fixed.load(index)}catch{return}
+        if(!url)return
+        if(panel.hidden||Number(panel.dataset.index)!==index){
+            if(url.startsWith('blob:'))URL.revokeObjectURL(url)
+            return
+        }
+        if(img.src.startsWith('blob:'))URL.revokeObjectURL(img.src)
+        img.src=url
+        img.hidden=false
+    },70)
+    return true
+}
+function hidePreviewImage(){
+    clearTimeout(previewImage.timer)
+    const panel=$('image-thumbnail'),img=panel.querySelector('img')
+    panel.hidden=true
+    if(img.src.startsWith('blob:'))URL.revokeObjectURL(img.src)
+    img.removeAttribute('src')
+}
+
+function imageTap(x){
+    if(!dismissPanel())tapPageAt(x)
+}
+
+function connectFontGesture(doc){
+    pinch(doc,()=>{
+        if(rendering||!controller||activePanel||speechActive||passageSelection.isActive())return
+        const base=settings.font
+        let value=base
+        const hint=$('font-gesture')
+        return {
+            move(ratio){
+                value=Math.max(14,Math.min(40,Math.round(base*ratio)))
+                hint.hidden=false
+                hint.textContent=t('font_gesture',value)
+                hint.style.fontSize=value+'px'
+            },
+            end(cancelled){
+                hint.hidden=true
+                if(cancelled||base===value||rendering)return
+                controller.capturePosition?.()
+                globalThis.applyReadingOptions({font:value})
+                syncReadingBars(false,true)
+            }
+        }
+    })
+}
+
 async function images(at){
+    const source=fixed,cache=imageCache,strip=imageStrip(),trim=imagePrefs.trim
     const surface=document.createElement('div')
-    surface.className='image-reader'
+    surface.className='image-reader'+(strip?' strip':'')
     mountReaderLayer(surface)
-    const initialIndex=Math.max(0,Math.min(fixed.count-1,Number.isInteger(at.index)?at.index:0))
-    let index=initialIndex,closed=false
     const content=document.createElement('div')
     content.className='reading-flow'
     surface.append(content)
-    const swiped=addSwipes(surface)
-    const tracking=trackFastScroll(surface)
-    const active=new Map(), slots=[]
-    function remove(slot){
-        const img=active.get(slot);if(!img)return
-        if(img.src.startsWith('blob:'))URL.revokeObjectURL(img.src)
-        active.delete(slot);img.remove()
+    const active=new Set(),slots=[],tracking=trackFastScroll(surface)
+    let index=0,closed=false,revision=0
+    const swiped=bindPageSwipe(surface,{
+        enabled:()=>visibleImages()&&!gestures.zoomed(),
+        width:()=>surface.clientWidth,
+        begin:edge=>({move(){},release:commit=>{if(commit)requestTurn(edge)}})
+    })
+    const gestures=imageGestures(surface,{
+        enabled:visibleImages,swiped,tap:imageTap,
+        prepare(start,base){
+            const rect=surface.getBoundingClientRect()
+            const x=(surface.scrollLeft+start.x-rect.left)/base
+            const y=(surface.scrollTop+start.y-rect.top)/base
+            return (scale,p)=>{
+                content.style.width=scale*100+'%'
+                surface.scrollLeft=x*scale-(p.x-rect.left)
+                surface.scrollTop=y*scale-(p.y-rect.top)
+            }
+        },
+        apply(){
+            const before=content.offsetWidth
+            const top=surface.scrollTop
+            content.style.width='100%'
+            surface.scrollTop=top*content.offsetWidth/before
+            surface.scrollLeft=0
+        }
+    })
+    function remove(page){
+        if(!active.delete(page))return
+        slots[page].replaceChildren()
     }
-    async function load(slot){
-        if(active.has(slot))return
-        const page=Number(slot.dataset.index),img=new Image()
-        img.alt=t('page_number',page+1);active.set(slot,img)
-        try{
-            const url=await fixed.load(page)
-            if(closed||active.get(slot)!==img){if(url.startsWith('blob:'))URL.revokeObjectURL(url);return}
-            img.src=url
-            img.onerror=()=>{img.alt=t('page_unavailable',page+1)}
-            slot.replaceChildren(img)
-            await img.decode()
-            if(closed||active.get(slot)!==img)return
-            slot.style.minHeight=img.getBoundingClientRect().height+'px'
-            if(page===fixed.count-1)paintPages()
-        }catch(e){if(!closed&&active.get(slot)===img)slot.textContent=t('open_page_failed',page+1)}
+    async function load(page){
+        const slot=slots[page]
+        if(!slot||active.has(page)&&slot.firstChild)return
+        active.add(page)
+        const data=await cache.get(page)
+        if(closed||!active.has(page))return
+        if(!data){slot.textContent=t('open_page_failed',page+1);return}
+        const box=data.rect(trim)
+        const anchor=slot.offsetTop+slot.offsetHeight<=surface.scrollTop+1
+        const height=slot.offsetHeight
+        slot.style.aspectRatio=box.w+' / '+box.h
+        data.img.alt=t('page_number',page+1)
+        drawRegion(slot,data.img,box)
+        if(anchor)surface.scrollTop+=slot.offsetHeight-height
+        if(page===source.count-1)paintPages()
     }
     const observer=new IntersectionObserver(events=>{
         if(closed||surface.hasAttribute('data-replacing'))return
-        for(const e of events){if(e.isIntersecting)load(e.target);else remove(e.target)}
-    },{root:surface,rootMargin:'900px 0px'})
-    function makeSlot(page){
-        const el=document.createElement('div');el.dataset.index=page
-        el.style.minHeight=Math.max(100,surface.clientWidth*fixed.ratio)+'px'
-        content.append(el);return el
+        for(const e of events){
+            const i=Number(e.target.dataset.index)
+            if(e.isIntersecting)void load(i)
+            else remove(i)
+        }
+        cache.retain(i=>active.has(i)||i>=index-1&&i<=index+2)
+    },{root:surface,rootMargin:'100% 0px 200%'})
+    for(let i=0;i<source.count;i++){
+        const slot=document.createElement('div')
+        slot.dataset.index=i
+        slot.style.aspectRatio='1 / '+source.ratio
+        slots.push(slot)
+        content.append(slot)
     }
-    function show(page,offset=0){
-        index=Math.max(0,Math.min(fixed.count-1,page))
-        surface.scrollTop=slots[index].offsetTop+offset*slots[index].offsetHeight
-        report({index,offset},offset)
-    }
-    for(let i=0;i<fixed.count;i++)slots.push(makeSlot(i))
     if(hasContinuation)appendSeriesContinuation(content)
     function capture(){
-        if(surface.hasAttribute('data-replacing'))return
+        if(closed||surface.hasAttribute('data-replacing'))return
         const position=surface.scrollTop
-        const bottom=surface.scrollHeight-surface.clientHeight
         let lo=0,hi=slots.length-1
-        while(lo<hi){const mid=Math.ceil((lo+hi)/2);if(slots[mid].offsetTop<=position)lo=mid;else hi=mid-1}
-        index=bottom>2&&bottom-position<=2?slots.length-1:lo
-        const fraction=Math.max(0,Math.min(1,(position-slots[index].offsetTop)/Math.max(1,slots[index].offsetHeight)))
+        while(lo<hi){
+            const mid=Math.ceil((lo+hi)/2)
+            if(slots[mid].offsetTop<=position+1)lo=mid
+            else hi=mid-1
+        }
+        const previous=index
+        index=lo
+        const fraction=Math.max(0,Math.min(.999,(position-slots[index].offsetTop)/Math.max(1,slots[index].offsetHeight)))
         report({index,offset:fraction},fraction)
+        if(previous!==index)warm()
     }
+    function warm(){
+        for(let i=index+1;i<=index+2&&i<source.count;i++)void cache.get(i)
+        cache.retain(i=>active.has(i)||i>=index-1&&i<=index+2)
+    }
+    async function show(page,offset=0){
+        const id=++revision
+        page=Math.max(0,Math.min(source.count-1,page))
+        await load(page)
+        if(closed||id!==revision)return
+        index=page
+        gestures.reset()
+        surface.scrollTop=slots[index].offsetTop+offset*slots[index].offsetHeight
+        capture()
+        warm()
+    }
+    await show(Number.isInteger(at.index)?at.index:0,at.offset)
+    for(const slot of slots)observer.observe(slot)
     surface.addEventListener('scroll',()=>{
         tracking.move()
         settleScrollPace()
         if(!autoReading.active||Date.now()-lastSave>=250)capture()
     },{passive:true})
-    surface.addEventListener('click',e=>{
-        const x=e.clientX/surface.clientWidth
-        if(!swiped()&&!dismissPanel())tapPageAt(x)
-    })
-    await load(slots[initialIndex])
-    show(initialIndex,at.offset)
-    const from=surface.scrollTop,to=from+surface.clientHeight
-    await Promise.all(slots.filter(slot=>slot.offsetTop<to&&slot.offsetTop+slot.offsetHeight>from).map(load))
-    show(initialIndex,at.offset)
-    for(const slot of slots)observer.observe(slot)
-    return {goToPage:({index})=>show(index),goToPosition:({index,offset})=>show(index,offset),capturePosition:capture,
-        currentPageImage:()=>active.get(slots[index]),
+    return {
+        goToPage:({index})=>show(index),goToPosition:({index,offset})=>show(index,offset),capturePosition:capture,
+        previewPage:({index})=>previewImage(index),
+        zoom:()=>gestures.toggle(),
+        step:direction=>surface.scrollBy({top:direction*surface.clientHeight*.9,
+            behavior:matchMedia('(prefers-reduced-motion: reduce)').matches?'instant':'smooth'}),
         beginScroll:()=>scrollMotion(surface,content),
         scrollByPen:(pixels,track)=>{if(track)tracking.input();surface.scrollTop+=pixels},
         isAtStart:()=>surface.scrollTop<=1,
-        isAtEnd:()=>!!active.get(slots.at(-1))?.naturalWidth&&surface.scrollHeight-surface.scrollTop-surface.clientHeight<=2,
-        resetScrollTracking:tracking.reset,close:()=>{closed=true;observer.disconnect();for(const slot of active.keys())remove(slot)}}
+        isAtEnd:()=>!!slots.at(-1).querySelector('img')&&surface.scrollHeight-surface.scrollTop-surface.clientHeight<=2,
+        resetScrollTracking:tracking.reset,
+        close(){closed=true;gestures.close();observer.disconnect()}
+    }
 }
 
 async function paginatedImages(at){
+    const source=fixed,cache=imageCache,rtl=mangaMode(),trim=imagePrefs.trim
     const surface=document.createElement('div')
     surface.className='image-page'
     mountReaderLayer(surface)
-    let index, displayed=false, closed=false, request=0, url
-    const release=value=>{if(value?.startsWith('blob:'))URL.revokeObjectURL(value)}
-    async function show(page){
-        page=Math.max(0,Math.min(fixed.count-1,page))
-        if(page===index)return
-        const sequence=++request
-        const img=new Image()
-        img.alt=t('page_number',page+1)
-        let next
-        try{
-            next=await fixed.load(page)
-            img.src=next
-            await img.decode()
-        }catch{img.alt=t('page_unavailable',page+1)}
-        if(closed||sequence!==request){release(next);return}
-        release(url)
-        url=next
-        index=page
-        displayed=!!img.naturalWidth
-        surface.replaceChildren(img)
-        if(displayed&&hasContinuation&&index===fixed.count-1)appendSeriesContinuation(surface)
-        report({index,offset:0})
+    const viewport=document.createElement('div')
+    viewport.className='page-viewport'
+    const frame=document.createElement('div')
+    frame.className='page-frame'
+    viewport.append(frame)
+    surface.append(viewport)
+    let index,part=0,halves=false,displayed=false,closed=false,request=0,dx=0,dy=0
+    function transform(scale,x,y){
+        const limitX=Math.max(0,(frame.offsetWidth*scale-viewport.clientWidth)/2)
+        const limitY=Math.max(0,(frame.offsetHeight*scale-viewport.clientHeight)/2)
+        dx=Math.max(-limitX,Math.min(limitX,x))
+        dy=Math.max(-limitY,Math.min(limitY,y))
+        frame.style.transform='translate('+dx+'px,'+dy+'px) scale('+scale+')'
     }
-    const swiped=addPageScroll(surface)
-    surface.addEventListener('click',event=>{
-        if(swiped()||dismissPanel())return
-        tapPageAt(event.clientX/surface.clientWidth)
+    const swiped=addSwipes(surface,()=>!gestures.zoomed())
+    const gestures=imageGestures(surface,{
+        enabled:visibleImages,swiped,tap:imageTap,vertical:requestTurn,apply:transform,
+        prepare(start,base){
+            const rect=viewport.getBoundingClientRect()
+            const cx=rect.left+rect.width/2,cy=rect.top+rect.height/2
+            const x=(start.x-cx-dx)/base,y=(start.y-cy-dy)/base
+            return (scale,p)=>transform(scale,p.x-cx-x*scale,p.y-cy-y*scale)
+        }
     })
-    await show(at.index??0)
-    return {step:d=>show(index+d),goToPage:({index})=>show(index),goToPosition:({index})=>show(index),
-        currentPageImage:()=>surface.querySelector('img'),
-        isAtStart:()=>index===0,isAtEnd:()=>displayed&&index===fixed.count-1,close:()=>{closed=true;release(url)}}
+    async function draw(page,which,el,preview){
+        const data=await cache.get(page)
+        if(!data||closed)return null
+        const rect=pagePart(data.rect(trim),source.comic&&imagePrefs.split!==false&&
+            surface.clientHeight>surface.clientWidth,rtl,which)
+        const image=preview?data.img.cloneNode():data.img
+        image.alt=t('page_number',page+1)
+        const ratio=Math.min(el.parentElement.clientWidth/rect.w,el.parentElement.clientHeight/rect.h)
+        el.style.width=rect.w*ratio+'px'
+        el.style.height=rect.h*ratio+'px'
+        drawRegion(el,image,rect,data.img)
+        return rect
+    }
+    async function show(page,which=0){
+        page=Math.max(0,Math.min(source.count-1,page))
+        const seq=++request
+        await cache.get(page)
+        if(closed||seq!==request)return
+        surface.querySelector('.series-continuation')?.remove()
+        if(hasContinuation&&page===source.count-1)appendSeriesContinuation(surface)
+        gestures.reset()
+        const rect=await draw(page,which,frame,false)
+        if(closed||seq!==request)return
+        if(!rect){
+            frame.style.width=frame.style.height='auto'
+            frame.textContent=t('page_unavailable',page+1)
+        }
+        displayed=!!rect
+        index=page
+        part=rect?.part||0
+        halves=!!rect?.halves
+        report({index,part,offset:0},part/2)
+        cache.retain(i=>i>=index-1&&i<=index+2)
+        for(const i of [index+1,index+2,index-1])if(i>=0&&i<source.count)void cache.get(i)
+    }
+    const target=step=>pageStep(index,source.count,part,halves,step)
+    await show(at.index??0,at.part)
+    return {
+        target,
+        async drawPreview(next,sheet){
+            sheet.classList.add('image-page')
+            const clip=document.createElement('div'),el=document.createElement('div')
+            clip.className='page-viewport'
+            el.className='page-frame'
+            clip.append(el)
+            sheet.replaceChildren(clip)
+            if(hasContinuation&&next.image===source.count-1)appendSeriesContinuation(sheet,false)
+            if(!await draw(next.image,next.part,el,true))throw Error(t('page_unavailable',next.image+1))
+        },
+        step(direction){
+            const dest=target(direction)
+            if(dest)return show(dest.image,dest.part)
+        },
+        zoom:()=>gestures.toggle(),zoomed:gestures.zoomed,
+        goToPage:({index})=>show(index),goToPosition:({index,part})=>show(index,part),
+        previewPage:({index})=>previewImage(index),
+        isAtStart:()=>index===0&&!part,isAtEnd:()=>displayed&&index===source.count-1&&(!halves||!!part),
+        close(){closed=true;gestures.close()}
+    }
 }
 
 const chapterLinks=new Map(),chapterButtons=new Map()
@@ -2542,6 +2759,7 @@ async function render(gesture,boundary,opening=false,swiping=false){
     }
     try{
         measurement?.abort()
+        hidePreviewImage()
         sliderPreview=null
         controller=null
         if(!outgoing.length)emptyStage()
@@ -2559,7 +2777,8 @@ async function render(gesture,boundary,opening=false,swiping=false){
         const previousPace=stored(paceKey,{})
         pace=new ReadingPace(previousPace.layout===paceLayout?previousPace.samples:[])
         resetReadingInterval()
-        numbers=new PageNumbers(fixed?Array.from({length:fixed.count},()=>({})):book.sections,!!fixed||bookFixed,sectionWords)
+        // Keep PDF navigation on physical pages. Avoid measuring a whole PDF to open one page.
+        numbers=new PageNumbers(fixed?Array.from({length:fixed.count},()=>({})):book.sections,!!fixed||!!pdfOriginal||bookFixed,sectionWords)
         const cacheKey=bookRevision&&!fixed&&!bookFixed?JSON.stringify([
             key, bookRevision, paceLayout, devicePixelRatio, navigator.userAgent, locale,
             next.actions.map(action=>action.label).join(','),
@@ -2597,7 +2816,7 @@ async function render(gesture,boundary,opening=false,swiping=false){
             else gesture.release=release
         }
         paintPages()
-        if(!cachedLayout){
+        if(!cachedLayout&&!pdfOriginal){
             const signal=(measurement=new AbortController()).signal
             void measureLayout(width,height,signal,cacheKey,sectionHeights)
         }
@@ -2628,6 +2847,101 @@ function scheduleViewportReflow(){
         autoReading.stop()
         void render()
     },200)
+}
+function pdfNotice(message){
+    const notice=$('pdf-notice')
+    clearTimeout(pdfNoticeTimer)
+    notice.hidden=!message
+    notice.textContent=message?t(message):''
+    if(message&&!['pdf_loading','pdf_ocr_loading'].includes(message))pdfNoticeTimer=setTimeout(()=>pdfNotice(),3500)
+}
+function pdfControls(){
+    $('pdf-mode').hidden=!pdfOriginal
+    $('pdf-ocr').hidden=!pdfOriginal
+    $('pdf-ocr').disabled=speechActive||pdfBusy
+    $('pdf-ocr').querySelector('span').textContent=t(pdfOriginal?.ocr?'pdf_ocr_enabled':'pdf_ocr')
+    $('pdf-mode').disabled=speechActive||pdfBusy
+    $('pdf-mode').querySelector('span').textContent=t(fixed?'pdf_text':'pdf_original')
+    $('zoom-page').hidden=!fixed||!controller
+    imageControls()
+    $('read-aloud').hidden=!!fixed&&!pdfOriginal||bookFixed
+    $('read-aloud').disabled=pdfBusy||!controller
+}
+globalThis.configurePdfOcr=async language=>{
+    if(!pdfOriginal||pdfBusy||rendering||speechActive)return
+    const previous=pdfOriginal.ocr
+    pdfOriginal.ocr=language
+    if(!fixed){
+        // Recreate page documents and speech anchors with the newly selected model.
+        pdfText?.close()
+        pdfText=null
+        sheetView?.close()
+        sheetBook?.destroy?.()
+        sheetView=sheetBook=null
+        fixed=pdfOriginal
+        position={index:position.index,offset:position.offset,layout:position.layout}
+    }
+    if(!language&&!book){pdfControls();return}
+    await switchPdfMode(false,previous!==language)
+}
+async function switchPdfMode(opening=false,resetAnchor=false){
+    if(pdfBusy||rendering||!pdfOriginal)return
+    pdfBusy=true
+    if(!opening){
+        dismissPanel()
+        autoReading.stop()
+        setControlsVisible(false)
+        pdfControls()
+    }
+    try{
+        if(fixed){
+            if(!opening)pdfNotice(pdfOriginal.ocr?'pdf_ocr_loading':'pdf_loading')
+            const {openPdfText}=await import('./pdf-text.js')
+            let failed=false
+            pdfOriginal.onOcrError=()=>{failed=true;pdfNotice('pdf_ocr_failed')}
+            pdfText??=await openPdfText(pdfOriginal)
+            const lines=await pdfText.paragraphs(position.index)
+            if(!failed)pdfNotice(lines.length?null:pdfOriginal.ocr?'pdf_ocr_empty':'pdf_scan')
+            createBook=pdfText.createBook
+            book=createBook()
+            fixed=null
+            const saved=stored('pdf-anchor:'+key,null)
+            if(!opening&&!resetAnchor&&saved?.index===position.index&&saved.layout===position.layout&&
+                Math.abs(saved.originalOffset-position.offset)<.02)position=saved.text
+        }else{
+            const text={...position}
+            inPages=imagePages()
+            position={index:text.index,offset:inPages?0:Math.min(.95,text.offset||0),layout:inPages?'pages':undefined}
+            save('pdf-anchor:'+key,{index:text.index,originalOffset:position.offset,layout:position.layout,text})
+            fixed=pdfOriginal
+            createBook=null
+            sheetView?.close()
+            sheetBook?.destroy?.()
+            sheetView=sheetBook=null
+            pdfNotice()
+        }
+        if(!opening){
+            await render(null,null,true)
+            if(!controller)throw Error('PDF layout unavailable')
+        }
+    }catch(error){
+        console.warn(error)
+        fixed=pdfOriginal
+        createBook=null
+        pdfText?.close()
+        pdfText=null
+        position={index:position.index,offset:position.offset||0,layout:position.layout}
+        if(!opening&&!controller)await render(null,null,true)
+        pdfNotice('pdf_error')
+    }finally{
+        if(fixed){
+            book?.destroy?.();book=null
+            pdfText?.close();pdfText=null
+        }else {sheet.classList.remove('image-page');imageCache?.retain(()=>false)}
+        pdfBusy=false
+        pdfControls()
+        syncReadingBars()
+    }
 }
 let bookFixed=false,activeArchiveEntry=''
 async function bindReadingContent(file,entry){
@@ -2713,6 +3027,8 @@ async function start(){
     $('settings').onclick=()=>nativeMenuAction('/reader-settings')
     $('share-book').onclick=()=>nativeMenuAction('/reader-share')
     $('read-aloud').onclick=()=>nativeMenuAction('/reader-tts')
+    $('pdf-mode').onclick=()=>switchPdfMode()
+    $('pdf-ocr').onclick=()=>nativeMenuAction('/reader-ocr')
     for(const action of ['previous','toggle','next'])
         $('speech-'+action).onclick=()=>{
             if(action!=='toggle')speechFollow.clear()
@@ -2722,8 +3038,14 @@ async function start(){
     $('sleep-timer').onclick=()=>nativeMenuAction('/reader-sleep')
     $('recent-books').onclick=()=>nativeMenuAction('/reader-recent')
     $('zoom-page').onclick=()=>{
-        const image=controller?.currentPageImage?.()
-        if(image?.naturalWidth)showIllustration(image,2.5)
+        setControlsVisible(false)
+        controller?.zoom?.()
+    }
+    $('image-options').onclick=openImageOptions
+    $('image-apply').onclick=setImageOptions
+    for(const choice of document.querySelectorAll('[data-image-mode]'))choice.onclick=()=>{
+        for(const other of document.querySelectorAll('[data-image-mode]'))
+            other.setAttribute('aria-pressed',String(other===choice))
     }
     const orientationChoices=document.querySelectorAll('[data-orientation]')
     $('orientation-menu').onclick=()=>{
@@ -2825,6 +3147,13 @@ async function start(){
     if(imageTypes.has(openingType)){
         fixed=await imageBook(file,openingType,entry)
         if(!fixed.count)throw Error(t('no_file_pages'))
+        await setupImages()
+        imageControls()
+        syncReadingBars()
+        if(openingType==='pdf'){
+            pdfOriginal=fixed
+            if(position.pdfText||position.cfi)await switchPdfMode(true)
+        }
     }else{
         createBook=async()=>{
             if(prepared){
@@ -2866,9 +3195,7 @@ async function start(){
     $('settings').disabled=false
     $('bookmarks-menu').disabled=!controller
     $('auto-menu').disabled=!controller||speechActive
-    $('read-aloud').hidden=!!fixed||bookFixed
-    $('read-aloud').disabled=!controller
-    $('zoom-page').hidden=!fixed||!controller
+    pdfControls()
     $('next-volume').hidden=!controller||!hasContinuation
     $('next-volume').querySelector('span').textContent=t(next.label??'next_volume')
     $('last-page-next').textContent=t(next.label??'next_volume')

@@ -256,31 +256,22 @@ abstract class IllustratedCard extends View {
         label.setTextSize(34);
         String name=getContext().getString(R.string.year_brand);
         int start=54;
-        int split=name.indexOf(' ');
         label.setTypeface(LABEL);
-        float first=split>0?label.measureText(name,0,split)+10:0;
-        Typeface regular=Typeface.create("sans-serif",Typeface.NORMAL);
-        label.setTypeface(regular);
-        int width=start+4+(int)Math.ceil(first+label.measureText(name,split+1,name.length()));
+        int width=start+4+(int)Math.ceil(label.measureText(name));
         Bitmap mask=Bitmap.createBitmap(width,54,Bitmap.Config.ALPHA_8);
         Canvas canvas=new Canvas(mask);
         Drawable books=getContext().getDrawable(R.drawable.pochitay_bookshelf_foreground).mutate();
         books.setBounds(-20,-12,58,66);
         books.draw(canvas);
         float baseline=27-(label.ascent()+label.descent())/2;
-        if(split>0){
-            label.setTypeface(LABEL);
-            canvas.drawText(name,0,split,start,baseline,label);
-            label.setTypeface(regular);
-        }
-        canvas.drawText(name,split+1,name.length(),start+first,baseline,label);
+        canvas.drawText(name,start,baseline,label);
         return mask;
     }
 
     final void drawBrand(Canvas canvas,float centerX,int top){
         if(signature==null)signature=signatureMask();
         p.setColor(ink);
-        p.setAlpha(191);
+        p.setAlpha(173); // 68% opacity
         canvas.drawBitmap(signature,Math.round(centerX-signature.getWidth()/2f),top,p);
         p.setAlpha(255);
     }

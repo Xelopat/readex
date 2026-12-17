@@ -15,18 +15,24 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
 final class CardGallery extends BaseAdapter {
-    private static final int BUILTIN=0,COZY=1,PHOTOS=2;
+    private static final CardCatalog.Album[] ALBUMS=CardCatalog.Album.values();
+    private static final int BUILTIN=0,PHOTOS=ALBUMS.length+1;
     private final Surface host;
     private final IllustratedCard card;
     private final List<CardDesign> designs=new java.util.ArrayList<>();
     private final ExecutorService worker=Executors.newFixedThreadPool(3);
-    private final ImageButton[] tabs=new ImageButton[3];
+    private final ImageButton[] tabs=new ImageButton[PHOTOS+1];
     private final GridView grid;
     private final TextView title,usage;
     private final Button download,add;
     private AlertDialog dialog;
-    private int page,remaining,failed;
-    private boolean checking;
+    private int page;
+    private final AlbumState[] states=new AlbumState[tabs.length];
+
+    private static final class AlbumState {
+        int total,remaining,failed;
+        boolean checking;
+    }
 
     static void show(Surface host,IllustratedCard card){
         new CardGallery(host,card);
@@ -41,16 +47,16 @@ final class CardGallery extends BaseAdapter {
         body.setPadding(gap*2,gap*2,gap*2,0);
         LinearLayout nav=new LinearLayout(host);
         body.addView(nav,-1,-2);
-        String[] names={"Tapex",host.getString(R.string.card_cozy),host.getString(R.string.card_photos)};
-        int[] icons={R.drawable.pochitay_bookshelf_foreground,R.drawable.card_cozy,R.drawable.card_gallery};
         for(int i=0;i<tabs.length;i++){
             int index=i;
+            states[i]=new AlbumState();
             ImageButton tab=new ImageButton(host,null,android.R.attr.borderlessButtonStyle);
             tab.setPadding(0,0,0,0);
-            tab.setImageResource(icons[i]);
+            tab.setImageResource(i==BUILTIN?R.drawable.pochitay_bookshelf_foreground:
+                i==PHOTOS?R.drawable.card_gallery:ALBUMS[i-1].icon);
             tab.setScaleType(i==BUILTIN?ImageView.ScaleType.FIT_CENTER:ImageView.ScaleType.CENTER);
-            tab.setContentDescription(names[i]);
-            tab.setTooltipText(names[i]);
+            tab.setContentDescription(i==BUILTIN?"Tapex":host.getString(i==PHOTOS?R.string.card_photos:ALBUMS[i-1].title));
+            tab.setTooltipText(tab.getContentDescription());
             tab.setOnClickListener(v->selectPage(index));
             tabs[i]=tab;
             nav.addView(tab,new LinearLayout.LayoutParams(0,host.dp(48),1));
@@ -96,7 +102,10 @@ final class CardGallery extends BaseAdapter {
         dialog=host.dialog().setView(panel).setNegativeButton(R.string.close,null).create();
         dialog.setOnDismissListener(d->{
             worker.shutdownNow();
-            if(remaining>0&&card.isAttachedToWindow())card.reloadDesigns();
+            for(AlbumState state:states)if(state.remaining>0&&card.isAttachedToWindow()){
+                card.reloadDesigns();
+                break;
+            }
         });
         selectPage(BUILTIN);
         dialog.show();
@@ -132,7 +141,7 @@ final class CardGallery extends BaseAdapter {
         designs.clear();
         long bytes=0;
         for(CardDesign d:card.backgrounds()){
-            int group=d.photo!=null?PHOTOS:d.download!=null?COZY:BUILTIN;
+            int group=d.photo!=null?PHOTOS:d.download!=null?d.download.album.ordinal()+1:BUILTIN;
             if(group==page){
                 designs.add(d);
                 if(d.photo!=null)bytes+=d.photo.length();
@@ -141,15 +150,18 @@ final class CardGallery extends BaseAdapter {
         usage.setVisibility(bytes>0?View.VISIBLE:View.GONE);
         if(bytes>0)usage.setText(host.getString(R.string.card_storage,Formatter.formatShortFileSize(host,bytes)));
         add.setVisibility(page==PHOTOS?View.VISIBLE:View.GONE);
-        download.setVisibility(page==COZY&&remaining>0?View.VISIBLE:View.GONE);
+        download.setVisibility(View.GONE);
         grid.setNumColumns(page==BUILTIN&&host.getResources().getConfiguration().screenHeightDp>=620?2:3);
         notifyDataSetChanged();
         grid.setSelection(0);
-        if(page==COZY&&remaining==0)checkAlbum();
+        if(page!=BUILTIN&&page!=PHOTOS){
+            if(states[page].remaining>0)showProgress(states[page]);
+            else checkAlbum(page);
+        }
     }
 
     private boolean remove(CardDesign item){
-        if(item.photo==null&&(item.download==null||remaining>0||checking))return false;
+        if(item.photo==null&&(item.download==null||states[page].remaining>0||states[page].checking))return false;
         File file=item.photo!=null?item.photo:item.download.file;
         host.dialog().setMessage(item.photo!=null?R.string.card_delete_photo:R.string.card_delete_download)
             .setNegativeButton(android.R.string.cancel,null)
@@ -164,34 +176,41 @@ final class CardGallery extends BaseAdapter {
         return true;
     }
 
-    private void checkAlbum(){
-        if(checking)return;
-        checking=true;
+    private void checkAlbum(int target){
+        AlbumState state=states[target];
+        if(state.checking)return;
+        state.checking=true;
         worker.execute(()->{
             List<CardCatalog.Entry> missing=new java.util.ArrayList<>();
             for(CardCatalog.Entry item:CardCatalog.entries(host)){
                 if(Thread.currentThread().isInterrupted())return;
-                if(!item.validated())missing.add(item);
+                if(item.album==ALBUMS[target-1]&&!item.validated())missing.add(item);
             }
             host.runOnUiThread(()->{
-                checking=false;
-                if(!dialog.isShowing()||page!=COZY||missing.isEmpty())return;
+                state.checking=false;
+                if(!dialog.isShowing()||page!=target||missing.isEmpty())return;
                 long bytes=0;
                 for(CardCatalog.Entry item:missing)bytes+=item.source.length;
                 download.setEnabled(true);
                 download.setVisibility(View.VISIBLE);
                 download.setText(host.getString(R.string.card_pack_get,missing.size(),Formatter.formatShortFileSize(host,bytes)));
-                download.setOnClickListener(v->download(missing));
+                download.setOnClickListener(v->download(target,missing));
             });
         });
     }
 
-    private void download(List<CardCatalog.Entry> missing){
-        if(remaining>0)return;
-        remaining=missing.size();
-        failed=0;
+    private void showProgress(AlbumState state){
+        download.setVisibility(View.VISIBLE);
         download.setEnabled(false);
-        download.setText(host.getString(R.string.card_pack_loading,0,remaining));
+        download.setText(host.getString(R.string.card_pack_loading,state.total-state.remaining,state.total));
+    }
+
+    private void download(int target,List<CardCatalog.Entry> missing){
+        AlbumState state=states[target];
+        if(state.remaining>0)return;
+        state.total=state.remaining=missing.size();
+        state.failed=0;
+        showProgress(state);
         for(CardCatalog.Entry item:missing)worker.execute(()->{
             if(Thread.currentThread().isInterrupted())return;
             boolean ok;
@@ -200,13 +219,14 @@ final class CardGallery extends BaseAdapter {
             boolean success=ok;
             host.runOnUiThread(()->{
                 if(!dialog.isShowing()||host.isFinishing()||host.isDestroyed())return;
-                if(!success)failed++;
-                remaining--;
-                download.setText(host.getString(R.string.card_pack_loading,missing.size()-remaining,missing.size()));
-                if(remaining>0)return;
-                if(failed>0)Toast.makeText(host,host.getString(R.string.card_pack_failed,failed),Toast.LENGTH_LONG).show();
+                if(!success)state.failed++;
+                if(--state.remaining>0){
+                    if(page==target)showProgress(state);
+                    return;
+                }
+                if(state.failed>0)Toast.makeText(host,host.getString(R.string.card_pack_failed,state.failed),Toast.LENGTH_LONG).show();
                 card.reloadDesigns();
-                if(page==COZY)selectPage(COZY);
+                if(page==target)selectPage(target);
             });
         });
     }

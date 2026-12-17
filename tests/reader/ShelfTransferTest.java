@@ -287,12 +287,17 @@ public final class ShelfTransferTest extends Instrumentation {
     }
     private static void catalogHashes(Context context) throws Exception{
         List<CardCatalog.Entry> album=CardCatalog.entries(context);
-        check(album.size()==12,"book-cozy catalog");
+        check(album.size()==24,"two downloadable albums");
+        for(CardCatalog.Album set:CardCatalog.Album.values()){
+            int count=0;
+            for(CardCatalog.Entry item:album)if(item.album==set)count++;
+            check(count==12,"background count for "+set.id);
+        }
         for(CardCatalog.Entry item:album){
             check(item.source.hash.matches("[a-f0-9]{64}"),"pinned background digest");
             check(item.source.width==1080&&item.source.height==1350,"full-size background");
-            check(item.primary.startsWith("https://tapex.xelopat.ru/")&&
-                item.mirror.startsWith("https://i.postimg.cc/"),"independent sources");
+            check(item.primary.startsWith("https://tapex.xelopat.ru/quote-backgrounds/"+item.album.id+"/"),"album URL");
+            check(item.mirror.startsWith("https://i.postimg.cc/"),"background mirror");
         }
         CardCatalog.Source background=album.get(0).source;
         for(int size:new int[]{background.length-1,background.length,background.length+1}){
@@ -404,7 +409,7 @@ public final class ShelfTransferTest extends Instrumentation {
         }
         check(readable>900&&Math.abs(left+right-w)<=10,"contrasting wordmark at top center");
         int fullDelta=Math.abs(Color.red(lightInk?Color.WHITE:0xff152337)-Color.red(paper));
-        check(Math.abs(peakDelta-fullDelta*.75f)<=2,"signature at 75 percent opacity");
+        check(Math.abs(peakDelta-fullDelta*.68f)<=2,"signature at 68 percent opacity");
         return band;
     }
 

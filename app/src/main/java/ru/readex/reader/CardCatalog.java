@@ -27,21 +27,43 @@ import javax.net.ssl.HttpsURLConnection;
 
 /** Only the signed APK supplies trusted URLs, layout and SHA-256 digests. */
 final class CardCatalog {
+    enum Album {
+        COZY("book-cozy","quote-backgrounds.json",R.string.card_cozy,R.drawable.card_cozy),
+        NATURE("nature","quote-backgrounds-nature.json",R.string.card_nature,R.drawable.card_nature);
+
+        final String id,asset;
+        final int title,icon;
+
+        Album(String id,String asset,int title,int icon){
+            this.id=id;
+            this.asset=asset;
+            this.title=title;
+            this.icon=icon;
+        }
+    }
+
     private static List<Entry> catalog;
 
     static synchronized List<Entry> entries(Context context){
         if(catalog!=null)return catalog;
-        try(InputStream input=context.getAssets().open("quote-backgrounds.json")){
+        List<Entry> all=new ArrayList<>();
+        for(Album album:Album.values())all.addAll(load(context,album));
+        catalog=Collections.unmodifiableList(all);
+        return catalog;
+    }
+
+    private static List<Entry> load(Context context,Album album){
+        try(InputStream input=context.getAssets().open(album.asset)){
             ByteArrayOutputStream out=new ByteArrayOutputStream();
             byte[] buf=new byte[4096];
             for(int n;(n=input.read(buf))!=-1;)out.write(buf,0,n);
             JSONObject root=new JSONObject(new String(out.toByteArray(),StandardCharsets.UTF_8));
+            if(!album.id.equals(root.getString("category")))return Collections.emptyList();
             JSONArray items=root.getJSONArray("backgrounds");
             List<Entry> loaded=new ArrayList<>();
             File folder=new File(context.getNoBackupFilesDir(),"quote-backgrounds");
-            for(int i=0;i<items.length();i++)loaded.add(new Entry(folder,root,items.getJSONObject(i)));
-            catalog=Collections.unmodifiableList(loaded);
-            return catalog;
+            for(int i=0;i<items.length();i++)loaded.add(new Entry(album,folder,root,items.getJSONObject(i)));
+            return loaded;
         }catch(IOException|JSONException|IllegalArgumentException error){
             return Collections.emptyList();
         }
@@ -92,14 +114,16 @@ final class CardCatalog {
     }
 
     static final class Entry {
+        final Album album;
         final String id,title,titleEn;
         final int top,bottom,left,width,ink,accent,minFont;
         final File file;
         final Source source;
         final String primary,mirror;
 
-        Entry(File folder,JSONObject root,JSONObject item) throws JSONException{
-            id=root.getString("category")+"-"+item.getString("id");
+        Entry(Album album,File folder,JSONObject root,JSONObject item) throws JSONException{
+            this.album=album;
+            id=album.id+"-"+item.getString("id");
             title=item.getString("title");
             titleEn=item.getString("titleEn");
             int h=root.getInt("height");

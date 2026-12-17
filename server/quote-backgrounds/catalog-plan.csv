@@ -11,18 +11,18 @@ number,category,category_name,id,title,scene,status,path,top_percent,bottom_perc
 10,book-cozy,Книжный уют,vinyl,Сторона Б,"Виниловая пластинка, наушники и книги",ready,book-cozy/vinyl.webp,8,65
 11,book-cozy,Книжный уют,bedtime-story,Сказка на ночь,Мышата читают перед сном,ready,book-cozy/bedtime-story.webp,10,68
 12,book-cozy,Книжный уют,fireplace,У камина,Книга в свете камина,ready,book-cozy/fireplace.webp,9,67
-13,nature,Природа,misty-pines,Сосны в тумане,"Тёмные сосны слева внизу, светлый утренний туман",planned,nature/misty-pines.webp,,
-14,nature,Природа,alpine-lake,Горное озеро,Снежные пики и отражение в бирюзовой воде,planned,nature/alpine-lake.webp,,
-15,nature,Природа,fern-trail,Лесная тропа,"Дорожка между папоротниками, зелёная дымка",planned,nature/fern-trail.webp,,
-16,nature,Природа,hill-wind,Ветер в поле,"Волны трав на склоне, бледное небо",planned,nature/hill-wind.webp,,
-17,nature,Природа,birch-light,Берёзовая роща,"Стволы по одному краю, мягкие тени на снегу",planned,nature/birch-light.webp,,
-18,nature,Природа,river-bend,Излучина,"Река петляет по песчаной равнине, вид с воздуха",planned,nature/river-bend.webp,,
-19,nature,Природа,canyon,Красный каньон,"Терракотовые уступы внизу, синяя даль",planned,nature/canyon.webp,,
-20,nature,Природа,waterfall,У водопада,"Поток у правого края, облако брызг",planned,nature/waterfall.webp,,
-21,nature,Природа,rolling-hills,Холмы,Слои лугов в технике бумажного коллажа,planned,nature/rolling-hills.webp,,
-22,nature,Природа,mountain-hut,Дом на склоне,Один освещённый дом среди елей в сумерках,planned,nature/mountain-hut.webp,,
-23,nature,Природа,bamboo,Бамбуковая роща,"Тонкие стебли сбоку, утренний свет на тумане",planned,nature/bamboo.webp,,
-24,nature,Природа,lone-oak,Одинокий дуб,"Крона на низком горизонте, ветер в траве",planned,nature/lone-oak.webp,,
+13,nature,Природа,misty-pines,Сосны в тумане,"Тёмные сосны слева внизу, светлый утренний туман",ready,nature/misty-pines.webp,10,69
+14,nature,Природа,alpine-lake,Горное озеро,Снежные пики и отражение в бирюзовой воде,ready,nature/alpine-lake.webp,3,59
+15,nature,Природа,fern-trail,Лесная тропа,"Дорожка между папоротниками, зелёная дымка",ready,nature/fern-trail.webp,4,61
+16,nature,Природа,hill-wind,Ветер в поле,"Волны трав на склоне, бледное небо",ready,nature/hill-wind.webp,5,62
+17,nature,Природа,birch-light,Берёзовая роща,"Стволы по одному краю, мягкие тени на снегу",ready,nature/birch-light.webp,10,69
+18,nature,Природа,river-bend,Излучина,"Река петляет по песчаной равнине, вид с воздуха",ready,nature/river-bend.webp,6,63
+19,nature,Природа,canyon,Красный каньон,"Терракотовые уступы внизу, синяя даль",ready,nature/canyon.webp,10,69
+20,nature,Природа,waterfall,У водопада,"Поток у правого края, облако брызг",ready,nature/waterfall.webp,8,66
+21,nature,Природа,rolling-hills,Холмы,Слои лугов в технике бумажного коллажа,ready,nature/rolling-hills.webp,6,65
+22,nature,Природа,mountain-hut,Дом на склоне,Один освещённый дом среди елей в сумерках,ready,nature/mountain-hut.webp,5,63
+23,nature,Природа,bamboo,Бамбуковая роща,"Тонкие стебли сбоку, утренний свет на тумане",ready,nature/bamboo.webp,2,57
+24,nature,Природа,lone-oak,Одинокий дуб,"Крона на низком горизонте, ветер в траве",ready,nature/lone-oak.webp,5,63
 25,night,Ночь и звёзды,blue-moon,Лунная дорожка,Серебристая полоса на тёмном озере,planned,night/blue-moon.webp,,
 26,night,Ночь и звёзды,meteor,Падающая звезда,Короткий светлый след в верхнем углу над дюнами,planned,night/meteor.webp,,
 27,night,Ночь и звёзды,aurora,Северное сияние,"Зелёные переливы у края, тёмные силуэты сопок",planned,night/aurora.webp,,

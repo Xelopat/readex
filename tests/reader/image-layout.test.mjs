@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import {detectMode,pagePart,pageStep,contentBounds,pinch} from '../../app/src/main/assets/image-layout.js'
+import {detectMode,pagePart,pageStep,contentBounds,pinch,imageGestures} from '../../app/src/main/assets/image-layout.js'
 
 test('a standard cover does not turn a series of long strips into a page book',()=>{
     assert.equal(detectMode('yesandrighttoleft',[1.4,6,5]),'strip')
@@ -52,4 +52,60 @@ test('pinch uses the moving midpoint, ends once and distinguishes cancellation',
     emit('touchstart',10,40)
     emit('touchcancel')
     assert.deepEqual(calls,[[25,2,40],false,true])
+})
+
+function gestureSurface(options={}){
+    const surface=Object.assign(new EventTarget(),{
+        style:{},clientWidth:400,clientHeight:800,isConnected:true,
+        closest:()=>null,getBoundingClientRect:()=>({left:0,top:0,width:400,height:800})
+    })
+    const moves=[]
+    const gestures=imageGestures(surface,{
+        enabled:()=>true,swiped:()=>false,apply:()=>{},tap:()=>assert.fail('unexpected tap'),
+        prepare:start=>(scale,p)=>moves.push([scale,p.x-start.x,p.y-start.y]),...options
+    })
+    const send=(type,props)=>surface.dispatchEvent(Object.assign(new Event(type,{cancelable:true}),props))
+    const touch=(type,...points)=>send('touch'+type,{
+        touches:points.map(([clientX,clientY])=>({clientX,clientY})),
+        changedTouches:[{clientX:0,clientY:0}]
+    })
+    return {gestures,moves,surface,touch,click:x=>send('click',{clientX:x,clientY:300})}
+}
+
+test('comic turn zones respond immediately while the center and zoomed page accept double taps',()=>{
+    const turns=[]
+    const {gestures,click}=gestureSurface({
+        turnOnTap:x=>x>.7&&turns.push(x)
+    })
+    click(380)
+    click(380)
+    assert.deepEqual(turns,[.95,.95])
+    assert.equal(gestures.zoomed(),false)
+    click(200)
+    click(200)
+    assert.equal(gestures.zoomed(),true)
+    click(380)
+    click(380)
+    assert.equal(gestures.zoomed(),false)
+    assert.equal(turns.length,2)
+    gestures.close()
+})
+
+test('a zoomed strip pans diagonally with the remaining finger and with a new drag',()=>{
+    const {gestures,moves,surface,touch}=gestureSurface()
+    touch('start',[100,200],[200,200])
+    touch('move',[50,230],[250,230])
+    assert.equal(surface.style.touchAction,'none')
+    touch('end',[50,230])
+    assert.equal(touch('move',[80,180]),false)
+    touch('end')
+    touch('start',[240,300])
+    touch('move',[170,390])
+    touch('end')
+    assert.deepEqual(moves,[[2,0,30],[2,30,-50],[2,-70,90]])
+    gestures.reset()
+    assert.equal(surface.style.touchAction,'')
+    touch('start',[170,390])
+    assert.equal(touch('move',[180,220]),true)
+    assert.equal(moves.length,3)
 })

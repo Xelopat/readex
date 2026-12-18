@@ -81,7 +81,7 @@ export function coveredTurn({start,show,restore,commit,release,done,fallback}){
     }
 }
 
-export function slidePage({leaf,sheet,shade},width,edge,ready,commit,done){
+export function slidePage({leaf,sheet,shade},width,edge,ready,commit,done,quick=false){
     let distance=0,released=false,visible=false,closed=false,animation,light,timeout,expired=false
     const density=globalThis.devicePixelRatio||1
     const shift=x=>'translate3d('+(-edge*Math.round(x*density)/density)+'px,0,0)'
@@ -126,7 +126,8 @@ export function slidePage({leaf,sheet,shade},width,edge,ready,commit,done){
             if(loaded){
                 const end=accepted?width:0
                 if(distance!==end&&!matchMedia('(prefers-reduced-motion: reduce)').matches){
-                    const timing={duration:Math.min(230,85+155*Math.abs(end-distance)/width),
+                    const remaining=Math.abs(end-distance)/width
+                    const timing={duration:quick?45+85*remaining:Math.min(230,85+155*remaining),
                         easing:'cubic-bezier(.2,.65,.3,1)',fill:'forwards'}
                     animation=leaf.animate([{transform:shift(distance)},{transform:shift(end)}],timing)
                     light=shade.animate([{opacity:dim(distance)},{opacity:dim(end)}],timing)

@@ -335,7 +335,8 @@
     <string name="net_fantasy_hint">Science fiction and fantasy</string>
     <string name="net_coollib_hint">LitRPG, science fiction, manga and more</string>
     <string-array name="app_release_notes">
-        <item>New manga, comic and webtoon layouts. Choose continuous scrolling or single pages for PDFs. Pinch to zoom or resize text. Select formats before the first scan.</item>
+        <item>Tap the edge to turn manga and comic pages instantly. Double-tap the center to zoom. Pan diagonally in zoomed webtoons.</item>
+        <item>Choose continuous scrolling or single pages for PDFs. Pinch to zoom or resize text. Select formats before the first scan.</item>
         <item>Choose a collection below the quote. Swipes stay within it and Tapex remembers your last background in each collection.</item>
         <item>Read scanned PDFs or listen offline. Download Tapex OCR from the book menu.</item>
         <item>Reflow PDF text to fit your screen or listen with word highlighting. Browse folders from the book sources menu.</item>

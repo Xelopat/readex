@@ -117,14 +117,18 @@ export function pinch(target,begin){
     },options)
 }
 
-// In a strip the browser scrolls the enlarged content. A single page instead
-// pans inside its viewport, and never starts a turn until zoom has been reset.
-export function imageGestures(surface,{enabled,prepare,apply,tap,vertical,swiped}){
+// WebView locks native scrolling to the first axis. Keep native inertia at
+// fit width, then move both axes ourselves for the duration of a zoom.
+export function imageGestures(surface,{enabled,prepare,apply,tap,turnOnTap,vertical,swiped}){
     let scale=1,press,last,timer,ignore=0
+    const zoom=value=>{
+        scale=value
+        surface.style.touchAction=scale>1?'none':''
+    }
     const reset=()=>{
         clearTimeout(timer)
         last=press=null
-        scale=1
+        zoom(1)
         apply(1,0,0)
     }
     const startZoom=start=>{
@@ -135,7 +139,7 @@ export function imageGestures(surface,{enabled,prepare,apply,tap,vertical,swiped
         const change=prepare(start,base)
         return {
             move(ratio,p){
-                scale=Math.min(6,Math.max(1,base*ratio))
+                zoom(Math.min(6,Math.max(1,base*ratio)))
                 change(scale,p)
             },
             end(cancelled){
@@ -149,15 +153,17 @@ export function imageGestures(surface,{enabled,prepare,apply,tap,vertical,swiped
         const rect=surface.getBoundingClientRect()
         const point=p??{x:rect.left+rect.width/2,y:rect.top+rect.height/2}
         const change=prepare(point,1)
-        scale=2.5
+        zoom(2.5)
         change(scale,point)
     }
     pinch(surface,startZoom)
+    const startPress=({clientX:x,clientY:y})=>{
+        press={x,y,pan:scale>1?prepare({x,y},scale):null}
+    }
     surface.addEventListener('touchstart',e=>{
         clearTimeout(timer)
         if(e.touches.length!==1||!enabled()||e.target.closest('button')){press=null;return}
-        const {clientX:x,clientY:y}=e.touches[0]
-        press={x,y,pan:vertical&&scale>1?prepare({x,y},scale):null}
+        startPress(e.touches[0])
     },{passive:true})
     surface.addEventListener('touchmove',e=>{
         if(!press||e.touches.length!==1)return
@@ -172,11 +178,13 @@ export function imageGestures(surface,{enabled,prepare,apply,tap,vertical,swiped
     surface.addEventListener('touchend',e=>{
         const start=press
         press=null
-        if(!start?.drag||e.touches.length||!vertical||swiped())return
+        // Continue panning with the finger left on the glass after a pinch.
+        if(e.touches.length===1&&scale>1&&enabled()){startPress(e.touches[0]);return}
+        if(!start?.drag||e.touches.length||(!start.pan&&!vertical)||swiped())return
         ignore=performance.now()+300
         if(e.cancelable)e.preventDefault()
         const dx=start.x-e.changedTouches[0].clientX,dy=start.y-e.changedTouches[0].clientY
-        if(scale===1&&Math.abs(dy)>Math.max(58,surface.clientHeight*.14,Math.abs(dx)*1.3))vertical(Math.sign(dy))
+        if(scale===1&&Math.abs(dy)>Math.max(58,surface.clientHeight*.14,Math.abs(dx)*1.3))vertical?.(Math.sign(dy))
     },{passive:false})
     surface.addEventListener('click',e=>{
         if(e.target.closest('button')||!enabled()||swiped()||performance.now()<ignore)return
@@ -187,10 +195,12 @@ export function imageGestures(surface,{enabled,prepare,apply,tap,vertical,swiped
             toggle(point)
             return
         }
+        const x=scale>1 ? .5 : (point.x-surface.getBoundingClientRect().left)/surface.clientWidth
+        if(scale===1&&turnOnTap?.(x)){last=null;return}
         last={...point,time:now}
         timer=setTimeout(()=>{
             last=null
-            if(enabled()&&surface.isConnected)tap(scale>1 ? .5 : (point.x-surface.getBoundingClientRect().left)/surface.clientWidth)
+            if(enabled()&&surface.isConnected)tap(x)
         },280)
     })
     return {toggle,reset,zoomed:()=>scale>1,close:()=>clearTimeout(timer)}

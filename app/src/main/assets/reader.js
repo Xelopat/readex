@@ -1093,6 +1093,9 @@ function requestTurn(direction){
     controller.resetScrollTracking?.()
     noteReadingInput()
     if(fixed&&!inPages){controller.step(direction);return}
+    // Comic pages are decoded ahead of time. A native turn would synchronously
+    // rasterize the outgoing full-resolution scan just to animate a tap.
+    if(fixed?.comic){void globalThis.completePageTurn(direction,0);return}
     const stage=$('stage').getBoundingClientRect(), footer=document.querySelector('footer').getBoundingClientRect()
     const toolbar=document.querySelector('.top-menu').getBoundingClientRect()
     const full=document.body.classList.contains('reading')
@@ -1421,7 +1424,7 @@ function addSwipes(target,allow=()=>true){
                 return globalThis.completePageTurn(direction,0,loaded?preview.target:null)
             }
             const done=()=>{finishSwipe=null;nativeSwipe=null}
-            const fallback=()=>slidePage(turnLayers,width,edge,preview.ready,commit,done)
+            const fallback=()=>slidePage(turnLayers,width,edge,preview.ready,commit,done,!!fixed?.comic)
             let drag
             if(preview.drawn&&document.body.classList.contains('reading')&&
                     !matchMedia('(prefers-reduced-motion: reduce)').matches){
@@ -1481,9 +1484,12 @@ function addPageScroll(target){
     },{capture:true,passive:false})
     return ()=>horizontal()||Date.now()-last<350
 }
-function tapPageAt(x,event,index){
-    const direction=tapPageDirection(x,settings.tapZones,reverseReading(),settings.tapZoneLeftWidth/100,settings.tapZoneRightWidth/100,
+function tapDirection(x){
+    return tapPageDirection(x,settings.tapZones,reverseReading(),settings.tapZoneLeftWidth/100,settings.tapZoneRightWidth/100,
         settings.tapZoneNextWidth/100,settings.tapZonePreviousWidth/100)
+}
+function tapPageAt(x,event,index){
+    const direction=tapDirection(x)
     if(direction&&speechActive){
         if(!event||!Number.isInteger(index))return
         const doc=event.target.ownerDocument
@@ -2325,9 +2331,9 @@ async function images(at){
             const x=(surface.scrollLeft+start.x-rect.left)/base
             const y=(surface.scrollTop+start.y-rect.top)/base
             return (scale,p)=>{
-                content.style.width=scale*100+'%'
-                surface.scrollLeft=x*scale-(p.x-rect.left)
-                surface.scrollTop=y*scale-(p.y-rect.top)
+                const width=scale*100+'%'
+                if(content.style.width!==width)content.style.width=width
+                surface.scrollTo(x*scale-(p.x-rect.left),y*scale-(p.y-rect.top))
             }
         },
         apply(){
@@ -2449,6 +2455,11 @@ async function paginatedImages(at){
     const swiped=addSwipes(surface,()=>!gestures.zoomed())
     const gestures=imageGestures(surface,{
         enabled:visibleImages,swiped,tap:imageTap,vertical:requestTurn,apply:transform,
+        turnOnTap(x){
+            if(!source.comic||!tapDirection(x))return false
+            imageTap(x)
+            return true
+        },
         prepare(start,base){
             const rect=viewport.getBoundingClientRect()
             const cx=rect.left+rect.width/2,cy=rect.top+rect.height/2

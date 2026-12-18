@@ -44,7 +44,7 @@ final class WordDefinitions {
         return value.length()<=80&&WORD.matcher(value).matches()?value:"";
     }
 
-    String article(){return SITE+"/wiki/"+Uri.encode(title);}
+    static String article(String title){return SITE+"/wiki/"+Uri.encode(title);}
 
     // Limit snippets to three meanings. In homonyms, take one from each section first.
     static String definitions(String extract){

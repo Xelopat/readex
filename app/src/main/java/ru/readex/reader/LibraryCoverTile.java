@@ -280,7 +280,10 @@ final class LibraryCoverTile extends LinearLayout {
         collectionCovers.setVisibility(VISIBLE);
         collectionCovers.bind(books,covers,rules);
         disclosure.setVisibility(selecting?GONE:VISIBLE);
-        star.setVisibility(LibraryShelves.FAVORITES.equals(specialKey)?VISIBLE:GONE);
+        boolean smart=SmartShelves.isSmart(specialKey);
+        star.setImageResource(smart?R.drawable.library_search:R.drawable.library_star);
+        star.setImageTintList(smart?android.content.res.ColorStateList.valueOf(android.graphics.Color.WHITE):null);
+        star.setVisibility(smart||LibraryShelves.FAVORITES.equals(specialKey)?VISIBLE:GONE);
         star.bringToFront();
         disclosure.bringToFront();
         selection.bringToFront();

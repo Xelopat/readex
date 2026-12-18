@@ -28,13 +28,23 @@ enum LauncherIcon {
         return new ComponentName(context.getPackageName(),LibraryActivity.class.getPackage().getName()+"."+entry);
     }
 
+    int choose(int shelf,int stack,int book){
+        switch(this){
+            case STACK:return stack;
+            case OPEN_BOOK:return book;
+            default:return shelf;
+        }
+    }
+
+    private static LauncherIcon active;
     static LauncherIcon current(Context context){
+        if(active!=null)return active;
         PackageManager manager=context.getPackageManager();
         for(LauncherIcon icon:values()){
             if(manager.getComponentEnabledSetting(icon.component(context))==PackageManager.COMPONENT_ENABLED_STATE_ENABLED)
-                return icon;
+                return active=icon;
         }
-        return BOOKSHELF;
+        return active=BOOKSHELF;
     }
 
     void select(Context context){
@@ -73,6 +83,8 @@ enum LauncherIcon {
                 if(icon!=this)manager.setComponentEnabledSetting(icon.component(context),PackageManager.COMPONENT_ENABLED_STATE_DISABLED,flags);
             }
         }
+        active=this;
+        if(context instanceof Surface)LaunchScreen.remember((Surface)context);
         ContinueWidget.refresh(context);
     }
 }

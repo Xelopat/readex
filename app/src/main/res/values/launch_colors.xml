@@ -1,0 +1,5 @@
+<resources>
+    <color name="launch_default">#f9e7c9</color>
+    <color name="launch_default_ink">#40000000</color>
+    <bool name="launch_light">true</bool>
+</resources>

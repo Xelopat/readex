@@ -194,6 +194,8 @@
     <string name="disconnect_book_folder_detail">The folder will stop contributing books to the library. Your reading position and notes are kept.</string>
     <string name="book_folder_disconnected">%1$s (access lost)</string>
     <string name="book_folder_connect_failed">Could not connect the folder</string>
+    <string name="note_tags">Tags</string>
+    <string name="note_tags_button">Tags ▾</string>
     <string name="notes_search">Search notes and quotes</string>
     <string name="notes_empty">No notes or quotes yet</string>
     <string name="notes_no_results">No matches found</string>
@@ -322,6 +324,27 @@
     <string name="filter_all">All books</string>
     <string name="filter_new">Not started</string>
     <string name="filter_finished">Finished</string>
+    <string name="smart_name">Collection name</string>
+    <string name="smart_query">Search books</string>
+    <string name="smart_status">Reading status</string>
+    <string name="smart_format">Format</string>
+    <string name="smart_added">Added</string>
+    <string name="smart_folder">Folder</string>
+    <string name="smart_pin">Show in library</string>
+    <string name="smart_less">Fewer filters</string>
+    <string name="smart_more">More filters</string>
+    <string name="smart_any">Any</string>
+    <string name="smart_day">Last 24 hours</string>
+    <string name="smart_days">Last %1$d days</string>
+    <string name="smart_create">Create collection</string>
+    <string name="smart_edit">Edit collection</string>
+    <string name="smart_duplicate">This name is already in use</string>
+    <string name="smart_need_condition">Choose at least one filter</string>
+    <string name="smart_delete">Delete “%1$s”? Your books will stay in the library.</string>
+    <string name="smart_shelves">Smart collections</string>
+    <string name="smart_shelf">Smart collection</string>
+    <string name="smart_empty">No books match these filters yet</string>
+    <string name="smart_save">Save collection</string>
     <string name="filter_status">Reading status</string>
     <string name="filter_summary">%1$s — %2$d</string>
     <string name="widget_continue">Continue reading</string>
@@ -334,7 +357,52 @@
     <string name="net_more_books">Show more books</string>
     <string name="net_fantasy_hint">Science fiction and fantasy</string>
     <string name="net_coollib_hint">LitRPG, science fiction, manga and more</string>
+    <string name="transfer_sync_title">Transfer and sync</string>
+    <string name="sync_title">Sync</string>
+    <string name="sync_intro">Sync reading positions, bookmarks, quotes, notes and tags for identical book files. Books stay on your device.</string>
+    <string name="sync_google">Google Drive</string>
+    <string name="sync_yandex">Yandex Disk</string>
+    <string name="sync_google_info">Tapex will use its private app folder on Google Drive. Access to other files is not required.</string>
+    <string name="sync_yandex_info">Requires a Yandex 360 plan with WebDAV. Create a Files (WebDAV) app password. This grants access to Disk. Tapex uses only the Tapex folder.</string>
+    <string name="sync_privacy">Note text is stored in the cloud without additional encryption.</string>
+    <string name="sync_login">Yandex login</string>
+    <string name="sync_password">WebDAV app password</string>
+    <string name="sync_create_password">Create password in Yandex ID</string>
+    <string name="sync_connect">Connect and sync</string>
+    <string name="sync_now">Sync now</string>
+    <string name="sync_auto">When returning to the library</string>
+    <string name="sync_disconnect">Disconnect</string>
+    <string name="sync_confirm">Disconnect sync on this device? Books, notes and cloud files will be kept.</string>
+    <string name="sync_status">Last synced %1$s. Reading data for %2$d books.</string>
+    <string name="sync_running">Syncing…</string>
+    <string name="sync_paused">Sync paused. Try again from the library.</string>
+    <string name="sync_google_denied">Check Drive access for Tapex and sign in again.</string>
+    <string name="sync_google_setup">Sign-in failed. Check connectivity, Google Play services and Google Cloud registration for this build.</string>
+    <string name="sync_yandex_denied">Check your login, Files WebDAV app password and WebDAV availability on your Yandex 360 plan.</string>
+    <string name="sync_network">Unable to reach the cloud. Check your connection and try again.</string>
+    <string name="sync_busy">Cloud service temporarily unavailable. Try again later.</string>
+    <string name="sync_full">Cloud storage is full.</string>
+    <string name="sync_response">The cloud rejected the request. Try syncing again.</string>
+    <string name="sync_large">Sync data exceeds the size limit.</string>
+    <string name="sync_key">Could not access the password vault. Reconnect your account.</string>
+    <string name="sync_account">Google account changed. Switch back or disconnect sync.</string>
+    <string name="sync_invalid">Cannot validate sync data. Check your files and available storage.</string>
+    <string name="sync_verify">Checksum failed after upload. Try syncing again.</string>
+    <string name="sync_conflict">Devices contain conflicting changes. Choose which version to keep.</string>
+    <string name="sync_local">On this device</string>
+    <string name="sync_remote">In the cloud</string>
+    <string name="sync_deleted">Deleted</string>
+    <string name="sync_place">Reading position</string>
+    <string name="sync_section">Section %1$d</string>
+    <string name="sync_review">Compare changes</string>
     <string-array name="app_release_notes">
+        <item>Sync your reading position and notes with Google Drive or Yandex Disk.</item>
+        <item>Reader brightness now fades in smoothly.</item>
+        <item>Tag notes and quotes and find them across books.</item>
+        <item>Your background and icon on startup.</item>
+        <item>Tap the book count to save a smart collection that updates automatically.</item>
+        <item>Tap a word or definition to edit it. Save only when ready. Fixed page turns when selecting text.</item>
+        <item>Download dictionaries from a word card for offline Russian definitions and English–Russian translations in both directions.</item>
         <item>Tap the edge to turn manga and comic pages instantly. Double-tap the center to zoom. Pan diagonally in zoomed webtoons.</item>
         <item>Choose continuous scrolling or single pages for PDFs. Pinch to zoom or resize text. Select formats before the first scan.</item>
         <item>Choose a collection below the quote. Swipes stay within it and Tapex remembers your last background in each collection.</item>
@@ -342,12 +410,6 @@
         <item>Reflow PDF text to fit your screen or listen with word highlighting. Browse folders from the book sources menu.</item>
         <item>Online search now handles partial titles, reordered words and minor typos.</item>
         <item>Backups are now manual. Save the dictionary separately or transfer it with your books. Older ZIP files can still be restored.</item>
-        <item>Edit the word and translate it right on its card. Hold the translation icon to change how you translate.</item>
-        <item>Page turns in large FB2 books use less CPU. The slider previews text across volumes.</item>
-        <item>Switch editions or merge duplicate books and choose where to resume.</item>
-        <item>Get 12 new Nature backgrounds for quotes and Year in Review.</item>
-        <item>Use the gear to select search sources.</item>
-        <item>Turning a page after scrolling no longer repeats the last full line. A short swipe or pulling back cancels the turn.</item>
     </string-array>
     <string name="launcher_icon">App icon</string>
     <string name="launcher_icon_bookshelf">Spines</string>
@@ -513,10 +575,8 @@
     <string name="speech_missing">No local voices installed for %1$s. Download a voice in Android speech settings or try another engine.</string>
     <string name="speech_breaks">Pause between paragraphs and chapters</string>
     <string name="speech_help">Compare voices on a passage from the book. Changes take effect from the next phrase.</string>
-    <string name="reader_collection">Notes and vocabulary</string>
-    <string name="dictionary_context">From the book</string>
-    <string name="dictionary_examples_more">More examples (%1$d)</string>
-    <string name="dictionary_collapse">Collapse examples</string>
+    <string name="reader_collection">Notes and my words</string>
+    <string name="dictionary_collapse">Collapse</string>
     <string name="dictionary_note_hint">Meaning, translation or note</string>
     <string name="dictionary_word">Word or phrase</string>
     <string name="dictionary_conflict">This word is already in your dictionary</string>
@@ -525,6 +585,32 @@
     <string name="dictionary_external">Open app</string>
     <string name="dictionary_translating">Translating…</string>
     <string name="dictionary_translation_failed">Could not get a translation from MyMemory. Open a translation app instead?</string>
+    <string name="packs_title">Offline dictionaries</string>
+    <string name="dictionary_details">Details</string>
+    <string name="pack_offer">%1$s (%2$s)</string>
+    <string name="pack_mb">%1$s MB</string>
+    <string name="pack_info">Single words only. Translate phrases online or in a translation app.</string>
+    <string name="pack_ru">Russian definitions</string>
+    <string name="pack_ru_en">Russian → English</string>
+    <string name="pack_en_ru">English → Russian</string>
+    <plurals name="pack_size">
+        <item quantity="one">%1$s entry, %2$s MB</item>
+        <item quantity="other">%1$s entries, %2$s MB</item>
+    </plurals>
+    <string name="pack_source">&lt;a href=\"https://ru.wiktionary.org/\"&gt;Wiktionary&lt;/a&gt; contributors. Adapted from &lt;a href=\"https://kaikki.org/ruwiktionary/\"&gt;Kaikki&lt;/a&gt;. &lt;a href=\"https://creativecommons.org/licenses/by-sa/4.0/\"&gt;CC BY-SA 4.0&lt;/a&gt;</string>
+    <string name="pack_ready">Downloaded (%1$s)</string>
+    <string name="pack_progress">Downloading %1$d%%</string>
+    <string name="pack_invalid">Verification failed. Choose the matching dictionary ZIP.</string>
+    <string name="pack_retry">Try again or select %1$s from your device.</string>
+    <string name="pack_file">From file</string>
+    <string name="pack_failed">Download or verification failed. Tap to retry.</string>
+    <string name="pack_remove_failed">Could not remove dictionary</string>
+    <string name="pack_remove">Remove “%1$s”? Saved words and notes will stay.</string>
+    <string name="pack_download">Download</string>
+    <string name="pack_searching">Searching offline…</string>
+    <string name="pack_missing">No offline entry found. Try an online lookup?</string>
+    <string name="pack_online">Search online</string>
+    <string name="pack_corrupt">Could not read the dictionary. Remove it and download it again.</string>
     <string name="definition_find">Look up in Wiktionary</string>
     <string name="definition_source">Wiktionary, abridged</string>
     <string name="definition_guess">Possible match — %1$s</string>
@@ -535,12 +621,12 @@
     <string name="definition_retry">Look up</string>
     <string name="definition_loading">Looking up in Wiktionary…</string>
     <string name="dictionary">My words</string>
-    <string name="dictionary_add">Save word</string>
-    <string name="dictionary_saved">Saved to your word list in Notes and quotes</string>
+    <string name="dictionary_add">Dictionary</string>
+    <string name="dictionary_saved">Saved to My words</string>
     <string name="dictionary_exists">This example is already saved</string>
     <string name="dictionary_example">New example saved</string>
     <string name="dictionary_search">Search my words</string>
-    <string name="dictionary_empty">Select a word in a book and tap More → Save word.</string>
+    <string name="dictionary_empty">Select a word in a book, then tap Dictionary and Save.</string>
     <string name="dictionary_none">No matching words</string>
     <string name="dictionary_short">Select a word or short phrase</string>
     <string name="sleep_remaining">About %1$d min left</string>

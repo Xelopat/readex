@@ -7,3 +7,17 @@ reference-apks/
 .cxx/
 *.keystore
 *.jks
+.kotlin/
+*.apk
+*.aab
+*.idsig
+*.log
+.env
+.env.*
+*.p12
+*.pfx
+*.pem
+*.key
+*.pk8
+google-services.json
+client_secret*.json

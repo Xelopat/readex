@@ -516,7 +516,8 @@ final class LibraryTransfer {
                     JSONObject bookmark=bookmarks.getJSONObject(i);
                     String quote=bookmark.isNull("quote")?"":bookmark.optString("quote").trim();
                     String note=bookmark.isNull("note")?"":bookmark.optString("note").trim();
-                    if(quote.isEmpty()&&note.isEmpty())continue;
+                    JSONArray tags=bookmark.optJSONArray("tags");
+                    if(quote.isEmpty()&&note.isEmpty()&&(tags==null||tags.length()==0))continue;
                     String signature=hash+":"+bookmark;
                     JSONObject detached=new JSONObject(bookmark.toString()).put("position",new JSONObject().put("index",0).put("offset",0))
                         .put("transferId",java.util.UUID.nameUUIDFromBytes(signature.getBytes(StandardCharsets.UTF_8)).toString())

@@ -1,5 +1,7 @@
 package ru.readex.reader;
 
+import android.animation.TimeAnimator;
+import android.animation.ValueAnimator;
 import android.content.Context;
 import android.content.SharedPreferences;
 import android.graphics.drawable.GradientDrawable;
@@ -16,6 +18,9 @@ import java.util.function.Consumer;
 
 final class ReadingBrightness {
     private static final int EDGE_DP=24;
+    private static final int RESTORE_MS=240;
+    private TimeAnimator transition;
+    private long elapsed;
     private final ReaderActivity activity;
     private final View page;
     private final TextView feedback;
@@ -44,7 +49,6 @@ final class ReadingBrightness {
         position.leftMargin=activity.dp(18);
         root.addView(feedback,position);
         hide=()->feedback.setVisibility(View.GONE);
-        restore();
     }
 
     boolean handle(MotionEvent event,boolean dialogOpen,int topInset,Consumer<MotionEvent> cancelPageTouch) {
@@ -69,6 +73,7 @@ final class ReadingBrightness {
                     if(horizontal>activity.dp(12)&&horizontal>Math.abs(vertical)){candidate=false;return false;}
                     // Hold edge movement until we know whether the finger is adjusting brightness.
                     if(Math.abs(vertical)<activity.dp(11)||Math.abs(vertical)<horizontal*1.35f)return true;
+                    cancelTransition();
                     startLevel=current();
                     dragging=true;
                     cancelPageTouch(event,cancelPageTouch);
@@ -106,9 +111,10 @@ final class ReadingBrightness {
     }
     private void apply(float value) {
         WindowManager.LayoutParams attributes=activity.getWindow().getAttributes();
+        level=value;
+        if(attributes.screenBrightness==value)return;
         attributes.screenBrightness=value;
         activity.getWindow().setAttributes(attributes);
-        level=value;
     }
     private void show(String label) {
         feedback.removeCallbacks(hide);
@@ -117,11 +123,47 @@ final class ReadingBrightness {
         feedback.postDelayed(hide,800);
     }
     void restore() {
+        if(dragging||transition!=null)return;
         float saved=prefs.getFloat("brightness",-1);
-        apply(saved>=0&&saved<=1?saved:-1);
+        // Keep automatic brightness under Android's control unless the reader has an override.
+        if(!(saved>=0&&saved<=1)){apply(-1);return;}
+        float from=Math.max(0,Math.min(1,current()));
+        if(!ValueAnimator.areAnimatorsEnabled()||Math.abs(saved-from)<.015f){
+            apply(saved);
+            return;
+        }
+        elapsed=0;
+        transition=new TimeAnimator();
+        transition.setTimeListener((frame,total,delta)->{
+            // A stalled WebView or activity transition must not consume the
+            // entire ramp in a single frame on a busy device.
+            elapsed+=Math.min(40,delta);
+            if(elapsed>=RESTORE_MS){
+                cancelTransition();
+                apply(saved);
+                return;
+            }
+            float t=elapsed/(float)RESTORE_MS;
+            float value=from+(saved-from)*t*t*(3-2*t);
+            if(Math.abs(value-level)>=1f/255)apply(value);
+        });
+        transition.start();
+    }
+    void cancelTransition(){
+        if(transition!=null){
+            transition.cancel();
+            transition=null;
+        }
+    }
+    void stopped(){
+        cancelTransition();
+        dragging=candidate=false;
+        // Clear only while offscreen. Returning from settings then starts at
+        // the system level, without brightening the book on the way out.
+        if(!activity.isChangingConfigurations())apply(-1);
     }
     static void useSystemBrightness(Context context){
         context.getSharedPreferences("reader-display",Context.MODE_PRIVATE).edit().remove("brightness").apply();
     }
-    void close() {feedback.removeCallbacks(hide);}
+    void close() {cancelTransition();feedback.removeCallbacks(hide);}
 }

@@ -1,0 +1,26 @@
+[
+  {
+    "id": "ru",
+    "file": "ru-20261202.zip",
+    "words": 360242,
+    "forms": 2160092,
+    "bytes": 20277822,
+    "sha256": "7e8e44f152a49538789d9ee5e224951618190edf158e9b39fcfe883da944b9d4"
+  },
+  {
+    "id": "ru-en",
+    "file": "ru-en-20261202.zip",
+    "words": 44389,
+    "forms": 418536,
+    "bytes": 2410600,
+    "sha256": "e8a90d9872dbc975fd345f37afd9019855389d37b5cf2675444cad5057fc6d9f"
+  },
+  {
+    "id": "en-ru",
+    "file": "en-ru-20261202.zip",
+    "words": 35871,
+    "forms": 12679,
+    "bytes": 938671,
+    "sha256": "f6ccc437401097cd496b1713da870f4f13d51c67af2312fa043adbad968bdb4b"
+  }
+]

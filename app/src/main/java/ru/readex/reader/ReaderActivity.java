@@ -46,7 +46,7 @@ public class ReaderActivity extends Surface {
     private Book book;
     private WebView web;
     private View readerSurface;
-    private TextView openingBook;
+    private LaunchScreen openingBook;
     private long openingGeneration;
     private long openedAt;
     private final Runnable openingTimeout=this::showOpeningError;
@@ -82,7 +82,7 @@ public class ReaderActivity extends Surface {
     private ReadingPageTurn pageTurn;
     private static final int PANEL_COLOR=0xff20272e;
     private static final int BOOKMARK_SELECTION_ACTION=0x52444558;
-    private int pageTone=PAPER,coverColor=PANEL_COLOR,statusInset,navigationInset;
+    private int pageTone=PAPER,coverColor=PANEL_COLOR,statusInset,navigationInset,keyboardInset;
     private boolean menuExpanded,readerLaunched,readerReady,readerCanScroll,hideStatusBar,hideNavigationBar,leaving;
     private boolean imageFullscreen,configuredStatus,configuredNavigation;
     private SelectionToolbar selectionToolbar;
@@ -352,9 +352,7 @@ public class ReaderActivity extends Surface {
     }
     private void showOpeningBook(){
         openingGeneration++;
-        openingBook.setText(R.string.opening_book);
-        openingBook.setOnClickListener(null);
-        openingBook.setClickable(true);
+        openingBook.loading();
         openingBook.setVisibility(View.VISIBLE);
         if(web!=null)web.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
         openingBook.removeCallbacks(openingTimeout);
@@ -420,11 +418,14 @@ public class ReaderActivity extends Surface {
     private void revealBookFrame(){
         if(isDestroyed()||isFinishing()||openingBook.getVisibility()!=View.VISIBLE)return;
         openingBook.removeCallbacks(openingTimeout);
-        openingBook.setVisibility(View.GONE);
-        showSampleWarning();
+        if(readerForeground)brightness.restore();
         web.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_AUTO);
         web.postInvalidateOnAnimation();
-        requestFrameCheck();
+        openingBook.reveal(()->{
+            if(isDestroyed()||isFinishing())return;
+            showSampleWarning();
+            requestFrameCheck();
+        });
     }
     private void requestFrameCheck(){
         checkFrameOnFocus=true;
@@ -487,7 +488,7 @@ public class ReaderActivity extends Surface {
     }
     private void showOpeningError(){
         if(isDestroyed()||isFinishing()||openingBook.getVisibility()!=View.VISIBLE)return;
-        openingBook.setText(R.string.reader_start_failed);
+        openingBook.failed();
         openingBook.setOnClickListener(v->exitToLibrary());
     }
     private ActionMode.Callback2 withBookmarkAction(ActionMode.Callback original){
@@ -534,7 +535,6 @@ public class ReaderActivity extends Surface {
                 web.evaluateJavascript("globalThis.bookmarkSelectedText?.() ?? false",saved->{
                     if("true".equals(saved)){
                         mode.finish();
-                        Toast.makeText(ReaderActivity.this,getString(R.string.quote_bookmarked),Toast.LENGTH_SHORT).show();
                     }
                 });
                 return true;
@@ -566,9 +566,22 @@ public class ReaderActivity extends Surface {
         }
         applySystemBars();
         paintStatusIcons();
+        // The reader deliberately uses ADJUST_NOTHING to keep pagination stable.
+        // On older versions IME insets are not dispatched separately.
+        if(Build.VERSION.SDK_INT<30){
+            Rect frame=new Rect();
+            int[] xy=new int[2];
+            root.getViewTreeObserver().addOnGlobalLayoutListener(()->{
+                root.getWindowVisibleDisplayFrame(frame);
+                root.getLocationOnScreen(xy);
+                int covered=xy[1]+root.getHeight()-frame.bottom;
+                setKeyboardInset(covered>navigationInset+dp(48)?covered:0);
+            });
+        }
         root.setOnApplyWindowInsetsListener((view,insets)->{
             int top,bottom;
             if(Build.VERSION.SDK_INT>=30){
+                setKeyboardInset(insets.getInsets(WindowInsets.Type.ime()).bottom);
                 int cutout=WindowInsets.Type.displayCutout();
                 Insets padding=insets.getInsetsIgnoringVisibility(hideNavigationBar?cutout:cutout|WindowInsets.Type.navigationBars());
                 view.setPadding(padding.left,0,padding.right,0);
@@ -604,6 +617,12 @@ public class ReaderActivity extends Surface {
         if(readerLaunched)return;
         readerLaunched=true;
         loadReader(recreated,orientation);
+    }
+    private void setKeyboardInset(int pixels){
+        if(pixels==keyboardInset)return;
+        keyboardInset=pixels;
+        if(readerLaunched&&web!=null&&!isDestroyed())
+            web.evaluateJavascript("globalThis.setKeyboardInset?.("+keyboardInset+")",null);
     }
     private void syncReadingInsets(){
         web.evaluateJavascript("globalThis.setReadingInset?.("+statusInset+","+navigationInset+")",null);
@@ -1041,6 +1060,7 @@ public class ReaderActivity extends Surface {
     private WebResourceResponse fail(int code){return new WebResourceResponse("text/plain","utf-8",code,"Unavailable",Collections.emptyMap(),new ByteArrayInputStream(new byte[0]));}
     @Override protected void onPause(){
         readerForeground=false;
+        if(brightness!=null)brightness.cancelTransition();
         if(readAloud!=null)readAloud.setVisible(false);
         if(readerSurface!=null)readerSurface.setKeepScreenOn(false);
         if(selectionToolbar!=null){
@@ -1066,7 +1086,7 @@ public class ReaderActivity extends Surface {
         showSampleWarning();
         syncReadingClock();
         openingSettings=false;
-        if(brightness!=null)brightness.restore();
+        if(brightness!=null&&openingBook.getVisibility()!=View.VISIBLE)brightness.restore();
         if(pendingWebView!=null){
             readerSurface.removeCallbacks(pendingWebView);
             readerSurface.postDelayed(pendingWebView,Math.max(0,displaySettleUntil-SystemClock.uptimeMillis()));
@@ -1102,6 +1122,7 @@ public class ReaderActivity extends Surface {
         checkFrameWhenFocused();
     }
     @Override protected void onStop(){
+        if(brightness!=null)brightness.stopped();
         if(web!=null){
             web.onPause();
             webPaused=true;
@@ -1129,6 +1150,7 @@ public class ReaderActivity extends Surface {
         frameCheckGeneration++;
         frameChecks.removeCallbacksAndMessages(this);
         openingBook.removeCallbacks(openingTimeout);
+        openingBook.animate().cancel();
         if(pendingWebView!=null)readerSurface.removeCallbacks(pendingWebView);
         if(web!=null){
             pageTurn.clear();

@@ -32,6 +32,8 @@ final class ThirdPartyLicenses {
             new Entry("bitjs","vendor/bitjs/LICENSE"),
             new Entry("SheetJS CFB","vendor/cfb/LICENSE"),
             new Entry("S Pen Remote Open SDK","licenses/S-Pen-Remote-Open-SDK.txt"),
+            new Entry("OkHttp, Okio, AndroidX","licenses/Cloud-NOTICE.txt","vendor/cfb/LICENSE"),
+            new Entry("Google Play services","licenses/Google-Play.txt"),
             new Entry("Kotlin standard library","licenses/Kotlin-stdlib.txt")));
         List<String> fonts=new ArrayList<>();
         try{

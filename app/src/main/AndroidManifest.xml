@@ -36,7 +36,7 @@
         <activity android:name="ru.readex.reader.LibraryTransferActivity" android:exported="false"
             android:configChanges="orientation|screenSize|keyboardHidden|density"/>
         <activity android:name="ru.readex.reader.ReaderActivity" android:exported="false" android:enableOnBackInvokedCallback="true"/>
-        <activity android:name="ru.readex.reader.LibraryHomeActivity" android:exported="false"
+        <activity android:name="ru.readex.reader.LibraryHomeActivity" android:theme="@style/TapexLaunch" android:exported="false"
             android:launchMode="singleTop" android:enableOnBackInvokedCallback="true"/>
         <activity android:name="ru.readex.reader.LibraryIconSettingsActivity" android:exported="false"
             android:enableOnBackInvokedCallback="true"/>

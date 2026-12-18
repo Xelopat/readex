@@ -24,7 +24,8 @@ import {continuations} from './reading-next.js'
 import {readingCycles} from './reading-dates.js'
 import {ReadingJournal} from './reading-journal.js'
 import {connectCalendar} from './reading-calendar.js'
-import {readingBackupRevision} from './reading-backup.js'
+import {tagKey,tagsOf,tagText,parseTags,collectTags,tagged} from './note-tags.js'
+import {readingBackupRevision,readLibraryNotes} from './reading-backup.js'
 import {localizeDocument,locale,t} from './i18n.js'
 
 localizeDocument()
@@ -617,6 +618,7 @@ function syncDialogState(){
     location.href='/reader-overlay?open='+Number(visible)+(dialog?.id==='image-viewer'?'&image=1':'')
 }
 function showDialog(dialog){
+    $('quote-stored').hidden=true
     dismissPanel()
     dialog.showModal()
     syncDialogState()
@@ -707,15 +709,134 @@ function appendSeriesContinuation(parent,interactive=true){
     }
     parent.append(continuation)
 }
+let newTags=[],tagFilter='',quoteTimer
+function chip(text,onClick){
+    const button=document.createElement('button')
+    button.type='button'
+    button.textContent=text
+    button.onclick=onClick
+    return button
+}
+function editTags(initial,onSave){
+    const dialog=$('tag-editor'),input=$('tag-input'),current=$('tag-current'),options=$('tag-suggestions')
+    let selected=tagsOf(initial)
+    // Only scan the shared WebView origin when the user asks for suggestions.
+    const known=collectTags(Object.values(readLibraryNotes(localStorage)).flat())
+    const matches=()=>{
+        const needle=tagKey(input.value.replace(/^#/,''))
+        const used=new Set(selected.map(tagKey))
+        options.replaceChildren()
+        for(const tag of known){
+            if(used.has(tag.key)||!tag.key.includes(needle))continue
+            options.append(chip(tag.label,()=>add([tag.label])))
+            if(options.childElementCount===24)break
+        }
+        $('tag-add').disabled=!parseTags(input.value).length
+    }
+    const render=()=>{
+        current.replaceChildren(...selected.map((name,i)=>{
+            const button=chip(name+'  ×',()=>{selected.splice(i,1);render()})
+            button.ariaLabel=t('tag_remove',name)
+            return button
+        }))
+        matches()
+    }
+    function add(labels){
+        selected=tagsOf([...selected,...labels])
+        input.value=''
+        render()
+        current.scrollTop=current.scrollHeight
+    }
+    input.value=''
+    input.oninput=matches
+    input.onkeydown=e=>{
+        if(e.key==='Enter'&&!e.isComposing){
+            e.preventDefault()
+            add(parseTags(input.value))
+        }
+    }
+    $('tag-add').onclick=()=>{add(parseTags(input.value));input.focus()}
+    $('tag-form').onsubmit=e=>{
+        e.preventDefault()
+        add(parseTags(input.value))
+        onSave(selected)
+        dialog.close()
+    }
+    render()
+    showDialog(dialog)
+    sizeBookmarkSheet()
+}
+function tagButton(button,labels){
+    button.className='tag-button'
+    button.classList.toggle('marked',labels.length>0)
+    button.type='button'
+    button.setAttribute('aria-haspopup','dialog')
+    button.ariaLabel=[t('note_tags'),tagText(labels)].filter(Boolean).join(', ')
+    button.replaceChildren($('tag-icon').content.cloneNode(true))
+}
+function updateDraft(labels){
+    newTags=labels
+    tagButton($('bookmark-new-tags'),labels)
+    $('bookmark-draft-tags').textContent=tagText(labels)
+    $('bookmark-draft-tags').hidden=!labels.length
+}
+function tagBookmark(bookmark,index){
+    const key=bookmarkKey()
+    editTags(bookmark.tags,labels=>{
+        if(hasRestoredReadingBackup()||key!==bookmarkKey())return
+        // Re-read so we never roll back a relocation or an updated highlight.
+        const items=stored(key,[])
+        const id=bookmark.noteId||bookmark.transferId
+        const fresh=id?items.find(b=>(b.noteId||b.transferId)===id):items[index]
+        if(!fresh||(!id&&JSON.stringify(fresh)!==JSON.stringify(bookmark)))return
+        fresh.tags=labels
+        save(key,items)
+        if($('bookmarks').open)paintBookmarks(fresh)
+    })
+}
+function showQuoteSaved(bookmark){
+    const bar=$('quote-stored')
+    clearTimeout(quoteTimer)
+    bar.hidden=false
+    bar.querySelector('button').onclick=()=>{
+        bar.hidden=true
+        tagBookmark(bookmark,0)
+    }
+    quoteTimer=setTimeout(()=>{bar.hidden=true},4000)
+}
+function renderTagFilter(bookmarks){
+    const bar=$('bookmark-tag-filter'),choices=collectTags(bookmarks)
+    if(!choices.some(t=>t.key===tagFilter))tagFilter=''
+    bar.hidden=!choices.length
+    bar.replaceChildren()
+    if(!choices.length)return
+    for(const {key,label} of [{key:'',label:t('tag_all')},...choices]){
+        const button=chip(label,()=>{
+            tagFilter=key===tagFilter?'':key
+            paintBookmarks()
+            $('bookmark-entries').scrollTop=0
+        })
+        button.setAttribute('aria-pressed',String(key===tagFilter))
+        bar.append(button)
+    }
+    if(!tagFilter)bar.scrollLeft=0
+}
+
+let imePixels=0
+globalThis.setKeyboardInset=pixels=>{
+    imePixels=pixels
+    sizeBookmarkSheet()
+}
 function sizeBookmarkSheet(){
-    const dialog=$('bookmarks'),view=window.visualViewport
-    if(!dialog.open||!view)return
-    const keyboard=Math.max(0,innerHeight-view.height-view.offsetTop)
-    dialog.style.setProperty('--keyboard',keyboard+'px')
+    const view=window.visualViewport
+    const keyboard=Math.max(0,imePixels/devicePixelRatio,view?innerHeight-view.height-view.offsetTop:0)
+    document.documentElement.style.setProperty('--keyboard',keyboard+'px')
 }
 window.visualViewport?.addEventListener('resize',sizeBookmarkSheet)
 window.visualViewport?.addEventListener('scroll',sizeBookmarkSheet)
 function showBookmarks(target=null){
+    tagFilter=''
+    updateDraft([])
     $('bookmark-note').value=''
     newBookmarkColor=defaultBookmarkColor
     setBookmarkColorButton($('bookmark-new-color'),newBookmarkColor)
@@ -777,10 +898,12 @@ async function jumpBookmark(bookmark){
 }
 function paintBookmarks(target=null){
     const bookmarks=stored(bookmarkKey(),[])
-    $('bookmark-count').textContent=bookmarks.length||''
+    renderTagFilter(bookmarks)
+    const matching=tagFilter?bookmarks.filter(b=>tagged(b,tagFilter)):bookmarks
+    $('bookmark-count').textContent=matching.length||''
     const cursor=bookmarkCursor
     const base=cursor?cursor.at:position
-    const adjacent=bookmarkNeighbors(bookmarks,base,fixed?.count??book?.sections?.length??0)
+    const adjacent=bookmarkNeighbors(matching,base,fixed?.count??book?.sections?.length??0)
     for(const [index,id] of ['bookmark-prev','bookmark-next'].entries()){
         const button=$(id),destination=adjacent[index]
         button.hidden=!bookmarks.length
@@ -794,6 +917,7 @@ function paintBookmarks(target=null){
         b.quote===target.quote&&b.position.index===target.position.index&&
         b.position.cfi===target.position.cfi&&b.highlightCfi===target.highlightCfi)
     bookmarks.forEach((bookmark,i)=>{
+        if(!tagged(bookmark,tagFilter))return
         const row=document.createElement('div'), jump=document.createElement('button'), remove=document.createElement('button')
         row.className='bookmark-entry'
         jump.className='bookmark-jump'
@@ -803,7 +927,20 @@ function paintBookmarks(target=null){
         const description=bookmark.note||bookmark.quote||place
         const summary=document.createElement('span')
         summary.textContent=bookmark===current&&bookmark.note&&bookmark.quote?bookmark.note+' — '+bookmark.quote:description
-        jump.append(summary)
+        const labels=tagsOf(bookmark.tags)
+        const text=document.createElement('div')
+        text.className='bookmark-text'
+        text.append(summary)
+        if(labels.length){
+            const line=document.createElement('div')
+            line.className='bookmark-tags'
+            line.textContent=tagText(labels)
+            text.append(line)
+        }
+        jump.append(text)
+        const tags=document.createElement('button')
+        tagButton(tags,labels)
+        tags.onclick=()=>tagBookmark(bookmark,i)
         if(description!==place){
             const detail=document.createElement('small')
             detail.textContent=bookmark.page&&!bookmark.unlocated?t('page_short',bookmark.page):place
@@ -834,20 +971,24 @@ function paintBookmarks(target=null){
             refreshHighlights()
             $('bookmark-undo').focus()
         }
-        row.append(color,jump,remove);entries.append(row)
+        row.append(color,jump,tags,remove);entries.append(row)
     })
 }
 function storeBookmark(bookmark){
     if(removedBookmark?.key===bookmarkKey())removedBookmark.index++
     const bookmarks=stored(bookmarkKey(),[])
     const noteId=Array.from(crypto.getRandomValues(new Uint8Array(16)),b=>b.toString(16).padStart(2,'0')).join('')
-    bookmarks.unshift({...bookmark,noteId,bookTitle:$('title').textContent,bookAuthor:$('author').textContent})
+    const item={...bookmark,noteId,bookTitle:$('title').textContent,bookAuthor:$('author').textContent}
+    bookmarks.unshift(item)
     save(bookmarkKey(),bookmarks)
+    return item
 }
 function addBookmark(){
     if(!controller||!located)return
     const note=$('bookmark-note')
-    storeBookmark({position:{...position},page:pageNumber(),note:note.value.trim(),color:newBookmarkColor})
+    storeBookmark({position:{...position},page:pageNumber(),note:note.value.trim(),color:newBookmarkColor,...(newTags.length?{tags:newTags}:{})})
+    updateDraft([])
+    tagFilter=''
     note.value='';note.blur()
     paintBookmarks()
     $('bookmark-entries').scrollTop=0
@@ -877,7 +1018,7 @@ function excerptBookmark(nav,index,excerpt,offset,local){
 function bookmarkSelectedText(){
     const bookmark=controller?.selectedBookmark?.()
     if(!bookmark)return false
-    storeBookmark(bookmark)
+    showQuoteSaved(storeBookmark(bookmark))
     refreshHighlights()
     return true
 }
@@ -1006,7 +1147,7 @@ function persistReadingPosition(){
     clearTimeout(saveTimer)
     saveTimer=null
     if(rendering||!controller||!located||sliderPreview||hasRestoredReadingBackup())return
-    save(key,position)
+    save(key,{...position,progress:globalThis.readingProgress(),bookTitle:$('title').textContent})
     lastSave=Date.now()
     trackCycle()
 }
@@ -1588,7 +1729,11 @@ async function paginated(at,boundary,opening){
         paintStoredQuotes(doc,index,view)
         frameActions(doc,bookFixed?addSwipes(doc):addPageScroll(doc),index)
     })
-    view.renderer.addEventListener('turn-request',e=>{e.preventDefault();requestTurn(e.detail.direction)})
+    view.renderer.addEventListener('turn-request',e=>{
+        e.preventDefault()
+        if(passageSelection.isActive()||view.renderer.getContents().some(({doc})=>doc?.getSelection()?.type==='Range'))return
+        requestTurn(e.detail.direction)
+    })
     view.addEventListener('relocate',({detail})=>{
         if(!view.isConnected||view.hasAttribute('data-replacing')||!bookFixed&&!inPages)return
         const current=detail.index
@@ -2968,6 +3113,10 @@ async function bindReadingContent(file,entry){
         if(hash){
             const {linkReadingContent}=await import('./reading-backup.js')
             linkReadingContent(localStorage,key,hash)
+            if(!localStorage.getItem(key)&&localStorage.getItem('tapex-cloud-v1')){
+                const {firstOpen}=await import('./cloud-sync.js')
+                firstOpen(localStorage,key,hash)
+            }
         }
     }catch(error){console.warn(error)}
     position=stored(key,{index:0,offset:0})
@@ -3022,6 +3171,7 @@ async function start(){
     },true)
     $('night').onclick=toggleNight
     $('bookmarks-menu').onclick=()=>showBookmarks()
+    $('bookmark-new-tags').onclick=()=>editTags(newTags,updateDraft)
     $('bookmark-new-color').onclick=e=>chooseBookmarkColor(e.currentTarget,newBookmarkColor,name=>{newBookmarkColor=name})
     $('bookmark-form').onsubmit=e=>{e.preventDefault();addBookmark()}
     $('bookmark-undo').onclick=()=>{

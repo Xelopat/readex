@@ -1,5 +1,7 @@
 import {annualReading,ReadingJournal,isJournalKey,validDay,mergeDay,goalKey,validGoal} from './reading-journal.js'
 
+import {tagsOf} from './note-tags.js'
+
 // The reader keeps these records in the shared WebView origin.
 export const readingBackupRevision='reading-backup-revision'
 const positionKey=/^(position:|bookmarks:position:)[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}(?::[\s\S]+)?$/
@@ -12,6 +14,7 @@ const position=value=>object(value)&&Number.isSafeInteger(value.index)&&value.in
     (value.scrollLayout==null||typeof value.scrollLayout==='string')&&
     (value.layout==null||value.layout==='pages'||value.layout==='scroll')
 const bookmark=value=>object(value)&&position(value.position)&&
+    (value.tags==null||Array.isArray(value.tags)&&value.tags.every(tag=>typeof tag==='string'))&&
     ['note','quote','highlightCfi','color','bookTitle','bookAuthor'].every(key=>value[key]==null||typeof value[key]==='string')&&
     (value.page==null||(Number.isSafeInteger(value.page)&&value.page>0))
 
@@ -215,7 +218,7 @@ export function readLibraryNotes(storage){
         try{
             const values=JSON.parse(storage.getItem(key))
             if(!Array.isArray(values))continue
-            const notes=values.filter(value=>bookmark(value)&&(value.note?.trim()||value.quote?.trim()))
+            const notes=values.filter(value=>bookmark(value)&&(value.note?.trim()||value.quote?.trim()||tagsOf(value.tags).length))
             if(!notes.length)continue
             // Old releases copied notes for every URI. Group verified aliases
             // without modifying the original storage during a read or export.
@@ -250,6 +253,12 @@ export function mergeBookmarks(incoming,existing,preferLocal){
             const current=preferLocal||entry.transferId?{...merged[index],...entry}:{...merged[index]}
             for(const field of ['color','bookTitle','bookAuthor'])
                 if(current[field]==null&&entry[field]!=null)current[field]=entry[field]
+            // Legacy backups have no tag field. Preserve labels when matching copies,
+            // but respect an explicit edit (including removal) on local-first restore.
+            if(merged[index].tags||entry.tags){
+                current.tags=preferLocal&&entry.tags?tagsOf(entry.tags):
+                    tagsOf([...(merged[index].tags??[]),...(entry.tags??[])])
+            }
             merged[index]=current
         }
     }

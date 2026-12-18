@@ -21,4 +21,6 @@
 | SheetJS CFB | Apache-2.0. Код в `app/src/main/assets/vendor/cfb`, [пакет версии 1.2.2](https://www.npmjs.com/package/cfb/v/1.2.2). |
 | S Pen Remote Open SDK | Apache-2.0. Код в `third_party/spen-remote-open`. |
 | Kotlin standard library | Apache-2.0. [Исходники 2.1.10](https://github.com/JetBrains/kotlin/tree/v2.1.10/libraries/stdlib) для проверенной Windows-сборки из Android Studio. Версия определяется используемым компилятором. |
+| Сетевой клиент | OkHttp 5.1.0, Okio 3.15.0 и AndroidX. См. уведомления в `app/src/main/assets/licenses/Cloud-NOTICE.txt`. |
+| Google Play services | play-services-auth 21.6.0 и его зависимости. [Условия SDK](https://developer.android.com/studio/terms.html). Перед публичным выпуском проверить совместимость условий распространения с лицензией проекта. |
 | Шрифты каталога | SIL Open Font License. Ссылки на файлы и ревизии в `app/src/main/assets/font-catalog.json`, уведомления в `app/src/main/assets/font-licenses.txt`. |

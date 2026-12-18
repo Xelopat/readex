@@ -1,0 +1,8 @@
+Text © contributors to Russian Wiktionary, CC BY-SA 4.0
+https://creativecommons.org/licenses/by-sa/4.0/
+Source and history: https://ru.wiktionary.org/wiki/<headword> (URL-encode the headword).
+For aliases use the referenced headword. See the page history for contributors.
+Extracted by Wiktextract via https://kaikki.org/ruwiktionary/rawdata.html
+Dump 2026-12-02, extraction 2026-12-13. Adapted for Tapex: selected Russian
+and English entries, shortened senses and translations, no usage examples,
+normalised spellings and indexed word forms. Adapted data: CC BY-SA 4.0.

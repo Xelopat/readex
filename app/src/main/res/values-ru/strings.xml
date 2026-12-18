@@ -194,6 +194,8 @@
     <string name="disconnect_book_folder_detail">Папка перестанет быть источником книг для библиотеки. Позиции чтения и заметки сохранятся.</string>
     <string name="book_folder_disconnected">%1$s (нет доступа)</string>
     <string name="book_folder_connect_failed">Не удалось подключить папку</string>
+    <string name="note_tags">Теги</string>
+    <string name="note_tags_button">Теги ▾</string>
     <string name="notes_search">Поиск по заметкам и цитатам</string>
     <string name="notes_empty">Пока нет заметок и цитат</string>
     <string name="notes_no_results">Ничего не найдено</string>
@@ -322,6 +324,27 @@
     <string name="filter_all">Все книги</string>
     <string name="filter_new">Не начаты</string>
     <string name="filter_finished">Прочитаны</string>
+    <string name="smart_name">Название подборки</string>
+    <string name="smart_query">Поиск по книгам</string>
+    <string name="smart_status">Статус</string>
+    <string name="smart_format">Формат</string>
+    <string name="smart_added">Добавлены</string>
+    <string name="smart_folder">Папка</string>
+    <string name="smart_pin">Показывать в библиотеке</string>
+    <string name="smart_less">Свернуть условия</string>
+    <string name="smart_more">Ещё условия</string>
+    <string name="smart_any">Любые</string>
+    <string name="smart_day">За сутки</string>
+    <string name="smart_days">За %1$d дней</string>
+    <string name="smart_create">Создать подборку</string>
+    <string name="smart_edit">Изменить подборку</string>
+    <string name="smart_duplicate">Подборка с таким названием уже есть</string>
+    <string name="smart_need_condition">Выберите хотя бы одно условие</string>
+    <string name="smart_delete">Удалить подборку «%1$s»? Книги останутся в библиотеке.</string>
+    <string name="smart_shelves">Умные подборки</string>
+    <string name="smart_shelf">Умная подборка</string>
+    <string name="smart_empty">Пока нет книг, подходящих под условия</string>
+    <string name="smart_save">Сохранить подборку</string>
     <string name="filter_status">Статус чтения</string>
     <string name="filter_summary">%1$s — %2$d</string>
     <string name="widget_continue">Продолжить</string>
@@ -334,7 +357,52 @@
     <string name="net_more_books">Показать ещё книги</string>
     <string name="net_fantasy_hint">Фантастика и фэнтези</string>
     <string name="net_coollib_hint">ЛитРПГ, фантастика, манга и другие жанры</string>
+    <string name="transfer_sync_title">Перенос и синхронизация</string>
+    <string name="sync_title">Синхронизация</string>
+    <string name="sync_intro">Место чтения, закладки, цитаты, заметки и теги для одинаковых файлов книг. Сами книги остаются на устройстве.</string>
+    <string name="sync_google">Google Диск</string>
+    <string name="sync_yandex">Яндекс Диск</string>
+    <string name="sync_google_info">Tapex будет хранить данные в скрытой папке приложения на Google Диске. Доступ к остальным файлам не требуется.</string>
+    <string name="sync_yandex_info">Нужен тариф Яндекс 360 с WebDAV. Создайте пароль приложения «Файлы WebDAV». Он даёт доступ к Диску. Tapex работает только с папкой Tapex.</string>
+    <string name="sync_privacy">Текст пометок будет храниться в облаке без дополнительного шифрования.</string>
+    <string name="sync_login">Логин Яндекса</string>
+    <string name="sync_password">Пароль приложения WebDAV</string>
+    <string name="sync_create_password">Создать пароль в Яндекс ID</string>
+    <string name="sync_connect">Подключить и синхронизировать</string>
+    <string name="sync_now">Синхронизировать сейчас</string>
+    <string name="sync_auto">При возврате в библиотеку</string>
+    <string name="sync_disconnect">Отключить</string>
+    <string name="sync_confirm">Отключить синхронизацию на этом устройстве? Книги, пометки и файлы в облаке останутся.</string>
+    <string name="sync_status">Последняя синхронизация %1$s. Книг в облаке — %2$d.</string>
+    <string name="sync_running">Идёт синхронизация…</string>
+    <string name="sync_paused">Синхронизация приостановлена. Повторите из библиотеки.</string>
+    <string name="sync_google_denied">Проверьте доступ Tapex к Google Диску и повторите вход.</string>
+    <string name="sync_google_setup">Не удалось войти. Проверьте сеть, сервисы Google Play и регистрацию этой сборки в Google Cloud.</string>
+    <string name="sync_yandex_denied">Проверьте логин, пароль приложения «Файлы WebDAV» и доступ к WebDAV в тарифе Яндекс 360.</string>
+    <string name="sync_network">Не удалось связаться с облаком. Проверьте интернет и повторите попытку.</string>
+    <string name="sync_busy">Облако временно недоступно. Повторите позже.</string>
+    <string name="sync_full">В облаке закончилось место.</string>
+    <string name="sync_response">Облако отклонило запрос. Повторите синхронизацию.</string>
+    <string name="sync_large">Слишком большой объём данных для синхронизации.</string>
+    <string name="sync_key">Не удалось открыть хранилище паролей. Подключите Диск заново.</string>
+    <string name="sync_account">Аккаунт Google изменился. Вернитесь в прежний аккаунт или отключите синхронизацию.</string>
+    <string name="sync_invalid">Не удалось проверить данные синхронизации. Проверьте файлы и свободное место.</string>
+    <string name="sync_verify">Контрольная сумма после загрузки не совпала. Повторите синхронизацию.</string>
+    <string name="sync_conflict">На устройствах есть разные правки. Выберите, какую версию оставить.</string>
+    <string name="sync_local">На этом устройстве</string>
+    <string name="sync_remote">В облаке</string>
+    <string name="sync_deleted">Удалено</string>
+    <string name="sync_place">Место чтения</string>
+    <string name="sync_section">Раздел %1$d</string>
+    <string name="sync_review">Сравнить изменения</string>
     <string-array name="app_release_notes">
+        <item>Синхронизация места чтения и пометок через Google Диск или Яндекс Диск.</item>
+        <item>Плавное восстановление яркости при входе в книгу.</item>
+        <item>Добавляйте теги к заметкам и цитатам и находите их во всех книгах.</item>
+        <item>На заставке ваш фон и значок.</item>
+        <item>Нажмите на счётчик книг, чтобы сохранить умную подборку.</item>
+        <item>Слово и толкование можно править касанием. Сохранение по кнопке. Исправлено перелистывание при выделении текста.</item>
+        <item>Словари можно скачать прямо в карточке слова. Без интернета доступны русские толкования и перевод отдельных слов между русским и английским.</item>
         <item>В манге и комиксах касание края сразу меняет страницу. Двойное касание центра увеличивает её. В увеличенном вебтуне можно двигаться по диагонали.</item>
         <item>В PDF можно выбрать ленту или страницы. Разведите пальцы, чтобы увеличить изображение или шрифт. При первом поиске книг можно выбрать форматы.</item>
         <item>Под цитатой можно выбрать подборку фонов. Свайп листает только её, а Tapex запоминает последнюю картинку в каждой подборке.</item>
@@ -342,12 +410,6 @@
         <item>В PDF можно читать текст по ширине экрана и слушать книгу с подсветкой слов. В меню открытия книг появились «Папки».</item>
         <item>Поиск в сети понимает неполные названия, другой порядок слов и небольшие опечатки.</item>
         <item>Теперь копии создаются только вручную. Словарь можно сохранить отдельно или перенести вместе с книгами. Старые ZIP можно восстановить.</item>
-        <item>В словаре можно исправить слово и получить перевод прямо в карточке. Удерживайте значок перевода, чтобы сменить способ.</item>
-        <item>Свайпы в больших FB2 меньше нагружают процессор. При перемотке виден текст других томов.</item>
-        <item>Можно сменить издание книги или объединить копии с выбором места чтения.</item>
-        <item>В галерее 12 новых фонов «Природа» для цитат и итогов года.</item>
-        <item>Источники поиска можно настроить через шестерёнку.</item>
-        <item>При перелистывании после прокрутки последняя полная строка больше не повторяется. Короткий свайп и движение обратно отменяют переход.</item>
     </string-array>
     <string name="launcher_icon">Значок приложения</string>
     <string name="launcher_icon_bookshelf">Корешки</string>
@@ -513,10 +575,8 @@
     <string name="speech_missing">Нет установленных локальных голосов для языка «%1$s». Скачайте голос в настройках движка Android или выберите другой движок.</string>
     <string name="speech_breaks">Паузы между абзацами и главами</string>
     <string name="speech_help">Сравните голоса на отрывке книги. Изменения вступят в силу со следующей фразы.</string>
-    <string name="reader_collection">Заметки и словарь</string>
-    <string name="dictionary_context">Из книги</string>
-    <string name="dictionary_examples_more">Ещё примеры (%1$d)</string>
-    <string name="dictionary_collapse">Свернуть примеры</string>
+    <string name="reader_collection">Заметки и мои слова</string>
+    <string name="dictionary_collapse">Свернуть</string>
     <string name="dictionary_note_hint">Значение, перевод или заметка</string>
     <string name="dictionary_word">Слово или фраза</string>
     <string name="dictionary_conflict">Такое слово уже есть в словаре</string>
@@ -525,6 +585,34 @@
     <string name="dictionary_external">В приложении</string>
     <string name="dictionary_translating">Перевожу…</string>
     <string name="dictionary_translation_failed">Не удалось получить перевод от MyMemory. Открыть переводчик на телефоне?</string>
+    <string name="packs_title">Словари без интернета</string>
+    <string name="dictionary_details">Подробнее</string>
+    <string name="pack_offer">%1$s (%2$s)</string>
+    <string name="pack_mb">%1$s МБ</string>
+    <string name="pack_info">Для отдельных слов. Фразы можно перевести через интернет или в приложении-переводчике.</string>
+    <string name="pack_ru">Толковый словарь</string>
+    <string name="pack_ru_en">Русский → английский</string>
+    <string name="pack_en_ru">Английский → русский</string>
+    <plurals name="pack_size">
+        <item quantity="one">%1$s слово, %2$s МБ</item>
+        <item quantity="few">%1$s слова, %2$s МБ</item>
+        <item quantity="many">%1$s слов, %2$s МБ</item>
+        <item quantity="other">%1$s слова, %2$s МБ</item>
+    </plurals>
+    <string name="pack_source">Участники &lt;a href=\"https://ru.wiktionary.org/\"&gt;Викисловаря&lt;/a&gt;. Сокращено по данным &lt;a href=\"https://kaikki.org/ruwiktionary/\"&gt;Kaikki&lt;/a&gt;. &lt;a href=\"https://creativecommons.org/licenses/by-sa/4.0/\"&gt;CC BY-SA 4.0&lt;/a&gt;</string>
+    <string name="pack_ready">Скачан (%1$s)</string>
+    <string name="pack_progress">Загрузка %1$d%%</string>
+    <string name="pack_invalid">Не удалось проверить файл. Выбери ZIP этого словаря.</string>
+    <string name="pack_retry">Попробуй скачать ещё раз или выбери файл %1$s на устройстве.</string>
+    <string name="pack_file">Из файла</string>
+    <string name="pack_failed">Не удалось скачать или проверить файл. Нажми ещё раз.</string>
+    <string name="pack_remove_failed">Не удалось удалить словарь</string>
+    <string name="pack_remove">Удалить «%1$s» с устройства? Слова и заметки сохранятся.</string>
+    <string name="pack_download">Скачать</string>
+    <string name="pack_searching">Ищу в скачанном словаре…</string>
+    <string name="pack_missing">В скачанном словаре слова нет. Попробовать поиск через интернет?</string>
+    <string name="pack_online">Искать онлайн</string>
+    <string name="pack_corrupt">Не удалось прочитать словарь. Удали его и скачай заново.</string>
     <string name="definition_find">Найти в Викисловаре</string>
     <string name="definition_source">Викисловарь, сокращено</string>
     <string name="definition_guess">Возможно, «%1$s»</string>
@@ -534,13 +622,13 @@
     <string name="definition_missing">Проверь написание или укажи начальную форму</string>
     <string name="definition_retry">Найти</string>
     <string name="definition_loading">Ищу в Викисловаре…</string>
-    <string name="dictionary">Словарь</string>
-    <string name="dictionary_add">В словарь</string>
-    <string name="dictionary_saved">Сохранено в словаре. Смотри в «Заметках и цитатах»</string>
+    <string name="dictionary">Мои слова</string>
+    <string name="dictionary_add">Словарь</string>
+    <string name="dictionary_saved">Сохранено в «Моих словах»</string>
     <string name="dictionary_exists">Этот пример уже в словаре</string>
     <string name="dictionary_example">В словарь добавлен новый пример</string>
-    <string name="dictionary_search">Поиск в словаре</string>
-    <string name="dictionary_empty">Выдели незнакомое слово в книге и нажми «Ещё» → «В словарь».</string>
+    <string name="dictionary_search">Поиск по словам</string>
+    <string name="dictionary_empty">Выдели слово в книге, нажми «Словарь», затем «Сохранить».</string>
     <string name="dictionary_none">Таких слов пока нет</string>
     <string name="dictionary_short">Выделите слово или короткую фразу</string>
     <string name="sleep_remaining">До остановки ≈ %1$d мин</string>

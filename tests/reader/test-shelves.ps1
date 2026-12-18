@@ -1,4 +1,5 @@
 param([Parameter(Mandatory=$true)][ValidatePattern('^emulator-\d+$')][string]$Serial,
+      [switch]$CloudOnly,
       [string]$DebugKeystore="$env:USERPROFILE/.android/debug.keystore")
 $ErrorActionPreference='Stop'
 $env:ANDROID_SERIAL=$Serial
@@ -16,7 +17,7 @@ $android="$sdk/platforms/android-36/android.jar"
 $work='build/shelf-test'
 New-Item -ItemType Directory -Force -Path "$work/classes" | Out-Null
 '<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="ru.readex.shelftest"><uses-sdk android:minSdkVersion="26" android:targetSdkVersion="36"/><application android:hasCode="true"/><instrumentation android:name="ru.readex.reader.ShelfTransferTest" android:targetPackage="ru.readex.reader"/></manifest>' | Set-Content -Encoding Ascii "$work/AndroidManifest.xml"
-javac --release 11 -encoding UTF-8 -cp "$android;build/sdk-open-spen/classes.jar" -d "$work/classes" tests/reader/ShelfTransferTest.java tests/reader/BookFileEditTest.java
+javac --release 11 -encoding UTF-8 -cp "$android;build/sdk-open-spen/classes.jar;app/build/intermediates/compile_and_runtime_r_class_jar/release/processReleaseResources/R.jar" -d "$work/classes" tests/reader/ShelfTransferTest.java tests/reader/BookFileEditTest.java
 if($LASTEXITCODE){throw 'compile failed'}
 jar cf "$work/classes.jar" -C "$work/classes" .
 Confirm-AndroidTool
@@ -32,7 +33,8 @@ Confirm-AndroidTool
 Confirm-AndroidTool
 adb install --no-incremental -r "$work/signed.apk"
 Confirm-AndroidTool
-$result=adb shell am instrument -w ru.readex.shelftest/ru.readex.reader.ShelfTransferTest
+$result=adb shell am instrument -w -e cloud ($CloudOnly.IsPresent.ToString().ToLowerInvariant()) ru.readex.shelftest/ru.readex.reader.ShelfTransferTest
 Confirm-AndroidTool
 $result
-if(!($result -match 'PASS shelf order')){throw 'Shelf tests failed'}
+$expected=if($CloudOnly){'PASS cloud WebView'}else{'PASS shelf order'}
+if(!($result -match $expected)){throw 'Android tests failed'}

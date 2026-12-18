@@ -40,6 +40,8 @@ final class LibraryNotes {
     static final class Entry {
         final Book book;
         final String group,title,author,entry,note,quote,color,search;
+        final Map<String,String> tags=new LinkedHashMap<>();
+        final String labels;
         final JSONObject position;
         final int page;
         final boolean unlocated;
@@ -56,12 +58,23 @@ final class LibraryNotes {
             this.page=value.optInt("page",0);
             this.position=value.getJSONObject("position");
             this.unlocated=value.has("unlocated");
-            this.search=CatalogRules.normalize(title+" "+author+" "+entry+" "+note+" "+quote);
+            JSONArray raw=value.optJSONArray("tags");
+            if(raw!=null)for(int i=0;i<raw.length();i++){
+                if(!(raw.opt(i) instanceof String))continue;
+                String name=raw.optString(i).trim().replaceFirst("^#+","").trim().replaceAll("\\s+"," ");
+                if(!name.isEmpty())tags.putIfAbsent(CatalogRules.normalize(name),name);
+            }
+            labels=tags.isEmpty()?"":"#"+String.join("  #",tags.values());
+            this.search=CatalogRules.normalize(title+" "+author+" "+entry+" "+note+" "+quote+" "+labels);
+        }
+
+        String excerpt(){
+            return note.isEmpty()?quote:quote.isEmpty()?note:note+"\n"+quote;
         }
 
         String bookLabel(){
             String label=author.isEmpty()?title:title+" — "+author;
-            return entry.isEmpty()?label:label+" · "+entry;
+            return entry.isEmpty()?label:label+" — "+entry;
         }
 
         String target() throws JSONException {
@@ -103,7 +116,21 @@ final class LibraryNotes {
         search.setSingleLine(true);
         search.setHint(R.string.notes_search);
         host.themedText(search,Surface.INK,Typeface.NORMAL);
-        form.addView(search,new LinearLayout.LayoutParams(-1,-2));
+        LinearLayout searchRow=new LinearLayout(host);
+        searchRow.setGravity(android.view.Gravity.CENTER_VERTICAL);
+        form.addView(searchRow);
+        searchRow.addView(search,new LinearLayout.LayoutParams(0,-2,1));
+        TextView tagButton=new TextView(host);
+        tagButton.setVisibility(View.GONE);
+        tagButton.setGravity(android.view.Gravity.CENTER);
+        tagButton.setMaxLines(1);
+        tagButton.setEllipsize(TextUtils.TruncateAt.END);
+        tagButton.setMaxWidth(host.dp(118));
+        tagButton.setMinHeight(host.dp(46));
+        tagButton.setPadding(host.dp(8),0,host.dp(4),0);
+        host.themedText(tagButton,Surface.GREEN,Typeface.BOLD);
+        tagButton.setText(R.string.note_tags_button);
+        searchRow.addView(tagButton,new LinearLayout.LayoutParams(-2,-2));
         FrameLayout results=new FrameLayout(host);
         int height=Math.max(100,Math.min(380,host.getResources().getConfiguration().screenHeightDp/2));
         form.addView(results,new LinearLayout.LayoutParams(-1,host.dp(height)));
@@ -116,6 +143,27 @@ final class LibraryNotes {
         list.setEmptyView(empty);
         NotesAdapter adapter=new NotesAdapter(host,entries,empty);
         list.setAdapter(adapter);
+        Map<String,String> tags=new LinkedHashMap<>();
+        tagButton.setOnClickListener(v->{
+            if(!adapter.tag.isEmpty()){
+                adapter.tag="";
+                tagButton.setText(R.string.note_tags_button);
+                adapter.filter(search.getText().toString());
+                list.setSelection(0);
+                return;
+            }
+            List<String> keys=new ArrayList<>(tags.keySet());
+            keys.sort(String::compareTo);
+            String[] labels=new String[keys.size()];
+            for(int i=0;i<labels.length;i++)labels[i]=tags.get(keys.get(i));
+            host.dialog().setTitle(R.string.note_tags)
+                .setItems(labels,(d,i)->{
+                    adapter.tag=keys.get(i);
+                    tagButton.setText("#"+labels[i]+"  ×");
+                    adapter.filter(search.getText().toString());
+                    list.setSelection(0);
+                }).setNegativeButton(R.string.cancel,null).show();
+        });
         search.addTextChangedListener(new android.text.TextWatcher(){
             @Override public void beforeTextChanged(CharSequence value,int start,int count,int after){}
             @Override public void onTextChanged(CharSequence value,int start,int before,int count){adapter.filter(value.toString());}
@@ -156,6 +204,8 @@ final class LibraryNotes {
                 load.accept(notes->{
                     if(!dialog.isShowing())return;
                     entries.addAll(notes);
+                    for(Entry item:notes)item.tags.forEach(tags::putIfAbsent);
+                    tagButton.setVisibility(tags.isEmpty()?View.GONE:View.VISIBLE);
                     adapter.filter(search.getText().toString());
                 });
             }
@@ -279,8 +329,8 @@ final class LibraryNotes {
             if(header){
                 int n=0;
                 for(Entry note:group)if(selected.contains(note))n++;
-                row.setText(entry.bookLabel()+"  ·  "+n+"/"+group.size());
-            }else row.setText(entry.note.isEmpty()?entry.quote:entry.quote.isEmpty()?entry.note:entry.note+"\n"+entry.quote);
+                row.setText(entry.bookLabel()+"  —  "+n+"/"+group.size());
+            }else row.setText((entry.excerpt()+(entry.tags.isEmpty()?"":"\n"+entry.labels)).trim());
             return row;
         }
     }
@@ -289,6 +339,7 @@ final class LibraryNotes {
         private final Surface host;
         private final List<Entry> all,visible=new ArrayList<>();
         private final TextView empty;
+        private String tag="";
 
         NotesAdapter(Surface host,List<Entry> all,TextView empty){
             this.host=host;this.all=all;this.empty=empty;
@@ -298,6 +349,7 @@ final class LibraryNotes {
             String[] words=CatalogRules.normalize(query).split("\\s+");
             visible.clear();
             for(Entry entry:all){
+                if(!tag.isEmpty()&&!entry.tags.containsKey(tag))continue;
                 boolean matches=true;
                 for(String word:words)if(!entry.search.contains(word)){matches=false;break;}
                 if(matches)visible.add(entry);
@@ -318,7 +370,7 @@ final class LibraryNotes {
     }
 
     private static final class Row extends LinearLayout {
-        private final TextView content,book;
+        private final TextView content,book,labels;
         private final GradientDrawable marker=new GradientDrawable();
 
         Row(Surface host){
@@ -339,6 +391,12 @@ final class LibraryNotes {
             content.setTextSize(15);
             host.themedText(content,Surface.INK,Typeface.NORMAL);
             lines.addView(content);
+            labels=new TextView(host);
+            labels.setSingleLine(true);
+            labels.setEllipsize(TextUtils.TruncateAt.END);
+            labels.setTextSize(13);
+            host.themedText(labels,Surface.GREEN,Typeface.NORMAL);
+            lines.addView(labels);
             book=new TextView(host);
             book.setMaxLines(2);
             book.setEllipsize(TextUtils.TruncateAt.END);
@@ -349,11 +407,14 @@ final class LibraryNotes {
 
         void bind(Entry value){
             marker.setColor(noteColor(value.color));
-            String text=value.note.isEmpty()?value.quote:value.quote.isEmpty()?value.note:value.note+"\n"+value.quote;
+            String text=value.excerpt();
+            content.setVisibility(text.isEmpty()?GONE:VISIBLE);
             content.setText(text);
+            labels.setText(value.labels);
+            labels.setVisibility(value.tags.isEmpty()?GONE:VISIBLE);
             String detail=value.bookLabel();
-            if(value.unlocated)detail+=" · "+getContext().getString(R.string.transfer_note_unlocated);
-            if(value.book==null)detail+=" · "+getContext().getString(R.string.notes_book_unavailable);
+            if(value.unlocated)detail+=" — "+getContext().getString(R.string.transfer_note_unlocated);
+            if(value.book==null)detail+=" — "+getContext().getString(R.string.notes_book_unavailable);
             book.setText(detail);
         }
     }
@@ -378,6 +439,7 @@ final class LibraryNotes {
             }
             if(!note.quote.isEmpty())text.append('“').append(note.quote).append("”\n");
             if(!note.note.isEmpty())text.append(note.note).append('\n');
+            if(!note.tags.isEmpty())text.append(note.labels).append('\n');
             text.append('\n');
         }
         return text.toString();
@@ -393,6 +455,7 @@ final class LibraryNotes {
             }
             if(!note.quote.isEmpty())text.append("> ").append(escape(note.quote).replace("\n","\n> ")).append("\n\n");
             if(!note.note.isEmpty())text.append(escape(note.note)).append("\n\n");
+            if(!note.tags.isEmpty())text.append(escape(note.labels)).append("\n\n");
         }
         return text.toString();
     }

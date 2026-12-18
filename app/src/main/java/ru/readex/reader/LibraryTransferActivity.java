@@ -44,7 +44,7 @@ import java.util.function.Consumer;
 public final class LibraryTransferActivity extends Surface {
     static final String BOOK = "transfer-book", ENTRY = "transfer-entry", BOOKS = "transfer-selection";
     static final int RESULT_TRANSFER=61;
-    private static final int PICK_IMPORT=1, PICK_EXPORT=2, PICK_MATCH=3;
+    private static final int PICK_IMPORT=1, PICK_EXPORT=2, PICK_MATCH=3, GOOGLE_AUTH=4;
     private static final int[] SECTIONS={LibraryTransfer.FILES,LibraryTransfer.METADATA,LibraryTransfer.READING,LibraryTransfer.SETTINGS,LibraryTransfer.VOCABULARY};
     private static final int[] LABELS={R.string.transfer_files,R.string.transfer_metadata,R.string.transfer_reading,R.string.transfer_settings,R.string.transfer_vocabulary};
     private final ExecutorService worker=Executors.newSingleThreadExecutor();
@@ -90,10 +90,156 @@ public final class LibraryTransferActivity extends Surface {
         clearPreview();
         if(exported!=null){exported.delete();exported=null;}
         if(initialSelection!=null){chooseExport();return;}
-        heading(R.string.transfer_title);
+        heading(current==null?R.string.transfer_sync_title:R.string.transfer_title);
+        if(current==null)button(R.string.sync_title,this::cloud);
         text(getString(R.string.transfer_intro));
         button(R.string.transfer_create,this::chooseExport);
         button(R.string.transfer_restore,()->pick(PICK_IMPORT));
+    }
+
+    private void cloud(){
+        heading(R.string.sync_title);
+        text(getString(R.string.sync_intro));
+        android.content.SharedPreferences prefs=CloudSync.prefs(this);
+        if(CloudSync.active()){
+            text(getString(R.string.sync_running));
+            pane.postDelayed(()->{if(live(generation)&&page==R.string.sync_title)cloud();},750);
+            return;
+        }
+        String type=prefs.getString(CloudSync.TYPE,null);
+        if(type==null){
+            button(R.string.sync_google,()->connect(false));
+            button(R.string.sync_yandex,()->connect(true));
+            return;
+        }
+        TextView provider=text(getString(CloudSync.GOOGLE.equals(type)?R.string.sync_google:R.string.sync_yandex));
+        themedText(provider,INK,Typeface.BOLD);
+        long time=prefs.getLong(CloudSync.LAST,0);
+        if(time!=0)text(getString(R.string.sync_status,
+            java.text.DateFormat.getDateTimeInstance(java.text.DateFormat.SHORT,java.text.DateFormat.SHORT)
+                .format(new java.util.Date(time)),prefs.getInt(CloudSync.COUNT,0)));
+        String error=prefs.getString(CloudSync.ERROR,"");
+        if(error.startsWith("sync_")){
+            int label=getResources().getIdentifier(error,"string",getPackageName());
+            if(label!=0)text(getString(label));
+        }
+        android.widget.Switch auto=new android.widget.Switch(this);
+        auto.setText(R.string.sync_auto);
+        auto.setMinHeight(dp(54));
+        auto.setTextSize(16);
+        themedSwitch(auto);
+        auto.setChecked(prefs.getBoolean(CloudSync.AUTO,true));
+        auto.setOnCheckedChangeListener((v,enabled)->prefs.edit().putBoolean(CloudSync.AUTO,enabled).apply());
+        pane.addView(auto,new LinearLayout.LayoutParams(-1,-2));
+        button("sync_conflict".equals(error)?R.string.sync_review:R.string.sync_now,()->syncNow(null,null,null));
+        button(R.string.sync_disconnect,()->dialog().setMessage(R.string.sync_confirm)
+            .setNegativeButton(android.R.string.cancel,null)
+            .setPositiveButton(R.string.sync_disconnect,(d,w)->{
+                busy(R.string.sync_running,false);
+                CloudSync.disconnect(this,ok->{
+                    if(!isFinishing()&&!isDestroyed()){cloud();if(!ok)alert(R.string.sync_invalid);}
+                });
+            }).show());
+    }
+
+    private android.widget.EditText field(int hint,boolean secret){
+        android.widget.EditText input=new android.widget.EditText(this);
+        input.setSingleLine(true);
+        input.setSaveEnabled(false);
+        input.setHint(hint);
+        input.setInputType(android.text.InputType.TYPE_CLASS_TEXT|(secret?
+            android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD:android.text.InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS));
+        input.setMinHeight(dp(52));
+        input.setTextSize(16);
+        themedText(input,INK,Typeface.NORMAL);
+        bindAppearance(input,a->{
+            input.setHintTextColor(a.muted);
+            input.setBackgroundTintList(ColorStateList.valueOf(a.accent));
+        });
+        pane.addView(input,new LinearLayout.LayoutParams(-1,-2));
+        return input;
+    }
+
+    private void connect(boolean yandex){
+        heading(yandex?R.string.sync_yandex:R.string.sync_google);
+        text(getString(yandex?R.string.sync_yandex_info:R.string.sync_google_info));
+        text(getString(R.string.sync_privacy));
+        if(!yandex){
+            button(R.string.sync_connect,()->syncNow(CloudSync.GOOGLE,null,null));
+            return;
+        }
+        android.widget.EditText login=field(R.string.sync_login,false);
+        android.widget.EditText password=field(R.string.sync_password,true);
+        button(R.string.sync_connect,()->{
+            String name=login.getText().toString().trim();
+            String secret=password.getText().toString().trim();
+            if(name.isEmpty()||name.contains(":")){login.requestFocus();return;}
+            if(secret.isEmpty()){password.requestFocus();return;}
+            password.setText("");
+            syncNow(CloudSync.YANDEX,name,secret);
+        });
+        button(R.string.sync_create_password,()->{
+            try{startActivity(new Intent(Intent.ACTION_VIEW,Uri.parse("https://id.yandex.ru/security/app-passwords")));}
+            catch(android.content.ActivityNotFoundException e){alert(R.string.sync_network);}
+        });
+    }
+
+    private boolean syncing(){return !isDestroyed()&&!isFinishing()&&page==R.string.sync_running;}
+    private final CloudSync.Listener syncListener=new CloudSync.Listener(){
+        public void finished(int error){
+            if(!syncing())return;
+            cloud();
+            if(error!=0&&error!=R.string.sync_conflict&&!CloudSync.prefs(LibraryTransferActivity.this).contains(CloudSync.TYPE))
+                alert(error);
+        }
+        public void authorize(android.app.PendingIntent intent){
+            try{startIntentSenderForResult(intent.getIntentSender(),GOOGLE_AUTH,null,0,0,0);}
+            catch(android.content.IntentSender.SendIntentException e){finished(R.string.sync_google_denied);}
+        }
+        public void conflict(JSONArray conflicts,Consumer<String> resolve){
+            if(!isFinishing()&&!isDestroyed()&&page==R.string.sync_title)
+                compare(conflicts,0,new JSONObject(),resolve);
+        }
+    };
+
+    private void syncNow(String provider,String login,String password){
+        busy(R.string.sync_running,false);
+        CloudSync.start(this,provider,login,password,this::syncing,syncListener);
+    }
+
+    private void compare(JSONArray conflicts,int index,JSONObject answers,Consumer<String> resolve){
+        if(index==conflicts.length()){
+            busy(R.string.sync_running,false);
+            resolve.accept(answers.toString());
+            return;
+        }
+        JSONObject conflict=conflicts.optJSONObject(index);
+        JSONArray values=conflict.optJSONArray("values");
+        String[] options=new String[values.length()];
+        String title=conflict.optString("digest").substring(0,8);
+        for(int i=0;i<options.length;i++){
+            JSONObject value=values.optJSONObject(i);
+            String summary=getString(R.string.sync_deleted);
+            if(value!=null){
+                if(!value.optString("bookTitle").isEmpty())title=value.optString("bookTitle");
+                if(conflict.optBoolean("position"))summary=getString(R.string.sync_place)+"  "+
+                    (value.isNull("progress")?getString(R.string.sync_section,value.optInt("index")+1):value.optInt("progress")+"%");
+                else {
+                    summary=(value.optString("note","")+" "+value.optString("quote","")).trim();
+                    if(summary.length()>120)summary=summary.substring(0,120)+"…";
+                    if(value.has("tags"))summary+=" "+value.optString("tags");
+                    if(value.has("color"))summary+=" "+value.optString("color");
+                    if(summary.trim().isEmpty())summary=getString(R.string.sync_section,value.optJSONObject("position").optInt("index")+1);
+                }
+            }
+            options[i]=getString(i==conflict.optInt("local")?R.string.sync_local:R.string.sync_remote)+"\n"+summary;
+        }
+        dialog().setTitle(title+"  ("+(index+1)+"/"+conflicts.length()+")")
+            .setItems(options,(dialog,which)->{
+                try{answers.put(conflict.optString("token"),which);}
+                catch(org.json.JSONException e){alert(R.string.sync_invalid);return;}
+                compare(conflicts,index+1,answers,resolve);
+            }).setNegativeButton(android.R.string.cancel,null).show();
     }
 
     private void chooseExport() {
@@ -295,6 +441,12 @@ public final class LibraryTransferActivity extends Surface {
 
     @Override protected void onActivityResult(int request,int result,Intent data) {
         super.onActivityResult(request,result,data);
+        if(request==GOOGLE_AUTH){
+            if(result!=RESULT_OK||data==null){cloud();return;}
+            busy(R.string.sync_running,false);
+            CloudSync.googleResult(this,data,this::syncing,syncListener);
+            return;
+        }
         if(result!=RESULT_OK || data==null || data.getData()==null)return;
         Uri uri=data.getData();
         if(request==PICK_IMPORT) readImport(uri);
@@ -596,7 +748,8 @@ public final class LibraryTransferActivity extends Surface {
         button.setTextSize(16);
         button.setBackgroundTintList(null);
         button.setStateListAnimator(null);
-        boolean primary=label==R.string.transfer_prepare||label==R.string.transfer_save||
+        boolean primary=label==R.string.sync_connect||label==R.string.sync_now||label==R.string.sync_review||
+            label==R.string.transfer_prepare||label==R.string.transfer_save||
             label==R.string.transfer_apply||label==R.string.transfer_create||label==R.string.done;
         bindAppearance(button,a->{
             GradientDrawable shape=new GradientDrawable();
@@ -667,6 +820,8 @@ public final class LibraryTransferActivity extends Surface {
 
     @Override public void onBackPressed() {
         if(applying)return;
+        if(page==R.string.sync_google||page==R.string.sync_yandex){cloud();return;}
+        if(page==R.string.sync_title||page==R.string.sync_running){home();return;}
         if(initialSelection!=null&&page==R.string.transfer_create)finish();
         else if(page==R.string.transfer_create||page==R.string.transfer_restore||page==R.string.transfer_ready)home();
         else super.onBackPressed();

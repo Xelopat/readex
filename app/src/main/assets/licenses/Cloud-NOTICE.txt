@@ -1,0 +1,10 @@
+OkHttp 5.1.0 and Okio 3.15.0
+Square, Inc. and contributors
+https://github.com/square/okhttp
+https://github.com/square/okio
+
+AndroidX
+The Android Open Source Project
+https://android.googlesource.com/platform/frameworks/support/
+
+Apache License 2.0

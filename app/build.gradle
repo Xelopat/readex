@@ -11,14 +11,28 @@ android {
         applicationId 'ru.readex.reader'
         minSdk 26
         targetSdk 36
-        versionCode 187
-        versionName '0.18.156'
+        versionCode 195
+        versionName '0.18.164'
     }
     buildFeatures { aidl true }
+    buildTypes {
+        release {
+            minifyEnabled true
+            proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'tapex.pro'
+        }
+    }
     bundle { language { enableSplit = false } }
     sourceSets.main {
         kotlin.directories.add(new File(spen, 'java').path)
         aidl.srcDir(new File(spen, 'aidl'))
         assets.srcDir(new File(spen, 'assets'))
     }
+}
+
+dependencies {
+    implementation 'com.squareup.okhttp3:okhttp:5.1.0'
+    implementation 'com.google.android.gms:play-services-auth:21.6.0'
+    testImplementation 'junit:junit:4.13.2'
+    testImplementation 'org.json:json:20250517'
+    testImplementation 'net.sf.kxml:kxml2:2.3.0'
 }

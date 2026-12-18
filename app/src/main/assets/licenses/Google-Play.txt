@@ -1,0 +1,5 @@
+Google Play services — play-services-auth 21.6.0 and dependencies
+Google LLC
+Android Software Development Kit License
+https://developer.android.com/studio/terms.html
+https://developers.google.com/android/guides/overview

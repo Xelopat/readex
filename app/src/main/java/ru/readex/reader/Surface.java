@@ -18,6 +18,8 @@ import android.text.Spanned;
 import android.text.style.TypefaceSpan;
 import android.view.ContextThemeWrapper;
 import android.view.Gravity;
+import android.view.Window;
+import android.view.WindowManager;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.ViewTreeObserver;
@@ -39,6 +41,8 @@ class Surface extends Activity {
     private static final int PICK_CARD_PHOTO=0x5ca1;
     private static final int SAVE_QUOTE_IMAGE=0x5ca2;
     private static final int TRANSLATE_WORD=0x5ca3;
+    private static final int PICK_DICTIONARY=0x5ca4;
+    private Consumer<android.net.Uri> dictionaryTarget;
     private Consumer<String> translationTarget;
     private Consumer<Boolean> legacyGalleryRequest;
 
@@ -77,6 +81,17 @@ class Surface extends Activity {
         }
     }
 
+    void pickDictionary(Consumer<android.net.Uri> target){
+        try{
+            Intent picker=new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE)
+                .setType("application/zip").addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+            startActivityForResult(picker,PICK_DICTIONARY);
+            dictionaryTarget=target;
+        }catch(android.content.ActivityNotFoundException|SecurityException failure){
+            android.widget.Toast.makeText(this,R.string.pack_invalid,android.widget.Toast.LENGTH_SHORT).show();
+        }
+    }
+
     void translateWord(Intent intent,Consumer<String> target){
         try{
             startActivityForResult(intent,TRANSLATE_WORD);
@@ -88,6 +103,13 @@ class Surface extends Activity {
 
     @Override protected void onActivityResult(int requestCode,int resultCode,Intent data){
         super.onActivityResult(requestCode,resultCode,data);
+        if(requestCode==PICK_DICTIONARY){
+            Consumer<android.net.Uri> target=dictionaryTarget;
+            dictionaryTarget=null;
+            if(target!=null&&resultCode==RESULT_OK&&data!=null&&data.getData()!=null&&
+                "content".equals(data.getData().getScheme()))target.accept(data.getData());
+            return;
+        }
         if(requestCode==TRANSLATE_WORD){
             Consumer<String> target=translationTarget;
             translationTarget=null;
@@ -157,6 +179,8 @@ class Surface extends Activity {
         ReadingAppearance next=ReadingAppearance.read(this,options,appearance);
         if(next==appearance)return;
         appearance=next;
+        if(opening!=null)opening.refresh();
+        if(opening!=null&&hasWindowFocus())LaunchScreen.remember(this);
         if(surfaceRoot!=null){
             paintSurface();
             paintTree(surfaceRoot,false);
@@ -178,16 +202,16 @@ class Surface extends Activity {
         });
     }
 
-    TextView openingBookScreen(){
-        TextView loading=new TextView(this);
-        loading.setText(R.string.opening_book);
-        loading.setTextSize(16);
-        loading.setGravity(Gravity.CENTER);
-        loading.setPadding(dp(24),dp(24),dp(24),dp(24));
-        loading.setClickable(true);
-        themedText(loading,MUTED,Typeface.NORMAL);
-        bindAppearance(loading,a->loading.setBackgroundColor(a.paper));
-        return loading;
+    private LaunchScreen opening;
+    LaunchScreen openingBookScreen(){
+        opening=new LaunchScreen(this);
+        return opening;
+    }
+
+    @Override protected void onPostResume(){
+        super.onPostResume();
+        if(opening!=null)opening.refresh();
+        LaunchScreen.remember(this);
     }
 
     void themedSwitch(Switch toggle){
@@ -229,6 +253,22 @@ class Surface extends Activity {
         SpannableString label=new SpannableString(title);
         label.setSpan(new TypefaceSpan(appearance.typeface),0,label.length(),Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
         return label;
+    }
+
+    void showBottomDialog(AlertDialog dialog){
+        dialog.show();
+        Window window=dialog.getWindow();
+        window.setGravity(Gravity.BOTTOM);
+        GradientDrawable background=new GradientDrawable();
+        background.setColor(appearance.paper);
+        background.setCornerRadius(dp(20));
+        window.setBackgroundDrawable(background);
+        window.setDimAmount(.32f);
+        WindowManager.LayoutParams params=window.getAttributes();
+        params.y=dp(10);
+        params.width=dp(Math.min(480,getResources().getConfiguration().screenWidthDp-20));
+        window.setAttributes(params);
+        window.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
     }
 
     AlertDialog.Builder dialog(){

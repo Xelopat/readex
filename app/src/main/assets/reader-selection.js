@@ -123,7 +123,7 @@ export function watchSelection(surface,fallback,delay,pageDocument){
         const custom=fallback.enabled()
         if(custom){
             if(fallback.isActive()||event.target.closest?.('button,a,input,textarea,img,svg,[contenteditable=true]'))return
-            press={doc,x,y,time:performance.now(),custom}
+            press={doc,x,y,time:performance.now(),custom,id:event.touches[0].identifier}
             timer=setTimeout(()=>{
                 if(!press||!doc.defaultView?.frameElement?.isConnected)return
                 const range=openingTarget(doc,px,py)??wordAt(doc,px,py)
@@ -145,22 +145,26 @@ export function watchSelection(surface,fallback,delay,pageDocument){
         // Do not create a scripted range while the finger is down. Samsung
         // treats it as draggable text and suppresses the native handles.
     },{capture:true,passive:true})
+    function extendTo(point){
+        if(!point||point.identifier!==press.id)return
+        const dx=point.screenX-press.sx,dy=point.screenY-press.sy
+        if(!press.extending&&Math.hypot(dx,dy)<=5)return
+        if(press.lastX===point.screenX&&press.lastY===point.screenY)return
+        press.extending=true
+        press.lastX=point.screenX
+        press.lastY=point.screenY
+        fallback.extend(press.anchor,press.px+dx,press.py+dy)
+    }
     surface.addEventListener('touchmove',event=>{
         if(!press)return
         const point=event.touches[0]
         if(press.anchor&&fallback.isActive()){
             if(event.cancelable)event.preventDefault()
             event.stopImmediatePropagation()
-            if(event.touches.length===1){
-                const dx=point.screenX-press.sx,dy=point.screenY-press.sy
-                if(Math.hypot(dx,dy)>5||press.extending){
-                    press.extending=true
-                    fallback.extend(press.anchor,press.px+dx,press.py+dy)
-                }
-            }
+            if(event.touches.length===1)extendTo(point)
             return
         }
-        if(event.touches.length!==1||Math.hypot(point.clientX-press.x,point.clientY-press.y)>8)cancel()
+        if(event.touches.length!==1||Math.hypot(point.clientX-press.x,point.clientY-press.y)>=8)cancel()
     },{capture:true,passive:false})
     surface.addEventListener('touchcancel',()=>{
         if(press?.custom){cancel();return}
@@ -171,7 +175,14 @@ export function watchSelection(surface,fallback,delay,pageDocument){
     },{capture:true,passive:true})
     surface.addEventListener('touchend',event=>{
         if(press?.custom){
-            if(fallback.isActive()&&event.cancelable)event.preventDefault()
+            // The paginator checks displacement on UP independently of MOVE.
+            // Keep ownership even when the selection moved to another frame.
+            if(press.anchor||fallback.isActive()){
+                if(event.cancelable)event.preventDefault()
+                event.stopImmediatePropagation()
+                // WebView can coalesce the last few MOVE events into UP.
+                if(press.anchor&&fallback.isActive())extendTo(event.changedTouches[0])
+            }
             cancel();return
         }
         if(!press||performance.now()-press.time<delay){cancel();return}

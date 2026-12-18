@@ -3,6 +3,10 @@
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'unsafe-inline'; connect-src 'self'">
 <script type="module">
     import {readingYears,transferSources,exportReadingBackup,importReadingBackup,readLibraryNotes,validateReadingBackup,readBinding,relinkReading,prepareMetadataEdit} from './reading-backup.js'
+    if(location.search==='?sync'){
+        const {sync}=await import('./cloud-sync.js')
+        globalThis.cloudSync=(...args)=>sync(localStorage,...args)
+    }
     globalThis.prepareMetadataEdit=(...args)=>prepareMetadataEdit(localStorage,...args)
     globalThis.annualReading=()=>readingYears(localStorage)
     globalThis.exportReadingBackup=()=>exportReadingBackup(localStorage)

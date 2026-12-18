@@ -72,7 +72,7 @@ export async function planEdition(storage,files,locate){
                 if(note.quote)entry.highlightCfi=hit.cfi
             }else{
                 missed++
-                if(!note.note?.trim()&&!note.quote?.trim())continue
+                if(!note.note?.trim()&&!note.quote?.trim()&&!note.tags?.length)continue
                 entry.position={index:0,offset:0}
                 entry.unlocated='missing'
             }

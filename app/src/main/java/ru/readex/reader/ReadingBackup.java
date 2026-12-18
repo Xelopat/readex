@@ -22,7 +22,7 @@ import java.util.UUID;
 /** Provides one-shot access to the reader's existing DOM storage on the UI thread. */
 final class ReadingBackup extends WebViewClient {
     private static final String PAGE=ReaderActivity.ROOT+"/reading-backup.html";
-    private static final List<String> ASSETS=Arrays.asList("/reading-backup.html","/reading-backup.js","/reading-journal.js","/reader-appearance.js",
+    private static final List<String> ASSETS=Arrays.asList("/reading-backup.html","/reading-backup.js","/cloud-sync.js","/note-tags.js","/reading-journal.js","/reader-appearance.js",
         "/"+ReadingAppearance.PALETTE,"/"+ReadingFonts.CATALOG,"/i18n.js","/i18n/en.js","/i18n/ru.js");
     private static String lastRestore;
     private final Context context;
@@ -32,6 +32,18 @@ final class ReadingBackup extends WebViewClient {
     private final String operation, page;
     private final ValueCallback<String> complete;
     private boolean started,finished;
+
+    static void synchronize(Context context,String id,org.json.JSONArray docs,String choice,
+                            java.util.function.BooleanSupplier active,ValueCallback<JSONObject> complete){
+        String revision=UUID.randomUUID().toString();
+        new ReadingBackup(context,"globalThis.cloudSync("+JSONObject.quote(id)+",JSON.parse("+
+            JSONObject.quote(docs.toString())+"),"+JSONObject.quote(revision)+","+JSONObject.quote(choice)+")",raw->{
+            JSONObject result=null;
+            try{if(raw!=null)result=new JSONObject(raw);}catch(org.json.JSONException ignored){}
+            if(result!=null&&result.optBoolean("changed"))lastRestore=revision;
+            complete.onReceiveValue(result);
+        },"?sync",active);
+    }
 
     static void annualReading(Context context,ValueCallback<String> complete){
         new ReadingBackup(context,"globalThis.annualReading()",complete);
@@ -99,8 +111,15 @@ final class ReadingBackup extends WebViewClient {
     }
 
     private ReadingBackup(Context context,String operation,ValueCallback<String> complete,boolean transfer){
+        this(context,operation,complete,transfer?"?transfer":"",()->true);
+    }
+
+    private final java.util.function.BooleanSupplier active;
+    private ReadingBackup(Context context,String operation,ValueCallback<String> complete,String suffix,
+                          java.util.function.BooleanSupplier active){
         this.context=context;
-        page=transfer?PAGE+"?transfer":PAGE;
+        this.active=active;
+        page=PAGE+suffix;
         this.operation=operation;
         this.complete=complete;
         view=new WebView(context);
@@ -137,7 +156,8 @@ final class ReadingBackup extends WebViewClient {
         if(finished)return;
         view.evaluateJavascript("globalThis.readingBackupReady",ready->{
             if(finished)return;
-            if("true".equals(ready))view.evaluateJavascript(operation,this::finish);
+            if(!active.getAsBoolean())finish(null);
+            else if("true".equals(ready))view.evaluateJavascript(operation,this::finish);
             else if("false".equals(ready))finish(null);
             else handler.postDelayed(this::runWhenReady,50);
         });

@@ -44,6 +44,7 @@ final class VocabularyTransfer {
         JSONObject data=new JSONObject().put("word",word.text).put("time",word.time)
             .put("id",word.data.getString("id")).put("meaning",word.meaning).put("unified",true);
         copySource(data,word);
+        if(word.data.has("translationLemma"))data.put("translationLemma",word.data.getString("translationLemma"));
         JSONArray examples=new JSONArray();
         Set<String> seen=new HashSet<>();
         appendExamples(examples,seen,word);
@@ -74,6 +75,7 @@ final class VocabularyTransfer {
                 !id.matches("[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}")||card.getLong("time")<0||
                 !Boolean.TRUE.equals(card.get("unified")))throw new IOException("Invalid dictionary card");
         string(card,"meaning");
+        if(card.has("translationLemma"))string(card,"translationLemma");
         if(card.has("definition")){
             string(card,"definition");
             string(card,"lemma");
@@ -138,8 +140,10 @@ final class VocabularyTransfer {
             appendExamples(all,seen,local);
             appendExamples(all,seen,incoming);
             boolean newSource=local.definition.isEmpty()&&!incoming.definition.isEmpty();
+            boolean newTranslation=!merged.has("translationLemma")&&incoming.data.has("translationLemma");
+            if(newTranslation)merged.put("translationLemma",incoming.data.getString("translationLemma"));
             if(newSource)copySource(merged,incoming);
-            if(newSource||all.length()!=local.examples.length()||!combined.equals(local.meaning)){
+            if(newTranslation||newSource||all.length()!=local.examples.length()||!combined.equals(local.meaning)){
                 merged.put("meaning",combined).put("examples",all).put("time",Math.max(local.time,incoming.time));
                 changes.put(key,merged.toString());
                 updated++;

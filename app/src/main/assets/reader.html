@@ -177,11 +177,25 @@
 <form id="bookmark-form">
 <button id="bookmark-new-color" class="bookmark-color" type="button" aria-haspopup="dialog"></button>
 <input id="bookmark-note" maxlength="160" data-i18n-placeholder="note_optional" data-i18n-aria-label="bookmark_note">
+<button type="button" id="bookmark-new-tags"></button>
 <button type="submit" data-i18n-aria-label="add_bookmark"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></button>
 </form>
+<div id="bookmark-draft-tags" class="bookmark-tags" hidden></div>
+<div id="bookmark-tag-filter" class="tag-chips" hidden></div>
 <template id="bookmark-trash"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M9 6V3.5h6V6M6 6l1 14h10l1-14M10 10v6m4-6v6"/></svg></template>
 <div id="bookmark-feedback" hidden><span id="bookmark-feedback-text" role="status"></span><button id="bookmark-undo" type="button" data-i18n="undo"></button></div>
 <p id="bookmarks-empty" data-i18n="bookmarks_empty"></p><div id="bookmark-entries"></div></dialog>
+<template id="tag-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 5a2 2 0 0 1 2-2h7l9 9a1.5 1.5 0 0 1 0 2l-7 7a1.5 1.5 0 0 1-2 0l-9-9Z"/><circle cx="8" cy="8" r="1.25"/></svg></template>
+<div id="quote-stored" hidden><span role="status" data-i18n="quote_stored"></span><button type="button" data-i18n="note_tags"></button></div>
+<dialog id="tag-editor" aria-labelledby="tag-title">
+<form id="tag-form">
+<div class="dialog-title"><strong id="tag-title" data-i18n="note_tags"></strong><button type="button" data-close data-i18n-aria-label="close">×</button></div>
+<div id="tag-current" class="tag-chips"></div>
+<div id="tag-field"><input type="text" id="tag-input" maxlength="160" autocomplete="off" enterkeyhint="next" data-i18n-placeholder="tag_hint" data-i18n-aria-label="tag_hint"><button type="button" id="tag-add" data-i18n-aria-label="tag_add">+</button></div>
+<div id="tag-suggestions" class="tag-chips"></div>
+<div id="tag-actions"><button type="button" data-close data-i18n="cancel"></button><button type="submit" data-i18n="tag_save"></button></div>
+</form>
+</dialog>
 <dialog id="bookmark-colors" aria-labelledby="bookmark-colors-title">
 <div class="dialog-title"><strong id="bookmark-colors-title" data-i18n="bookmark_color"></strong><button type="button" data-close data-i18n-aria-label="close">×</button></div>
 <div id="bookmark-color-options"></div></dialog>

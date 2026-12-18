@@ -5,7 +5,7 @@
     <group android:translateX="6.48" android:translateY="6.48" android:scaleX=".88" android:scaleY=".88">
         <group android:translateX="0" android:translateY="0">
             <path android:fillColor="#353951" android:fillType="evenOdd"
-                android:pathData="M28.4 33.5 H39.6 Q41.1 33.5 41.1 35 V73.5 Q41.1 75 39.6 75 H28.4 Q26.9 75 26.9 73.5 V35 Q26.9 33.5 28.4 33.5 Z M30.1 40.2 H37.9 V42 H30.1 Z M45.7 29 H56.65 Q58.15 29 58.15 30.5 V73.5 Q58.15 75 56.65 75 H45.7 Q44.2 75 44.2 73.5 V30.5 Q44.2 29 45.7 29 Z M47.5 36 H54.8 V37.8 H47.5 Z M61.4 38.1 70.7 35.5 Q72.1 35.1 72.55 36.55 L82 70.4 Q82.4 71.9 81 72.3 L71.7 74.95 Q70.25 75.35 69.8 73.85 L60.4 40 Q60 38.5 61.4 38.1 Z M64.1 43.5 70.1 41.82 70.62 43.55 64.61 45.26 Z M26.25 77.5 H82.1 Q83 77.5 83 78.4 Q83 79.3 82.1 79.3 H26.25 Q25.35 79.3 25.35 78.4 Q25.35 77.5 26.25 77.5 Z" />
+                android:pathData="@string/launch_path_bookshelf" />
         </group>
     </group>
 </vector>

@@ -16,13 +16,21 @@ import org.json.JSONObject;
 
 /** Run on a disposable Android emulator with the app and test APK signed alike. */
 public final class ShelfTransferTest extends Instrumentation {
+    private boolean cloudOnly;
     @Override public void onCreate(Bundle args){
+        cloudOnly=args!=null&&"true".equals(args.getString("cloud"));
         super.onCreate(args);
         start();
     }
     @Override public void onStart(){
         Bundle result=new Bundle();
         try{
+            if(cloudOnly){
+                cloud();
+                result.putString("stream","PASS cloud WebView, WebDAV parsing and Keystore");
+                finish(-1,result);
+                return;
+            }
             java.util.concurrent.FutureTask<Void> selection=new java.util.concurrent.FutureTask<>(()->{
                 textActions(getTargetContext());
                 cardSignature(getTargetContext());
@@ -31,21 +39,125 @@ public final class ShelfTransferTest extends Instrumentation {
             });
             runOnMainSync(selection);
             selection.get();
+            cloud();
             BookFileEditTest.run(getTargetContext());
             editions(getTargetContext());
             sampleNotices();
+            noteTags();
+            launchThemes(getTargetContext());
+            smartShelves(getTargetContext());
             folderNavigation(getTargetContext());
             networkCatalogs(getTargetContext());
             searchAndComics(getTargetContext());
             combinedSearch();
             catalogHashes(getTargetContext());
             test(getTargetContext());
-            result.putString("stream","PASS shelf order, copy counts, edition matching, duplicate merge, file edits, ZIP, renamed files, shortcut resolution, reading styles, reading filters, widget privacy, speech pauses, voice filtering, vocabulary, selection defaults, card signature, OPDS, Calibre, Fantasy Worlds, CoolLib, wrapped CBZ and catalog digests");
+            result.putString("stream","PASS shelf order, cloud WebView, WebDAV parsing, Keystore, copy counts, edition matching, duplicate merge, file edits, ZIP, renamed files, shortcut resolution, reading styles, reading filters, smart collections, note tags, launch themes, widget privacy, speech pauses, voice filtering, vocabulary, selection defaults, card signature, OPDS, Calibre, Fantasy Worlds, CoolLib, wrapped CBZ and catalog digests");
             finish(-1,result);
         }catch(Throwable failure){
             result.putString("stream",android.util.Log.getStackTraceString(failure));
             finish(0,result);
         }
+    }
+    private void cloud()throws Exception{
+        Context context=getTargetContext();
+        check(!CloudSync.prefs(context).contains(CloudSync.TYPE),"use a clean emulator without a cloud account");
+        String id="0123456789abcdef0123456789abcdef";
+        String file="tapex-v1-"+id+".json";
+        String xml="<d:multistatus xmlns:d='DAV:'><d:response><d:href>/Tapex/"+file+"</d:href></d:response></d:multistatus>";
+        CloudFiles dav=CloudFiles.yandex("test","dummy",id);
+        dav.parseDav(xml);
+        boolean duplicate=false;
+        try{dav.parseDav(xml);}catch(CloudFiles.Problem expected){duplicate=true;}
+        check(duplicate,"WebDAV namespace and filename");
+        String protectedValue=CloudSync.protect("demo","test-secret");
+        check(!protectedValue.contains("test-secret")&&CloudSync.unlock(protectedValue).getString(1).equals("test-secret"),"Android Keystore");
+        java.util.concurrent.CountDownLatch latch=new java.util.concurrent.CountDownLatch(1);
+        java.util.concurrent.atomic.AtomicReference<JSONObject> output=new java.util.concurrent.atomic.AtomicReference<>();
+        String digest="aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
+        String peer="abcdef0123456789abcdef0123456789";
+        JSONObject pos=new JSONObject().put("clock",new JSONObject().put(peer,1))
+            .put("value",new JSONObject().put("index",2).put("offset",0.5).put("progress",32));
+        JSONObject remote=new JSONObject().put("version",1).put("id",peer)
+            .put("books",new JSONObject().put(digest,new JSONObject().put("pos",pos)));
+        runOnMainSync(()->ReadingBackup.synchronize(context,id,new org.json.JSONArray().put(remote),"",()->true,result->{
+            output.set(result);latch.countDown();
+        }));
+        check(latch.await(20,java.util.concurrent.TimeUnit.SECONDS)&&output.get()!=null&&output.get().has("count"),"sync WebView bridge");
+        check(output.get().getJSONObject("upload").getJSONObject("books").getJSONObject(digest)
+            .getJSONObject("pos").getJSONObject("value").getInt("progress")==32,"cross the native / JS boundary");
+        java.util.concurrent.CountDownLatch disconnected=new java.util.concurrent.CountDownLatch(1);
+        runOnMainSync(()->CloudSync.disconnect(context,ok->{if(ok)disconnected.countDown();}));
+        check(disconnected.await(20,java.util.concurrent.TimeUnit.SECONDS),"disconnect cloud");
+    }
+
+    private static void noteTags()throws Exception{
+        JSONObject note=new JSONObject().put("position",new JSONObject().put("index",0).put("offset",0))
+            .put("note","Своя заметка").put("quote","Цитата #оригинал")
+            .put("tags",new org.json.JSONArray().put("Мир книги").put("Мир Книги").put("Ёж"));
+        LibraryNotes.Entry item=new LibraryNotes.Entry(null,"test","",note,"Книга");
+        check(item.tags.size()==2&&item.tags.containsKey("еж")&&item.search.contains("#мир книги"),"search and tag key");
+        List<LibraryNotes.Entry> notes=Collections.singletonList(item);
+        check(LibraryNotes.plainText(notes,"Test").contains("#Мир книги  #Ёж"),"plain text tags");
+        check(LibraryNotes.markdown(notes,"Test").contains("\\#Мир книги  \\#Ёж"),"escaped Markdown tags");
+        check(item.quote.equals("Цитата #оригинал"),"never rewrite the source quote");
+    }
+    private static void launchThemes(Context context)throws Exception{
+        if(android.os.Build.VERSION.SDK_INT<31)return;
+        JSONObject palette;
+        try(java.io.InputStream input=context.getAssets().open(ReadingAppearance.PALETTE)){
+            try(Scanner scanner=new Scanner(input,"UTF-8")){palette=new JSONObject(scanner.useDelimiter("\\A").next());}
+        }
+        android.content.res.Resources resources=context.getResources();
+        for(String mode:Arrays.asList("light","dark")){
+            JSONObject presets=palette.getJSONObject(mode);
+            for(Iterator<String> names=presets.keys();names.hasNext();){
+                String name=names.next();
+                int paper=Color.parseColor(presets.getJSONArray(name).getString(1));
+                for(LauncherIcon icon:LauncherIcon.values()){
+                    String shape=icon.name().toLowerCase(Locale.ROOT);
+                    String style="TapexLaunch_"+name+"_"+shape;
+                    int id=resources.getIdentifier(style,"style",context.getPackageName());
+                    check(id!=0,"missing launch theme "+style);
+                    android.content.res.Resources.Theme theme=resources.newTheme();
+                    theme.applyStyle(id,true);
+                    android.util.TypedValue value=new android.util.TypedValue();
+                    check(theme.resolveAttribute(android.R.attr.windowSplashScreenBackground,value,true)
+                        &&value.data==paper,"wrong launch color "+style);
+                    check(theme.resolveAttribute(android.R.attr.windowSplashScreenAnimatedIcon,value,true)
+                        &&resources.getResourceEntryName(value.resourceId).equals("launch_"+shape+"_"+mode)
+                        &&resources.getDrawable(value.resourceId,theme)!=null,"wrong launch sign "+style);
+                }
+            }
+        }
+    }
+
+    private static void smartShelves(Context context){
+        android.content.SharedPreferences prefs=context.getSharedPreferences("qa-smart-shelves",0);
+        prefs.edit().clear().commit();
+        try{
+            SmartShelves store=new SmartShelves(prefs);
+            SmartShelves.Rule rule=new SmartShelves.Rule(null,"Новинки","Путь",LibraryActivity.StatusFilter.NEW,
+                "Стругацкие","мир","FB2","",7,true);
+            long now=1_800_000_000_000L;
+            Book first=new Book("one.fb2","/sdcard/Books/one.fb2","В путь","Стругацкие",1,1,"","Мир Полудня",1);
+            Book other=new Book("two.fb2","/sdcard/Books/two.fb2","В путь","Другой",1,1,"","Мир Полудня",2);
+            check(!rule.includes(context,Collections.singletonList(other),null,Collections.emptyMap()),"different author");
+            check(rule.includes(context,Arrays.asList(other,first),null,Collections.emptyMap()),"new arrival matches all fields");
+            check(!rule.matches("Стругацкие","Мир","EPUB","","путь"),"different format");
+            check(!rule.matches("Стругацкие","Цикл","FB2","","путь"),"different series");
+            check(rule.accepts(-1,now,now)&&!rule.accepts(0,now,now)&&!rule.accepts(100,now,now),"leave on first read");
+            check(!rule.accepts(-1,-1,now)&&!rule.accepts(-1,now-7L*86400000,now),"unknown or expired arrival");
+            store.save(rule);
+            SmartShelves reopened=new SmartShelves(prefs);
+            SmartShelves.Rule loaded=reopened.rules.get(rule.key);
+            check(loaded.pinned&&loaded.days==7&&loaded.status==rule.status&&loaded.name.equals(rule.name),"restore collection");
+            check(reopened.duplicate(null,"НОВИНКИ")&&!reopened.duplicate(rule.key,rule.name),"duplicate name");
+            reopened.save(new SmartShelves.Rule(rule.key,"Книги","",LibraryActivity.StatusFilter.READING,"","","","",0,false));
+            check(new SmartShelves(prefs).rules.size()==1&&!reopened.rules.get(rule.key).pinned,"edit in place");
+            reopened.remove(rule.key);
+            check(new SmartShelves(prefs).rules.isEmpty(),"delete only definition");
+        }finally{prefs.edit().clear().commit();}
     }
     private static void folderNavigation(Context context) throws Exception {
         Uri root=Uri.parse("content://com.android.externalstorage.documents/tree/primary%3ABooks");
@@ -63,6 +175,10 @@ public final class ShelfTransferTest extends Instrumentation {
         check(index.title(path).equals("Книги  ›  QA  ›  Science"),"physical path under a connected root");
         check(index.title(index.route(remote)).equals("Облако  ›  School  ›  Physics"),"opaque provider path");
         check(LibraryFolders.up(LibraryFolders.up(path)).equals(home),"return to the root");
+        SmartShelves.Rule nested=new SmartShelves.Rule(null,"Books","",LibraryActivity.StatusFilter.ALL,"","","PDF",home,0,false);
+        check(nested.includes(context,Collections.singletonList(local),index,Collections.emptyMap()),"include descendant");
+        check(!nested.includes(context,Arrays.asList(loose,new Book("out.pdf",distant.toString())),index,Collections.emptyMap()),
+            "folder and format must match the same copy");
         LibraryFolders.Level level=index.new Level(home,true);
         check(level.include(loose,false)&&!level.include(local,false)&&!level.include(remote,false),"only direct books");
         check(level.children().size()==1&&level.children().get(0).name.equals("QA"),"only direct folders");
@@ -648,6 +764,17 @@ public final class ShelfTransferTest extends Instrumentation {
         check(actions.pinned.size()==4&&actions.pinned.get(0).id.equals(TextActions.WEB),"manual layout survives");
         Vocabulary words=new Vocabulary(prefs);
         prefs.edit().clear().commit();
+        Vocabulary.Word first=words.draft("тропа","ru","Лесная тропа","Рассказ");
+        check(words.all().isEmpty(),"opening and closing a lookup never saves");
+        check(words.saveCard(first,"тропа","путь",null)==0,"explicit draft save");
+        Vocabulary.Word second=words.draft("тропа","ru","Новая тропа","Рассказ");
+        check(second.meaning.equals("путь")&&second.examples.length()==2
+            &&words.all().get(0).examples.length()==1,"preview leaves existing examples alone");
+        check(words.saveCard(second,"тропа","путь",null)==0&&words.all().get(0).examples.length()==2,
+            "save appends the previewed example");
+        check(words.saveCard(first,"тропа","",null)!=0,"stale draft cannot replace a saved word");
+        words.delete(words.all().get(0));
+        check(words.saveCard(second,"тропа","",null)!=0,"stale draft cannot restore deleted word");
         check(words.save("Ключ","ru","Ключ от двери.","Книга 1")==R.string.dictionary_saved,"word saved");
         check(words.save("ключ","ru","Ключ от двери.","Книга 1")==R.string.dictionary_exists,"same example");
         check(words.save("ключ","ru","Лесной ключ.","Книга 2")==R.string.dictionary_example,"second context");
@@ -717,6 +844,7 @@ public final class ShelfTransferTest extends Instrumentation {
             words.save("Ключ","ru-RU","Ключ от дома.","Книга 1");
             Vocabulary.Word first=words.all().get(0);
             WordDefinitions source=new WordDefinitions("ключ","предмет для замка",false);
+            first.data.put("translationLemma","ключ");
             words.saveCard(first,first.text,"key\nпредмет для замка",source);
             words.save("ключ","uk","Знайшов ключ.","Книга 2");
             File only=LibraryTransfer.export(context,books,"",section,new JSONObject());
@@ -748,6 +876,7 @@ public final class ShelfTransferTest extends Instrumentation {
             Vocabulary.Word restored=words.all().stream().filter(w->w.key.equals(first.key)).findFirst().get();
             check(words.all().size()==2&&restored.data.getString("id").equals(first.data.getString("id"))&&
                 restored.definition.equals(source.definition)&&restored.data.getString("lemma").equals("ключ")&&
+                restored.data.getString("translationLemma").equals("ключ")&&
                 restored.meaning.equals("key\nпредмет для замка")&&restored.example(0).equals("Ключ от дома.")&&
                 restored.book(0).equals("Книга 1"),"restore language, content, ID and attribution");
             words.saveCard(restored,"Ключ от дома","Мой текст",null);

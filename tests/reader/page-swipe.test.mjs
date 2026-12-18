@@ -2,6 +2,44 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import {scrollGuard} from '../../app/src/main/assets/scroll-guard.js'
 import {bindPageSwipe} from '../../app/src/main/assets/page-swipe.js'
+import {watchSelection} from '../../app/src/main/assets/reader-selection.js'
+
+test('a selection release cannot reach the paginator, even after a full-width drag',async()=>{
+    for(const direction of [1,-1])for(const cancelable of [true,false]){
+        const x=direction>0?24:336
+        let active=false,finished=0,turns=0,endpoint
+        const doc=new EventTarget()
+        doc.defaultView={frameElement:{isConnected:true,getBoundingClientRect:()=>({left:0,top:0})}}
+        doc.getSelection=()=>({isCollapsed:true})
+        doc.elementFromPoint=()=>null
+        doc.caretRangeFromPoint=()=>({
+            startContainer:{nodeType:3,parentElement:{closest:()=>null},length:4,data:'word'},
+            startOffset:1,setStart(){},setEnd(){},cloneRange(){return {}},
+            getClientRects:()=>[{left:x-10,right:x+10,top:90,bottom:110}]
+        })
+        watchSelection(doc,{enabled:()=>true,isActive:()=>active,show(){active=true},
+            extend(anchor,x){endpoint=x},finishDrag(){finished++}},0)
+        bindPageSwipe(doc,{enabled:()=>!active,width:()=>360,begin(){turns++}})
+        // The paginator also recognizes swipes independently on touchend.
+        doc.addEventListener('touchend',()=>turns++)
+        function send(type,clientX){
+            const point={clientX,screenX:clientX,clientY:100,screenY:100,identifier:1}
+            doc.dispatchEvent(Object.assign(new Event(type,{cancelable}),
+                {touches:type==='touchend'?[]:[point],changedTouches:[point]}))
+        }
+        send('touchstart',x)
+        await new Promise(resolve=>setTimeout(resolve,5))
+        if(cancelable)send('touchmove',180)
+        send('touchend',360-x)
+        assert.equal(endpoint,360-x)
+        assert.equal(finished,1)
+        assert.equal(turns,0)
+        active=false
+        send('touchstart',x)
+        send('touchend',x)
+        assert.equal(turns,1,'ordinary tap still reaches the page')
+    }
+})
 
 function setup(width=360,connect){
     const target=new EventTarget(),events=[]

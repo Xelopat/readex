@@ -256,7 +256,7 @@ final class SelectionToolbar {
         int token=generation;
         if(TextActions.BOOKMARK.equals(item.id)){
             web.evaluateJavascript("globalThis.saveSelectedPassage?.()",result->{
-                if("true".equals(result))Toast.makeText(host,R.string.quote_bookmarked,Toast.LENGTH_SHORT).show();
+                if(!"true".equals(result))Toast.makeText(host,R.string.quote_bookmark_failed,Toast.LENGTH_SHORT).show();
             });
             return;
         }

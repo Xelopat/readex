@@ -271,7 +271,7 @@ dialog select { border-radius:8px; padding:6px; font:inherit; }
 #bookmarks .dialog-title span { flex:1; color:var(--muted); font-size:14px; }
 #bookmarks button { display:grid; place-items:center; background:none; padding:0; min-height:44px; min-width:44px; color:inherit; }
 #bookmarks svg { width:21px; height:21px; fill:none; stroke:currentColor; stroke-width:1.75; stroke-linecap:round; stroke-linejoin:round; }
-#bookmark-form,.bookmark-entry { display:grid; grid-template-columns:46px minmax(0,1fr) 46px; }
+#bookmark-form,.bookmark-entry { display:grid; grid-template-columns:38px minmax(0,1fr) 42px 42px; }
 #bookmark-form { flex:none; background:var(--chip); align-items:center; border-radius:13px; padding:2px 0; }
 #bookmark-form:focus-within { outline:1px solid var(--accent); }
 #bookmark-note { min-width:0; height:44px; padding:0 4px; background:transparent; color:inherit; border:0; font:inherit; outline:none; }
@@ -293,6 +293,33 @@ dialog select { border-radius:8px; padding:6px; font:inherit; }
 .bookmark-entry svg { opacity:.78; }
 .bookmark-color::before,.bookmark-color-option::before { content:''; height:19px; width:14px; border-radius:2px; background:var(--bookmark-color); clip-path:polygon(0 0,100% 0,100% 100%,50% 78%,0 100%); }
 #bookmarks button:active { background:var(--chip); }
+#bookmarks .bookmark-color { min-width:38px; }
+#bookmarks .tag-button { position:relative; min-width:42px; color:var(--muted); }
+#bookmarks .tag-button svg { width:19px; height:19px; }
+#bookmarks .tag-button.marked { color:var(--accent); }
+.tag-button.marked svg { fill:color-mix(in srgb,var(--accent) 18%,transparent); }
+#bookmarks .bookmark-text { min-width:0; flex:1; }
+.bookmark-text span,.bookmark-tags { display:block; }
+.bookmark-tags { margin-top:2px; color:var(--accent); font-size:12px; font-weight:500; text-overflow:ellipsis; white-space:nowrap; overflow:hidden; }
+#bookmarks .tag-chips { display:flex; flex:none; overflow:auto; gap:6px; margin:6px 0 0; scrollbar-width:none; }
+#bookmarks .tag-chips[hidden] { display:none; }
+#bookmarks .tag-chips button,#tag-editor .tag-chips button { display:block; min-height:36px; border-radius:18px; font-size:13px; font-weight:500; padding:6px 13px; background:var(--chip); max-width:100%; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; flex:none; }
+#bookmarks .tag-chips [aria-pressed=true],#tag-editor #tag-current button { background:var(--accent); color:var(--paper); }
+#quote-stored { position:fixed; z-index:20; bottom:calc(var(--nav-inset) + 35px); left:50%; transform:translateX(-50%); display:flex; align-items:center; gap:10px; white-space:nowrap; border-radius:20px; background:var(--ink); color:var(--paper); box-shadow:0 2px 8px #0002; padding:0 5px 0 16px; font-size:14px; max-width:95%; }
+#quote-stored button { min-height:44px; color:inherit; background:none; font-weight:700; }
+#tag-editor { inset:auto 0 calc(max(var(--keyboard,0px),var(--nav-inset)) + 8px); margin:0 auto; max-height:calc(100dvh - max(var(--keyboard,0px),var(--nav-inset)) - var(--status-inset) - 18px); border:0; border-radius:20px; padding:14px 18px; }
+#tag-form { display:flex; flex-direction:column; gap:10px; }
+#tag-form .dialog-title { font-size:18px; margin:0; }
+#tag-form .dialog-title button,#tag-add { background:none; font-size:23px; font-weight:400; }
+#tag-form .tag-chips { display:flex; flex-wrap:wrap; gap:6px; max-height:124px; overflow:auto; }
+#tag-form .tag-chips:empty { display:none; }
+#tag-field { display:flex; align-items:center; background:var(--chip); padding:0 4px 0 12px; border-radius:12px; }
+#tag-input { font:inherit; min-width:0; flex:1; height:44px; color:inherit; outline:none; background:none; border:0; }
+#tag-input::placeholder { color:var(--muted); }
+#tag-actions { display:flex; gap:8px; justify-content:flex-end; }
+#tag-actions button { padding:0 14px; min-height:42px; background:none; }
+#tag-actions [type=submit] { background:var(--accent); color:var(--paper); }
+#bookmark-draft-tags { padding:3px 8px; flex:none; }
 #bookmark-color-options { display:grid; gap:6px; }
 .bookmark-color-option { display:flex; align-items:center; gap:10px; min-height:44px; text-align:start; }
 .bookmark-color-option[aria-pressed=true] { outline:2px solid var(--accent); outline-offset:-2px; }

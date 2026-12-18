@@ -82,7 +82,7 @@ public class LibraryActivity extends Surface {
     private CoverEdit coverEdit;
     private EditText query;
     private TextView headingTitle,status,empty,selectionTitle;
-    private TextView openingBook;
+    private LaunchScreen openingBook;
     private Button firstScan;
     private AlertDialog firstFormats;
     private View emptyActions;
@@ -110,9 +110,17 @@ public class LibraryActivity extends Surface {
             }
         }
     }
+    private SmartShelves smart;
+    private LibraryFolders smartFolders;
+    private StatusFilter parentStatus=StatusFilter.ALL;
     private StatusFilter statusFilter=StatusFilter.ALL;
     private boolean filtered(){return statusFilter!=StatusFilter.ALL;}
-    private boolean filterByProgress(){return progressShelf()||filtered();}
+    private boolean filterByProgress(){
+        if(progressShelf()||filtered()||SmartShelves.isSmart(shelfKey))return true;
+        if(inLibrary())for(SmartShelves.Rule rule:smart.rules.values())
+            if(rule.pinned&&(rule.status!=StatusFilter.ALL||rule.days>0))return true;
+        return false;
+    }
     private void setStatusFilter(StatusFilter value){
         if(value==statusFilter)return;
         statusFilter=value;
@@ -122,11 +130,25 @@ public class LibraryActivity extends Surface {
     private void chooseStatus(){
         hideKeyboard();query.clearFocus();
         PopupMenu menu=new PopupMenu(menuContext(),status,Gravity.END);
-        for(StatusFilter value:StatusFilter.values()){
+        SmartShelves.Rule active=smart.rules.get(shelfKey);
+        if(active==null||active.status==StatusFilter.ALL)for(StatusFilter value:StatusFilter.values()){
             menu.getMenu().add(1,value.ordinal(),value.ordinal(),menuLabel(getString(value.label)))
                 .setChecked(value==statusFilter).setOnMenuItemClickListener(item->{setStatusFilter(value);return true;});
         }
         menu.getMenu().setGroupCheckable(1,true,true);
+        if(!selecting()){
+            if(active!=null){
+                menu.getMenu().add(2,0,10,menuLabel(getString(R.string.smart_edit)))
+                    .setOnMenuItemClickListener(item->{editSmart(active);return true;});
+            }else if(inLibrary()){
+                android.view.Menu target=menu.getMenu();
+                if(!smart.rules.isEmpty())target=target.addSubMenu(2,0,10,menuLabel(getString(R.string.smart_shelves)));
+                target.add(2,0,10,menuLabel(getString(searching||filtered()?R.string.smart_save:R.string.smart_create)))
+                    .setOnMenuItemClickListener(item->{editSmart(null);return true;});
+                for(SmartShelves.Rule rule:smart.rules.values())
+                    target.add(2,0,11,menuLabel(rule.name)).setOnMenuItemClickListener(item->{openSmart(rule);return true;});
+            }
+        }
         menu.show();
     }
     private LibraryMode libraryMode;
@@ -201,6 +223,7 @@ public class LibraryActivity extends Surface {
             android.window.OnBackInvokedDispatcher.PRIORITY_DEFAULT,this::leaveLibrary);
         covers=new CoverLoader(this);
         shelves=new LibraryShelves(this);
+        smart=new SmartShelves(getPreferences(0));
         transferRevision=LibraryTransfer.revision(this);
         bookEdits=new BookEdits(this);
         readingSession=new ReadingSession(this);
@@ -464,6 +487,7 @@ public class LibraryActivity extends Surface {
             else if(BookShortcuts.isShortcut(getIntent())||ContinueWidget.requested(getIntent()))launchShortcut(getIntent());
             else if(file!=null)accept(file);
             else if(Intent.ACTION_MAIN.equals(getIntent().getAction())&&isTaskRoot()){
+                LaunchScreen.enterLibrary(this,root,openingBook);
                 switch(startScreen()){
                     case LAST: restoreReadingSession(readableUris);break;
                     case BOOK:
@@ -494,6 +518,7 @@ public class LibraryActivity extends Surface {
         state.putString("missing-shortcut",missingShortcut);
         state.putBoolean("pending-shortcut",pendingShortcut!=null||shortcutOpening);
         state.putInt("reading-filter",statusFilter.ordinal());
+        state.putInt("parent-filter",parentStatus.ordinal());
         state.putString("library-search",query.getText().toString());
         state.putString("library-parent-search",libraryQuery);
         state.putBoolean("library-archive",archiveScope);
@@ -529,6 +554,13 @@ public class LibraryActivity extends Surface {
         if(!archiveScope){
             shelfKey=state.getString("library-shelf");
             shelfTitle=state.getString("library-shelf-title");
+            if(SmartShelves.isSmart(shelfKey)){
+                int parent=state.getInt("parent-filter");
+                if(parent>=0&&parent<StatusFilter.values().length)parentStatus=StatusFilter.values()[parent];
+                SmartShelves.Rule rule=smart.rules.get(shelfKey);
+                if(rule!=null)shelfTitle=rule.name;
+                else {shelfKey=null;shelfTitle=null;statusFilter=parentStatus;}
+            }
             if(browsingFolders()){
                 folderPath=state.getString("folder-path","");
                 folderIndex=new LibraryFolders(this,bookFolders,scanDevice());
@@ -721,7 +753,7 @@ public class LibraryActivity extends Surface {
             if(level!=null){
                 if(filtered()&&!statusFilter.accepts(readingStatus.isRead(b.identity)?100:readingStatus.progress(b.identity)))continue;
                 if(!level.include(b,searching))continue;
-            }else if(shelfKey!=null&&!progressShelf()){
+            }else if(shelfKey!=null&&!progressShelf()&&!SmartShelves.isSmart(shelfKey)){
                 if(LibraryShelves.special(shelfKey)){
                     if(!shelves.order(shelfKey).containsKey(b.identity))continue;
                 }else if(seriesShelf()){
@@ -745,11 +777,15 @@ public class LibraryActivity extends Surface {
         shown=new ArrayList<>();
         rowFiles.clear();
 
+        SmartShelves.Rule activeSmart=smart.rules.get(shelfKey);
+        smartFolders=null;
+        long now=System.currentTimeMillis();
         for(List<Book> files:rows.values()){
             Book first=files.get(0);
             // The filter must agree with the progress displayed for the entire row of copies.
             StatusFilter active=progressShelf()?StatusFilter.READING:statusFilter;
             if(active!=StatusFilter.ALL&&!active.accepts(readingProgress(files)))continue;
+            if(activeSmart!=null&&!smartMatch(activeSmart,files,memberships,now))continue;
             shown.add(first);
             rowFiles.put(first.identity,files);
         }
@@ -783,9 +819,9 @@ public class LibraryActivity extends Surface {
         librarySettings.setEnabled(!deleting&&!scanProgress);
         adapter.notifyDataSetChanged();
         String summaryText=deleting?getString(R.string.deleting_books):scanProgress?"":!error.isEmpty()?error:
-            all.isEmpty()&&!indexed&&!archiveScope?"":q.isEmpty()?
+            all.isEmpty()&&!indexed&&!archiveScope&&smart.rules.isEmpty()?"":q.isEmpty()?
             getString(seriesShelf()?R.string.volumes_count:R.string.books_count,shown.size()):getString(R.string.matches_count,shown.size());
-        boolean allowFilter=!progressShelf()&&!scanProgress&&!deleting&&error.isEmpty()&&(!all.isEmpty()||filtered());
+        boolean allowFilter=!progressShelf()&&!scanProgress&&!deleting&&error.isEmpty()&&(!all.isEmpty()||filtered()||!smart.rules.isEmpty());
         if(!folders.isEmpty()&&!deleting&&!scanProgress&&error.isEmpty())
             summaryText=filtered()?getString(statusFilter.label):shown.isEmpty()?getString(R.string.folder_count,folders.size()):
                 getString(R.string.folder_summary,folders.size(),shown.size());
@@ -793,7 +829,7 @@ public class LibraryActivity extends Surface {
         if(allowFilter&&filtered()&&folders.isEmpty())summaryText=getString(R.string.filter_summary,getString(statusFilter.label),shown.size());
         status.setText(allowFilter?summaryText+"  ▾":summaryText);
         status.setContentDescription(allowFilter?getString(R.string.filter_status)+", "+summaryText:null);
-        empty.setText(scanProgress?"":!q.isEmpty()||filtered()?getString(R.string.no_matches):browsingFolders()?getString(R.string.folder_empty):archiveScope?getString(R.string.empty_archive):progressShelf()?getString(R.string.empty_progress):shelfKey!=null?getString(R.string.empty_shelf):
+        empty.setText(scanProgress?"":!q.isEmpty()||filtered()?getString(R.string.no_matches):browsingFolders()?getString(R.string.folder_empty):archiveScope?getString(R.string.empty_archive):progressShelf()?getString(R.string.empty_progress):SmartShelves.isSmart(shelfKey)?getString(R.string.smart_empty):shelfKey!=null?getString(R.string.empty_shelf):
             !getPreferences(0).getBoolean("scan-device",true)&&bookFolders.folders().isEmpty()?getString(R.string.scan_disabled):
             indexed?getString(R.string.no_books_found):getString(R.string.library_empty_hint));
     }
@@ -830,6 +866,20 @@ public class LibraryActivity extends Surface {
         if(!searching){
             addSpecialShelf(LibraryShelves.FAVORITES,R.string.favorites);
             addSpecialShelf(LibraryShelves.QUEUE,R.string.reading_queue);
+            long now=System.currentTimeMillis();
+            for(SmartShelves.Rule rule:smart.rules.values()){
+                if(!rule.pinned)continue;
+                LibraryRow smartRow=null;
+                for(Book book:shown){
+                    if(!smartMatch(rule,rowFiles.get(book.identity),memberships,now))continue;
+                    if(smartRow==null){
+                        smartRow=new LibraryRow(book,rule.name,rule.name,null);
+                        smartRow.special=rule.key;
+                        topLevelRows.add(smartRow);
+                    }
+                    smartRow.members.add(book);
+                }
+            }
         }
         for(LibraryRow row:ordered){
             if(row.isCollection())sortShelf(row.key(),row.members);
@@ -959,9 +1009,10 @@ public class LibraryActivity extends Surface {
         for(Book copy:rowFiles.get(book.identity))rank=Math.max(rank,ranks.getOrDefault(copy.identity,0));
         return rank;
     }
-    private long firstAdded(Book book){
+    private long firstAdded(Book book){return firstAdded(rowFiles.get(book.identity));}
+    private static long firstAdded(List<Book> files){
         long first=-1;
-        for(Book copy:rowFiles.get(book.identity)){
+        for(Book copy:files){
             if(copy.addedAt>0&&(first<0||copy.addedAt<first))first=copy.addedAt;
         }
         return first;
@@ -1659,7 +1710,7 @@ public class LibraryActivity extends Surface {
         PopupMenu menu=new PopupMenu(menuContext(),sortButton);
         if(inLibrary()&&!filtered()&&!searching){
             menuAction(menu,getString(R.string.custom_order),this::chooseShelfToArrange);
-        }else if(shelfKey!=null&&!browsingFolders()&&!progressShelf()&&!filtered()&&!searching){
+        }else if(shelfKey!=null&&!browsingFolders()&&!progressShelf()&&!SmartShelves.isSmart(shelfKey)&&!filtered()&&!searching){
             menuAction(menu,getString(R.string.arrange_shelf),this::arrangeShelf).setEnabled(shown.size()>1);
         }
         if(LibraryShelves.special(shelfKey)){
@@ -1688,7 +1739,7 @@ public class LibraryActivity extends Surface {
     private void chooseShelfToArrange(){
         List<LibraryRow> candidates=new ArrayList<>();
         for(LibraryRow row:topLevelRows)
-            if(row.isCollection()&&row.members.size()>1)candidates.add(row);
+            if(row.isCollection()&&!SmartShelves.isSmart(row.special)&&row.members.size()>1)candidates.add(row);
         if(candidates.isEmpty()){
             dialog().setTitle(R.string.custom_order).setMessage(R.string.no_shelves_to_order)
                 .setPositiveButton(android.R.string.ok,null).show();
@@ -1820,7 +1871,8 @@ public class LibraryActivity extends Surface {
     private void showShelfActions(View anchor,LibraryRow row){
         PopupMenu menu=new PopupMenu(menuContext(),anchor);
         menuAction(menu,getString(R.string.open_shelf),()->openShelf(row));
-        if(!filtered()&&row.members.size()>1)menuAction(menu,getString(R.string.arrange_shelf),()->{openShelf(row);arrangeShelf();});
+        if(SmartShelves.isSmart(row.special))menuAction(menu,getString(R.string.smart_edit),()->editSmart(smart.rules.get(row.special)));
+        else if(!filtered()&&row.members.size()>1)menuAction(menu,getString(R.string.arrange_shelf),()->{openShelf(row);arrangeShelf();});
         if(row.special==null){
             Set<String> ids=new LinkedHashSet<>();
             for(Book book:row.members)for(Book file:rowFiles.get(book.identity))ids.add(file.identity);
@@ -1844,7 +1896,7 @@ public class LibraryActivity extends Surface {
         backButton.setVisibility(inLibrary()?View.GONE:View.VISIBLE);
         libraryTools.setVisibility(shelf?View.GONE:View.VISIBLE);
         shelfLabel.setVisibility(shelf&&!progressShelf()?View.VISIBLE:View.GONE);
-        shelfLabel.setText(seriesShelf()?R.string.series:R.string.group);
+        shelfLabel.setText(SmartShelves.isSmart(shelfKey)?R.string.smart_shelf:seriesShelf()?R.string.series:R.string.group);
         query.setHint(browsingFolders()?R.string.folder_search:shelf?R.string.shelf_search:R.string.library_search_hint);
     }
 
@@ -1883,7 +1935,43 @@ public class LibraryActivity extends Surface {
         enterScope();
     }
 
+    private LibraryFolders smartFolders(){
+        if(smartFolders==null)smartFolders=new LibraryFolders(this,bookFolders,scanDevice());
+        return smartFolders;
+    }
+
+    private boolean smartMatch(SmartShelves.Rule rule,List<Book> files,Map<String,List<String>> groups,long now){
+        return rule.accepts(rule.status==StatusFilter.ALL?-1:readingProgress(files),rule.days==0?-1:firstAdded(files),now)
+            &&rule.includes(this,files,rule.folder.isEmpty()?null:smartFolders(),groups);
+    }
+
+    private void editSmart(SmartShelves.Rule original){
+        new SmartShelfDialog(this,smart,smartFolders(),sourceBooks.values(),original,query.getText().toString(),statusFilter)
+            .show(rule->{
+                if(rule==null){
+                    if(SmartShelves.isSmart(shelfKey))leaveScope();else filter();
+                }else if(rule.key.equals(shelfKey)){
+                    shelfTitle=rule.name;
+                    statusFilter=StatusFilter.ALL;
+                    updateScopeHeader();
+                    query.setText("");
+                    list.setSelection(0);
+                }else if(original==null)openSmart(rule);
+                else filter();
+            });
+    }
+
+    private void openSmart(SmartShelves.Rule rule){
+        parentStatus=statusFilter;
+        statusFilter=StatusFilter.ALL;
+        shelfKey=rule.key;
+        shelfTitle=rule.name;
+        enterScope();
+        animateShelf(1);
+    }
+
     private void openShelf(LibraryRow row){
+        if(SmartShelves.isSmart(row.special)){openSmart(smart.rules.get(row.special));return;}
         shelfKey=row.key();
         shelfTitle=row.title;
         enterScope();
@@ -1915,6 +2003,7 @@ public class LibraryActivity extends Surface {
         }
         boolean shelf=shelfKey!=null;
         if(!shelf)selection.clear();
+        if(SmartShelves.isSmart(shelfKey))statusFilter=parentStatus;
         archiveScope=false;shelfKey=null;shelfTitle=null;
         updateScopeHeader();
         hideKeyboard();query.clearFocus();query.setText(libraryQuery);restoreAnchor(libraryAnchor,true);
@@ -2128,7 +2217,7 @@ public class LibraryActivity extends Surface {
                 YearReview.show(LibraryActivity.this,readingStatus,sourceBooks,shareWorker);
             });
             link(R.string.archive,R.drawable.library_archive,()->{panel.dismiss();openArchive();});
-            link(R.string.transfer_title,R.drawable.library_transfer,()->{panel.dismiss();openTransfer(null);});
+            link(R.string.transfer_sync_title,R.drawable.library_transfer,()->{panel.dismiss();openTransfer(null);});
             settingsDivider(form);
             Button app=link(R.string.library_app_settings,R.drawable.library_info,this::showApp);
             if(hasAppUpdate()){
@@ -3380,6 +3469,7 @@ public class LibraryActivity extends Surface {
         if(!readerInFlight&&pendingNextVolume==null&&openingBook.getVisibility()!=View.VISIBLE)readingSession.enter(null);
         refreshAppearance();
         resumed=true;
+        CloudSync.onLibrary(this,()->resumed&&!readerInFlight);
         winter.refresh();
         winter.resume(true);
         refreshTransferredState();
@@ -3550,6 +3640,7 @@ public class LibraryActivity extends Surface {
         if(code==TRANSFER && result==RESULT_OK)refreshTransferredState();
         if(code==READ_BOOK){
             readerInFlight=false;
+            CloudSync.bookClosed();
             hideOpeningBook();
             readingSession.enter(null);
         }
@@ -4272,9 +4363,11 @@ public class LibraryActivity extends Surface {
             collection=row.isCollection();
             nested=row.parentKey!=null;
             boolean favorite=LibraryShelves.FAVORITES.equals(row.special);
-            star.setVisibility(favorite?View.VISIBLE:View.GONE);
-            boolean stacked=collection&&!compact&&!favorite&&row.members.size()>1;
-            thumb.setVisibility(compact||favorite||stacked?View.GONE:View.VISIBLE);
+            boolean automatic=SmartShelves.isSmart(row.special);
+            star.setImageResource(automatic?R.drawable.library_search:R.drawable.library_star);
+            star.setVisibility(favorite||automatic?View.VISIBLE:View.GONE);
+            boolean stacked=collection&&!compact&&!favorite&&!automatic&&row.members.size()>1;
+            thumb.setVisibility(compact||favorite||automatic||stacked?View.GONE:View.VISIBLE);
             if(stacked){
                 if(stack==null){
                     stack=new LibraryCoverTile.CoverStack(LibraryActivity.this,true);
@@ -4313,7 +4406,7 @@ public class LibraryActivity extends Surface {
                     bookActions.setContentDescription(getString(R.string.actions_for_book,row.title));
                     bookActions.setOnClickListener(v->showShelfActions(v,row));
                 }
-                String name=row.special!=null?row.members.get(0).displayTitle():row.group!=null?getString(R.string.group):
+                String name=automatic?getString(R.string.smart_shelf):row.special!=null?row.members.get(0).displayTitle():row.group!=null?getString(R.string.group):
                     book.author.isEmpty()?getString(R.string.series):getString(R.string.series_with_author,book.author);
                 String count=getString(row.group!=null?R.string.books_count:R.string.volumes_count,row.members.size());
                 String summary=members>0&&!selected?members+"/"+row.members.size():count;
@@ -4324,7 +4417,7 @@ public class LibraryActivity extends Surface {
                     subtitle.setText(compact?summary+" — "+name:name);
                     details.setText(summary);
                 }
-                if(!favorite&&!stacked)bindCover(row.members.get(0),row.title);
+                if(!favorite&&!automatic&&!stacked)bindCover(row.members.get(0),row.title);
                 return;
             }
             bindBadges(badges,book);

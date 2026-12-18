@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="288dp" android:height="288dp"
+    android:viewportWidth="108" android:viewportHeight="108">
+    <group android:translateX="6.48" android:translateY="6.48" android:scaleX=".88" android:scaleY=".88">
+        <group android:translateX="0" android:translateY="0">
+            <path android:fillColor="@color/launch_default_ink" android:fillType="evenOdd"
+                android:pathData="@string/launch_path_bookshelf" />
+        </group>
+    </group>
+</vector>
